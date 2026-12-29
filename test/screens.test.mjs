@@ -179,7 +179,7 @@ test('a WING shows the player without Record, and only the controls of the loade
   assert.equal(page.main.querySelectorAll('button').filter((b) => b.textContent === 'Record').length, 3); // the USB recorder and two cards
   assert.equal(page.main.querySelectorAll('button').filter((b) => b.textContent === 'Play').length, 3); // the USB player and two cards
   connected('wing', 'WING', () => ({ page: 'Mix', strip: S.CH[0], stage: 'Config' }));
-  const panels = () => page.main.querySelectorAll('.panel').filter((p) => /^(Tilt|Maximiser|All-pass)/.test(p.textContent) && !p.hidden).map((p) => p.textContent.match(/^(Tilt|Maximiser|All-pass \d+°)/)[1]);
+  const panels = () => page.main.querySelectorAll('.panel').filter((p) => p.textContent.startsWith('Tool filter: ') && !p.hidden).map((p) => p.querySelector('h2').textContent.slice(13));
   assert.deepEqual(panels(), []);
   page.tell({ v: { '/ch/01/preamp/tool': 3 } });
   assert.deepEqual(panels(), ['All-pass 180°']);

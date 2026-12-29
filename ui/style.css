@@ -207,7 +207,7 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .page:is(.sends, .main) { padding: 0; display: flex; }
 .main .strips { justify-content: center; }
 .main .strip { flex: 0 0 96px; }
-.sends .strip select { min-height: 32px; padding: 0; font-size: .75rem; flex: none; width: 100%; }
+.sends .strip select { min-height: 32px; padding: 0; font-size: .75rem; flex: none; width: 100%; appearance: none; text-align: center; text-align-last: center; }
 .overview { display: flex; min-height: 100%; gap: 4px; }
 .page.overview { display: block; }
 .col { flex: 1 1 0; min-width: 0; border: 1px solid var(--line); background: var(--panel); padding: .5rem; display: flex; flex-direction: column; gap: .5rem; }
@@ -224,7 +224,7 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .page:is(.gate, .compressor) { padding: 16px 4px; } /* room for a handle at the very edge of the graph */
 .modes { display: flex; flex-direction: column; gap: .5rem; }
 .modes > button { min-height: 50px; min-width: 76px; }
-.modes select { font-size: .85rem; padding: 0 .2rem; }
+.modes select { font-size: .85rem; padding: 0 .2rem; } .modes .tile.enum > select { min-width: 0; max-width: 84px; }
 .dynamics { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto 270px; gap: .6rem; align-items: start; }
 .dynamics .groups { grid-column: 4; } /* also on desks without a reduction meter in front of it */
 .dynamics .graph, .reduction { height: max(190px, 100cqh - 33px); margin: 0; }
@@ -447,6 +447,11 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .stored > .row { grid-template-columns: minmax(0, 1fr) 80px 80px; border-bottom: 1px solid var(--line); padding-bottom: .4rem; }
 .stored :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stored small { color: var(--dim); }
+.own { flex: 1 1 100%; min-width: 0; } .tiles.own { gap: .4rem; align-items: flex-end; } .own > button { padding: 0 .5rem; }
+.files { flex: 1 1 100%; min-width: 0; } .files .stored { max-height: 320px; overflow-y: auto; }
+.files .row { grid-template-columns: minmax(0, 1fr) 64px; } .files .row b { white-space: normal; overflow-wrap: anywhere; }
+.gain { width: 110px; touch-action: auto; cursor: default; }
+.card h3:has(button) { margin: .8rem 0 .4rem; }
 .stored [aria-expanded=true] { border-color: var(--on); }
 .stored .edit { grid-column: 1 / -1; padding: .4rem 0 0 .8rem; border-left: 2px solid var(--on); }
 .add { width: 100%; min-height: 52px; font-weight: 700; margin-bottom: .6rem; }

@@ -154,7 +154,7 @@ const FILTER = [
 const TOOLS = [
   ['Tilt', [['preamp/tilt', 'Tilt', steps(49, lin(-6, 6, 'dB'))]]], ['Maximiser', [['preamp/maxlow', 'Low', lin(0, 100, '%')], ['preamp/maxproc', 'Process', lin(0, 100, '%')]]],
   ['All-pass 90°', [['preamp/ap1f', 'Frequency', log(100, 10000, 'Hz')]]], ['All-pass 180°', [['preamp/ap2f', 'Frequency', log(100, 10000, 'Hz')], ['preamp/ap2q', 'Q', log(0.442, 10)]]],
-].map(([title, list], i) => [title, list, ['preamp/tool', i]]);
+].map(([title, list], i) => [`Tool filter: ${title}`, list, ['preamp/tool', i]]);
 /** The desk's codes for what comes first: gate, EQ, dynamics, insert. */
 const ORDERS = 'GEDI GEID GIED IGED GDEI GDIE GIDE IGDE EGDI EGID EIGD IEGD EDGI EDIG EIDG IEDG DEGI DEIG DIEG IDEG DGEI DGIE DIGE IDGE'.split(' ');
 const ORDER = [['config/order', 'Order', pick(ORDERS.map((o) => [...o].map((c) => ({ G: 'Gate', E: 'EQ', D: 'Comp', I: 'Insert 1' })[c]).join(', ')))]];
@@ -282,7 +282,7 @@ function tablesFor(full) {
     TARGETS, targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, bus: FROMBUS[s.n - 1], main: MTX })[s.type],
     sendOf: (s, t) => {
       const at = `${s.base}/${t.type === 'mtx' ? 'mtx' : 'mix'}/${nn(t.n)}`;
-      return { level: `${at}/level`, on: `${at}/on`, tap: input(s) ? [`${at}/type`, `${t.short} tap`, pick('Before fader', 'After fader', 'Group')] : [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')], pan: input(s) ? [`${at}/pan`, t.short] : null };
+      return { level: `${at}/level`, on: `${at}/on`, tap: input(s) ? [`${at}/type`, `${t.short} tap`, pick('Before', 'After', 'Group')] : [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')], pan: input(s) ? [`${at}/pan`, t.short] : null };
     },
     mainsOf: (s) => (input(s) || s.type === 'bus' ? MAINS.map((to) => ({ to, level: `main/${to.n}/level`, on: `main/${to.n}/on`, lamp: `M${to.n}` })) : null),
 

@@ -1151,14 +1151,14 @@ function recorder({ id, title, state, states, rec, hold, play: plays = true, rea
     others.forEach(allow);
   };
   /** Buttons that aren't settings. They work while nothing is recorded, only while it is stopped, or only while it isn't. */
-  const others = [], allow = ([b, when]) => { b.disabled = !(is(1) || is(2)) || at() === undefined || { stopped: !!at(), running: !at() }[when ?? ''] || (!when && recording()); };
-  const order = (label, text, act, when) => { const b = button(label, () => { const o = act(); if (o) command({ play: [id, ...o] }, text, true); }); others.push([b, when]); allow([b, when]); return b; };
+  const others = [], allow = ([b, when, chosen]) => { b.disabled = (chosen && !chosen()) || !(is(1) || is(2)) || at() === undefined || { stopped: !!at(), running: !at() }[when ?? ''] || (!when && recording()); };
+  const order = (label, text, act, when, chosen) => { const b = button(label, () => { const o = act(); if (o) command({ play: [id, ...o] }, text, true); }); others.push([b, when, chosen]); allow(others.at(-1)); return b; };
   const length = (v) => { const s = Math.floor(v / perSecond); return `${Math.floor(s / 60)}:${S.nn(s % 60)}`; }, tell = () => { clock.textContent = [time, total].filter((a) => vals.has(a)).map((a) => length(vals.get(a))).join(' of '); };
-  const more = [...(skip ? [order('Previous', 'Asked for the one before.', () => ['skip', -1]), order('Next', 'Asked for the next one.', () => ['skip', 1])] : []), ...tiles('', settings), folder && files(folder, order), ...(takes ? recordings(takes, order, length) : [])];
+  const more = [...(skip ? [together(order('Previous', 'Asked for the one before.', () => ['skip', -1]), order('Next', 'Asked for the next one.', () => ['skip', 1]))] : []), ...tiles('', settings), folder && files(folder, order), ...(takes ? recordings(takes, order, length, () => others.forEach(allow)) : [])];
   for (const a of [state, ...(ready ?? [])]) bind(a, draw);
   for (const a of [time, total].filter(Boolean)) bind(a, tell);
   draw();
-  return panel(title, h('p', {}, now, ' ', clock), rec ? record : null, pause, plays ? play : null, stop, ...more, ...details.map((a) => { const el = h('small', { class: 'dim' }); bind(a, (v) => { el.textContent = v; }); return el; }), h('p', { class: 'dim' }, note));
+  return panel(title, h('p', {}, now, ' ', clock), together(rec ? record : null, pause, plays ? play : null, stop), ...more, ...details.map((a) => { const el = h('small', { class: 'dim own' }); bind(a, (v) => { el.textContent = v; }); return el; }), h('p', { class: 'dim' }, note));
 }
 /** Many values arrive at once, so a long list is drawn once per frame. */
 function soon(draw) {
@@ -1175,7 +1175,7 @@ function files({ count, at, path }, order) {
   bind(path, (v) => { where.textContent = v; });
   bind(count, (max) => {
     while (made.length < Math.min(max, 999)) {
-      const n = made.length + 1, a = at(n), text = h('b'), play = order('Play', 'Asked for that file.', () => ['file', n, vals.get(a)]), line = h('div', { class: 'row', hidden: true }, h('span', {}, text), h('span', {}), play);
+      const n = made.length + 1, a = at(n), text = h('b'), play = order('Play', 'Asked for that file.', () => ['file', n, vals.get(a)]), line = h('div', { class: 'row', hidden: true }, h('span', {}, text), play);
       box.append(line);
       made.push(() => { const name = vals.get(a) ?? '', ok = n <= vals.get(count) && /\.wav$/i.test(name); text.textContent = name; play.setAttribute('aria-label', `Play ${name}`); line.hidden = !ok; return ok; });
       bind(a, draw);
@@ -1184,22 +1184,25 @@ function files({ count, at, path }, order) {
   });
   return h('div', { class: 'files' }, h('p', { class: 'dim' }, 'Folder ', where), box);
 }
-/** The recordings on a card and the markers in the one that is open. */
-function recordings({ count, now, name, markers, marker, time }, order, length) {
+/** On a line of their own in a panel. */
+const together = (...kids) => h('div', { class: 'tiles own' }, ...kids);
+/** The recordings on a card and the markers in the one that is open. changed() is called when there are more or fewer. */
+function recordings({ count, now, name, markers, marker, time }, order, length, changed) {
   const chooser = (what, max, is, label) => {
     const el = h('select', { 'aria-label': what }), fill = () => {
       const n = vals.get(max) ?? 0;
       while (el.children.length > n) el.lastChild.remove();
       while (el.children.length < n) { const i = el.children.length + 1, o = h('option', { value: i }, `${i}`); if (label) bind(label(i), (v) => { o.textContent = `${i} · ${what === 'Marker' ? length(v) : v}`; }); el.append(o); }
       if (vals.get(is) && vals.get(is) <= n) el.value = vals.get(is);
+      changed();
     };
     bind(max, fill);
     bind(is, fill);
     return h('div', { class: 'tile enum' }, h('span', {}, what), el);
   };
   const recording = chooser('Recording', count, now, name), mark = chooser('Marker', markers, marker, time), of = (tile) => +tile.querySelector('select').value || 0;
-  return [recording, order('Open', 'Opening that recording…', () => of(recording) && ['session', of(recording)], 'stopped'),
-    mark, order('Go to marker', 'Going to that marker…', () => of(mark) && ['marker', of(mark)]), order('Add marker', 'Asked for a marker here.', () => ['mark'], 'running')];
+  return [together(recording, order('Open', 'Opening that recording…', () => ['session', of(recording)], 'stopped', () => of(recording))),
+    together(mark, order('Go to marker', 'Going to that marker…', () => ['marker', of(mark)], undefined, () => of(mark)), order('Add marker', 'Asked for a marker here.', () => ['mark'], 'running'))];
 }
 function monitorPage() {
   const talk = (x) => {
@@ -1466,7 +1469,7 @@ function loadPage() {
 function scopeCard(groups) {
   const on = groups.map(([, names]) => names.map(() => true)), some = (g) => on[g].some(Boolean), draw = [];
   const show = () => draw.forEach((f) => f());
-  const el = card('What Load brings back', h('p', { class: 'dim' }, 'This only counts for Load, and starts with everything each time you open this page.'), ...groups.flatMap(([title, names], g) => {
+  const el = card('Parts that Load brings back', h('p', { class: 'dim' }, 'This only counts for Load, and starts with everything each time you open this page.'), ...groups.flatMap(([title, names], g) => {
     const btns = names.map((n, i) => h('button', { class: 'tog', onclick: () => { on[g][i] = !on[g][i]; show(); } }, n));
     const all = h('button', { 'aria-label': `${title}: all or none`, onclick: () => { on[g].fill(!on[g].every(Boolean)); show(); } });
     draw.push(() => { btns.forEach((b, i) => press(b, on[g][i])); all.textContent = on[g].every(Boolean) ? 'None' : 'All'; });
@@ -1502,8 +1505,8 @@ function snapshotsPage() {
       none.textContent = all.every((k) => vals.has(at(k))) ? 'No snapshots on the mixer.' : 'Reading the list…';
     });
   }
-  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, card('Snapshots', box, S.SNAPSHOTS.note ? h('p', { class: 'dim' }, S.SNAPSHOTS.note) : null), scope?.el,
-    saveWhole('snapshot', all, S.NAMES, ' If the mixer holds one there without a name, it is replaced.', (n, name) => ({ snap: ['save', n, name, ...(scope && vals.has(scopeOf(n)) ? ['+'.repeat(S.SNAPSHOTS.scope.flatMap(([, names]) => names).length)] : [])] }))));
+  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, card('Snapshots', box, S.SNAPSHOTS.note ? h('p', { class: 'dim' }, S.SNAPSHOTS.note) : null),
+    saveWhole('snapshot', all, S.NAMES, ' If the mixer holds one there without a name, it is replaced.', (n, name) => ({ snap: ['save', n, name, ...(scope && vals.has(scopeOf(n)) ? ['+'.repeat(S.SNAPSHOTS.scope.flatMap(([, names]) => names).length)] : [])] })), scope?.el));
 }
 /** Saves the whole mixer in a numbered place of a plain list. Gives order() the number, the new name and the one that was there. */
 function saveWhole(what, all, longest, doubt, order) {
