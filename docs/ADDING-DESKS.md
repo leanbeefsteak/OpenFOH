@@ -1,8 +1,8 @@
 # Adding desks to OpenFOH
 
-For agents (or people) adding a mixer family. Read all of it before you start. Written 2026-12-28, after the split into one part per family.
+For anyone adding a mixer family, by hand or with an AI agent. Read all of it before you start. Written 2026-12-28, after the split into one part per family.
 
-A new desk is two new files, `src/desk/<name>.rs` and `ui/<name>.js`, plus one line in each of a few lists. One agent per desk can work at the same time.
+A new desk is two new files, `src/desk/<name>.rs` and `ui/<name>.js`, plus one line in each of a few lists. Several people can each add one at the same time.
 
 ## What there is now
 
@@ -107,17 +107,13 @@ Say so in your report if your desk needs one of these to change. Don't work arou
 - 48 V must never reach the wrong socket. If it isn't certain which preamp feeds a channel, show no preamp.
 - If the desk doesn't offer something, or you couldn't confirm it, leave it out. A missing control is better than one that does the wrong thing.
 
-**Sources.** Use the maker's published protocol. Never open or copy decompiled code from another mixer app, including any such folder near this one. Don't copy GPL code: take only facts. No brand logos, artwork or screenshots in the repo. Ask the user before downloading files.
+**Sources.** Use the maker's published protocol. Never open or copy decompiled code from another mixer app. Don't copy GPL code: take only facts. No brand logos, artwork or screenshots in the repo.
 
 **Real desks.** Never point a test at a real desk. Until someone has tried the real thing, the menu says "Untested".
 
-**No apps, no windows.** Until the user says otherwise (rule of 2026-12-28), nobody opens or controls a mixer app such as X AIR Edit, X32-Edit or Mixing Station, an emulator or a browser, not even for one look. Everything is tested with Node, Cargo and pretend mixers, which open no windows. Say in your report what was therefore not looked at.
+**Tests open no windows.** Everything is tested with Node, Cargo and pretend mixers. Looking at the page and comparing it with the maker's own app is extra, and worth doing. Say in your report what you didn't look at.
 
-**Working next to other agents.**
-- Your brief gives you a web port and a few addresses like 127.0.0.20 for your tests. Use only those, so that tests of several agents can run at the same time: `openfoh --no-open --port 8050`.
-- Work in your own copy of the project (the folder in your brief, or a git worktree), and only in your own files and the lists named below. If another shared file has to change, say so in your report and don't change it yourself.
-- Run one release build at a time on a computer, and stop only programs you started.
-- Don't commit, push or publish. Whoever merges takes your files from your copy.
+**Working at the same time as others.** Take a web port and a few addresses like 127.0.0.20 for your tests that aren't in the table at the end, and add them there. Change only your own files and the lists named below. If another shared file has to change, say so in an issue or in your pull request.
 
 **Style.** Smallest change that fully works, no new dependencies without asking, and the plain wording the app already uses. Comments only say why.
 
@@ -139,7 +135,7 @@ These lists each get a line of their own from you, and nothing else in those fil
 4. **Write the tables.** Leave out what the desk doesn't offer.
 5. **Test.** Every setting the page can show exists on the pretend mixer with the same type and range. Changes reach the mixer and other pages, a dragged fader never jumps back, a dropout loses nothing, late moves are never sent, and offline mode starts at sensible values.
 6. **Draw every screen** with `node --test test/screens.test.mjs`. It finds crashes, and controls for things the desk doesn't have. It can't tell how a page looks.
-7. **Leave for later**, when the user allows apps again: looking at every page at desktop and phone width, and comparing with the maker's own app. On the X Air that comparison found seven mistakes that all the tests had missed, so say clearly that it hasn't been done.
+7. **Look at every page** at desktop and phone width, and compare with the maker's own app if there is one. On the X Air that comparison found seven mistakes that all the tests had missed. If you can't, say clearly that it hasn't been done.
 
 **Report:** what works, what was left out and why, every guess that is still a guess, what a person with the real desk should try first, and any shared file you need changed.
 
@@ -164,7 +160,7 @@ node --test test/schema.test.mjs test/xair.test.mjs test/screens.test.mjs   # qu
 node --test test/<name>-bridge.test.mjs                                     # yours. Needs the release build
 ```
 
-The agent for a desk runs those. Whoever merges also runs everything, with `node --test test/*.test.mjs`. Never leave out that part: a bare `node --test` also starts the pretend mixers, which never end. It uses the fixed ports below, so only one copy of it can run at a time on a computer.
+Run those while you work, and everything before a pull request, with `node --test test/*.test.mjs`. Never leave out that part: a bare `node --test` also starts the pretend mixers, which never end. It uses the fixed ports below, so only one copy of it can run at a time on a computer.
 
 | Test | Web port | Addresses |
 |---|---|---|
@@ -181,8 +177,4 @@ The agent for a desk runs those. Whoever merges also runs everything, with `node
 | `quold-bridge` | 8056 | 127.0.0.80 to 127.0.0.83 |
 | `cq-bridge` | 8057 | 127.0.0.90 to 127.0.0.94 |
 
-`test/e2e.mjs` compares every X32 setting with an X32 emulator. It changes settings, so never aim it at a real desk, and it needs the emulator open, so it waits until the user allows apps.
-
-## Brief to give each desk agent
-
-> Add **[desk and models]** to OpenFOH. Read `docs/ADDING-DESKS.md` in full and follow its steps and rules. Work only in the files it lists for you, in your own copy of the project: [folder]. For your tests use web port [80xx] and addresses [127.0.0.x to y]. Don't open or control any app, emulator or browser window. Don't commit, push, publish or download files. Start with `docs/desks/[name].md`, and stop there if the desk offers less than faders, mutes and names. Finish with the report it describes.
+`test/e2e.mjs` compares every X32 setting with an X32 emulator. It changes settings, so never aim it at a real desk, and it needs the emulator open.

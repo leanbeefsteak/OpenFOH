@@ -1,0 +1,31 @@
+name: Desk report
+description: You tried OpenFOH on a real mixer. Say what worked and what didn't.
+title: "[Desk] "
+labels: ["desk report"]
+body:
+  - type: input
+    id: desk
+    attributes:
+      label: Mixer and firmware
+      placeholder: Allen & Heath SQ-5, firmware 1.6.0
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenFOH version, and the computer it ran on
+      placeholder: 0.1.0, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked
+      description: Even one line helps, such as "faders, mutes and names, both ways".
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What was wrong or missing
+      description: What you did, what the page showed, and what the desk showed. Please attach no network recordings, because they can hold passwords.

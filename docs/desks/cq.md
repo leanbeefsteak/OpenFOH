@@ -8,7 +8,7 @@ Each fact is **confirmed** (in the maker's document) or a **guess** (ours). The 
 
 | Short | What | Read |
 |---|---|---|
-| **P** | Allen & Heath, CQ MIDI Protocol, Firmware V1.2.0, Issue 5 (2024), from a PDF the user saved | In full. All numbers here come from it |
+| **P** | Allen & Heath, CQ MIDI Protocol, Firmware V1.2.0, Issue 5 (2024), from a saved PDF | In full. All numbers here come from it |
 
 Of the 410 numbers in its tables, 392 were compared with the pretend mixer by a script. The other 18 (the first row of FX1, and the DCAs) are scrambled in the text of the PDF and were read from the pages by eye.
 

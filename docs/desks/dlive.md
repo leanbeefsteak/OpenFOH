@@ -8,7 +8,7 @@ Each fact is **confirmed** (in a document of the maker) or a **guess** (ours).
 
 | Short | What | Read |
 |---|---|---|
-| **D** | Allen & Heath, dLive MIDI Over TCP/IP Protocol, firmware V2.0, 9 pages, from a PDF that the user saved | In full, every table on the page itself. All numbers here come from it |
+| **D** | Allen & Heath, dLive MIDI Over TCP/IP Protocol, firmware V2.0, 9 pages, from a saved PDF | In full, every table on the page itself. All numbers here come from it |
 | **D19** | The same for firmware V1.9 | Compared with D in its text only |
 | **A** | Allen & Heath, Avantis TCP/IP Protocol, a sister desk with nearly the same messages | Only the parts on names and on how many strips it has |
 

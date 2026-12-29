@@ -4,6 +4,10 @@ Free, open-source remote control for Behringer X32 and Midas M32 mixers, and (un
 
 **Status: early.** Tested against an X32 emulator, side by side with X32-Edit 4.4, not yet on a real console. X Air support has only talked to a pretend mixer, but the official X AIR Edit 1.8.1 accepts that mixer, and it reads every setting and effect the same way. The others have only talked to pretend mixers, written from the makers' documents. For the DiGiCo there was no such document, only other people's open-source programs. Try any of them on a desk that isn't live first.
 
+It is made by an audio engineering student, and most of the code was written with an AI (Claude). That is one more reason to test it before you trust it.
+
+**Help wanted**, most of all from people with a real desk or who know a mixer's protocol: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Use it
 
 1. Put the laptop on the same network as the mixer and run `openfoh`. Your browser opens.
@@ -141,4 +145,4 @@ To try the X Air screens without a mixer, run `node test/fake-xair.mjs XR18` and
 
 ## Credits
 
-Protocol details come from Maillot's [Unofficial X32/M32 OSC Remote Protocol](https://sites.google.com/site/patrickmaillot/x32). X Air details come from Behringer's X AIR parameter list, with facts checked against X AIR Edit, [xair-simulator](https://github.com/placidorevilla/xair-simulator) (measured on a real XR18) and Bitfocus Companion's X Air module. WING details come from Behringer's *WING Remote Protocols* by Maillot, Allen & Heath details from their MIDI protocol documents, the SQ's names, preamps, EQ and dynamics from [Remora](https://github.com/JosuaDoering/remora), the notes of [Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls) (facts only) and [allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools) (both MIT), and Yamaha details from their OSC specifications and Companion's parameter lists. DiGiCo facts come from Companion's DiGiCo module and OSCWebMixer. No code from any other mixer app is used. Behringer, Midas, Allen & Heath, DiGiCo, Yamaha and the names of their mixers are trademarks of their owners, who are not involved in this project. MIT licence.
+Protocol details come from Maillot's [Unofficial X32/M32 OSC Remote Protocol](https://sites.google.com/site/patrickmaillot/x32). X Air details come from Behringer's X AIR parameter list, with facts checked against X AIR Edit, [xair-simulator](https://github.com/placidorevilla/xair-simulator) (measured on a real XR18) and Bitfocus Companion's X Air module. WING details come from Behringer's *WING Remote Protocols* by Maillot, Allen & Heath details from their MIDI protocol documents, the SQ's names, preamps, EQ and dynamics from [Remora](https://github.com/JosuaDoering/remora), [allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools) (both MIT) and [Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls) (GPL-3, so facts only), and Yamaha details from their OSC specifications and Companion's parameter lists. DiGiCo facts come from Companion's DiGiCo module and OSCWebMixer. No code from any other mixer app is used. Behringer, Midas, Allen & Heath, DiGiCo, Yamaha and the names of their mixers are trademarks of their owners, who are not involved in this project. MIT licence.

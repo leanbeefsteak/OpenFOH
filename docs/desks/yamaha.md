@@ -17,7 +17,7 @@ The first part is about the DM3, DM5 and DM7. What differs on the CL, QL and TF 
 | **CH** | [Yamaha RCP module for Chataigne](https://github.com/vk0eppel/Yamaha-RCP-Chataigne-Module) and [its OSC sister](https://github.com/vk0eppel/DM7-OSC-Chataigne-Module), partly checked by their author on a real DM7 | Second hand |
 | **RE** | [Remora's guide](https://stoatworks-labs.com/software/remora/guide/), run on a real DM3 | Second hand |
 
-Y3 (1.0.0) and Y7 (2.0.0, 30 September 2026) were read in full, from PDFs that the user saved. Both describe OSC on port 49900, not the connection used here. Names and ranges mostly agree with PL. Where they don't, it says so below. Only facts were taken, no code.
+Y3 (1.0.0) and Y7 (2.0.0, 30 September 2026) were read in full, from saved PDFs. Both describe OSC on port 49900, not the connection used here. Names and ranges mostly agree with PL. Where they don't, it says so below. Only facts were taken, no code.
 
 ## Which way in
 
