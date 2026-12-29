@@ -1,0 +1,126 @@
+# How complete everything is
+
+Two checklists: how much of each desk is in the OpenFOH app, and how much of a desk each emulator does. The [README](../../README.md#desk-by-desk) and the [library](README.md) show the totals.
+
+● is there, ◐ partly, ○ not there, – doesn't apply. Every line counts the same, ◐ counts half, and totals are rounded to 5%. Counted on 2026-12-29. Something wrong? Please [open an issue](https://github.com/leanbeefsteak/OpenFOH/issues/new/choose).
+
+## The app, desk by desk
+
+**This says how much is built, not how well it works. Nothing here has been tried on a real desk.**
+
+A line counts as missing also when the maker doesn't let other programs do it, so 100% is out of reach for most desks. The reasons are in each desk's own notes. Nothing is taken off for a desk that doesn't have the part itself, such as DCAs on the DM3 (its mute groups count).
+
+| | X32, M32 | X Air, M Air | WING | SQ | Qu-16 to SB | DM5, DM7 | CL, QL |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Faders and mutes | ● | ● | ● | ● | ● | ● | ● |
+| Names and colours | ● | ● | ● | ● | ◐ | ● | ● |
+| Pan | ● | ● | ● | ● | ● | ● | ● |
+| Sends: level, on and off | ● | ● | ● | ● | ● | ● | ● |
+| Sends: before or after the fader | ● | ● | ● | ● | ● | ○ | ○ |
+| DCA and mute group masters | ● | ● | ● | ● | ● | ● | ● |
+| Which strips are in a DCA or mute group | ● | ● | ○ | ● | ● | ◐ | ◐ |
+| Solo | ● | ● | ● | ● | ● | ● | ● |
+| Which input a channel uses | ● | ● | ● | ● | ● | ○ | ○ |
+| Mic gain and 48 V | ● | ● | ● | ● | ● | ◐ | ◐ |
+| Low cut, polarity, delay | ● | ● | ● | ● | ● | ◐ | ○ |
+| EQ | ● | ● | ◐ | ● | ● | ● | ○ |
+| Gate | ● | ● | ◐ | ● | ● | ○ | ○ |
+| Compressor | ● | ● | ◐ | ● | ● | ○ | ○ |
+| Inserts | ● | ● | ● | ◐ | ◐ | ○ | ○ |
+| Level meters | ● | ● | ○ | ◐ | ● | ● | ◐ |
+| Gain reduction and spectrum | ● | ● | ○ | ◐ | ◐ | ○ | ○ |
+| Effects | ● | ● | ● | ◐ | ○ | ○ | ○ |
+| Output routing | ● | ● | ● | ○ | ○ | ○ | ○ |
+| Load a scene | ● | ● | ○ | ● | ● | ● | ● |
+| Save, rename and delete scenes | ● | ◐ | ○ | ○ | ○ | ○ | ○ |
+| Monitor and talkback | ● | ● | ● | ◐ | ○ | ◐ | ◐ |
+| Linking strips | ● | ● | ○ | ○ | ○ | ○ | ○ |
+| Automix | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Recorder | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| **Total** | **90%** | **90%** | **60%** | **70%** | **65%** | **45%** | **35%** |
+
+| | DM3 | TF | dLive | DiGiCo | Qu-5, 6, 7 | SQ+ | CQ |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Faders and mutes | ● | ● | ● | ● | ● | ● | ● |
+| Names and colours | ● | ● | ● | ◐ | ○ | ○ | ○ |
+| Pan | ● | ● | ○ | ● | ● | ● | ● |
+| Sends: level, on and off | ● | ● | ◐ | ◐ | ● | ● | ◐ |
+| Sends: before or after the fader | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| DCA and mute group masters | ● | ● | ● | ◐ | ● | ● | ● |
+| Which strips are in a DCA or mute group | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Solo | ● | ○ | ○ | ● | ○ | ○ | ○ |
+| Which input a channel uses | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Mic gain and 48 V | ● | ○ | ● | ○ | ○ | ○ | ○ |
+| Low cut, polarity, delay | ○ | ○ | ◐ | ○ | ○ | ○ | ○ |
+| EQ | ○ | ○ | ◐ | ○ | ○ | ○ | ○ |
+| Gate | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Compressor | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Inserts | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Level meters | ● | ● | ○ | ○ | ○ | ○ | ○ |
+| Gain reduction and spectrum | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Effects | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Output routing | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Load a scene | ● | ● | ● | ○ | ● | ● | ● |
+| Save, rename and delete scenes | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Monitor and talkback | ◐ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Linking strips | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Automix | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Recorder | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| **Total** | **40%** | **30%** | **25%** | **20%** | **20%** | **20%** | **20%** |
+
+What the halves mean:
+
+- **WING**: EQ, gate and compressor only for the desk's standard models.
+- **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, FX returns and three matrices, and no spectrum. Three kinds of effects. Talkback can be set up, but not switched on.
+- **Qu-16 to SB**: no colours, no choice of where an insert goes, no spectrum.
+- **Yamaha**: mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices.
+- **dLive**: most sends have a level but no switch. Low cut without polarity and delay. The EQ can't be switched on or off.
+- **DiGiCo**: no colours, sends only from inputs, no mute groups.
+- **CQ**: sends have a level but no switch.
+- **X Air**: snapshots can't be renamed. The mixer itself has no on and off for sends, so nothing is taken off for that.
+
+## Emulators and pretend mixers
+
+A program that acts like a desk, so that you can test your own without one.
+
+**Other people's are scored from what they write about themselves and, for Maillot's, its code. We ran only Maillot's.** ○ can also mean that we didn't find it mentioned. If yours is here and a mark is wrong, tell us and we'll change it.
+
+Ours start with `fake-`. They are made for our tests, so they are small on purpose: they know what the notes know, and a half in the first line means just that.
+
+| | x32-emulator | tabula | DavidAlmeida23 | Maillot | xair-simulator |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Every setting of the desk can be read and changed | ● | ● | ● | ● | ● |
+| Keeps values to the desk's own limits and steps | ● | ● | ● | ◐ | ● |
+| Tells other programs about a change | ● | ● | ● | ● | ● |
+| Linked strips move together | ● | ● | ○ | ○ | ● |
+| Each effect has its own controls | ● | ● | ● | ◐ | ● |
+| Sends level meters | ● | ● | ● | ◐ | ● |
+| Meters follow the mix | ● | ● | ● | ○ | ○ |
+| Saves and loads scenes or snapshots | ● | ● | ○ | ◐ | ● |
+| Remembers its state after a restart | ● | ◐ | ● | ● | ● |
+| Passes real sound | ● | ○ | ○ | ○ | ○ |
+| **Total** | **100%** | **85%** | **70%** | **50%** | **80%** |
+
+| | fake-xair | fake-yamaha | fake-sq, fake-sqside | fake-wing | fake-quold | fake-dlive | fake-qu | fake-cq | fake-digico |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Every setting of the desk can be read and changed | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ |
+| Keeps values to the desk's own limits and steps | ● | ● | ◐ | ● | ● | ● | ◐ | ◐ | ◐ |
+| Tells other programs about a change | ● | ● | ● | ◐ | – | ● | ● | ● | ○ |
+| Linked strips move together | ● | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Each effect has its own controls | ◐ | ○ | ◐ | ● | ○ | ○ | ○ | ○ | ○ |
+| Sends level meters | ● | ● | ● | ○ | ● | ○ | ○ | ○ | ○ |
+| Meters follow the mix | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Saves and loads scenes or snapshots | ● | ◐ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Remembers its state after a restart | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Passes real sound | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| **Total** | **60%** | **50%** | **35%** | **30%** | **30%** | **25%** | **20%** | **20%** | **10%** |
+
+- **[x32-emulator](https://github.com/nanocodium/x32-emulator)** (nanocodium) runs the desk's own firmware, so it does what the firmware does. You need Behringer's firmware file. 100% means everything in this list, not every part of the hardware.
+- **[tabula](https://github.com/yoda-jm/tabula)** (yoda-jm): X32 and M32. It keeps scenes in a folder. We didn't read that it keeps the mix itself. Its meters follow gate, compressor, faders, mutes, DCAs and sends, but not pan and EQ.
+- **[DavidAlmeida23/x32-mixer-emulator](https://github.com/DavidAlmeida23/x32-mixer-emulator)**: X32. Compared with a recording of a real X32 Producer.
+- **[Maillot](https://github.com/pmaillot/X32-Behringer)**: X32. The oldest, and what others build on. Meters are sent but always silent, and a saved scene keeps its name but not its contents. It has faults in a few effects, see [x32.md](x32.md#known-faults-in-maillots-emulator-088).
+- **[xair-simulator](https://github.com/placidorevilla/xair-simulator)** (placidorevilla): X Air and M Air, measured on a real XR18. Meters are sent but don't follow the mix.
+- **fake-yamaha**: DM, CL, QL and TF. It can load a scene but not save one.
+- **fake-wing** reports what someone changes at the desk, but not what another program changes.
+- **fake-quold** takes one program at a time, as the desk does, so nobody else is there to be told.
+- **fake-digico** changes in silence, because the real one is reported to do so too.

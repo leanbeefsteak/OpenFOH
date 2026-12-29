@@ -44,6 +44,27 @@ The mixer menu also lists the Allen & Heath Avantis, GLD and iLive, the Midas HD
 
 Not included yet on the X32: copying scenes and snippets to another number, MIDI on cues, the USB and SD recorders, and automix.
 
+### Desk by desk
+
+All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all have mute groups and pan. How much more works depends on what the maker lets other programs do.
+
+**In the app** is how much of a desk's controls is built, from 0 to 100%, on [one checklist for all of them](docs/desks/progress.md). It doesn't say how well it works: no real desk has been tried yet.
+
+| | In the app | Names | Solo | EQ | Gate and compressor | Mic gain | 48 V | Effects | Meters | Load a scene by its number |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Behringer X32, Midas M32 | **90%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 8 racks | Yes | Yes |
+| Behringer X Air, Midas M Air | **90%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
+| Behringer WING | **60%** | Yes | Yes | Standard model | Standard models | Yes | Yes | Nearly all, 16 racks | No | No |
+| Allen & Heath SQ | **70%** | Yes | Yes | Yes | Yes | Yes | Yes | 3 kinds, can't load them | Inputs, auxes, main, 3 matrices | Yes |
+| Allen & Heath Qu-16, 24, 32, Pac, SB | **65%** | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
+| Yamaha DM5, DM7 | **45%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
+| Yamaha DM3 | **40%** | Yes | Yes | No | No | By input socket | By input socket | No | Yes | Yes |
+| Yamaha CL, QL | **35%** | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
+| Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
+| Allen & Heath dLive | **25%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
+| DiGiCo SD, Quantum | **20%** | Yes | Yes | No | No | No | No | No | No | No |
+| Allen & Heath SQ+, Qu-5, 6, 7 and CQ | **20%** | No | No | No | No | No | No | No | No | Yes |
+
 ### X Air and M Air (XR12, XR16, XR18, X18, MR12, MR18): untested
 
 OpenFOH sees which mixer answers and changes its screens to match. Most of the list above works the same way. What differs:
@@ -57,22 +78,9 @@ Left out on the X Air: automix, the USB recorder, which parts of a snapshot load
 
 ### All other desks: untested
 
-These can't be searched for, so type the desk's IP address. All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all have mute groups and pan. How much more works depends on what the maker lets other programs do:
+These can't be searched for, so type the desk's IP address.
 
-| | Names | Solo | EQ | Gate and compressor | Mic gain | 48 V | Meters | Load a scene by its number |
-|---|---|---|---|---|---|---|---|---|
-| Behringer WING | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
-| Allen & Heath dLive | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | Yes |
-| Allen & Heath Qu-16, 24, 32, Pac, SB | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Allen & Heath SQ | Yes | Yes | Yes | Yes | Yes | Yes | Inputs, auxes, main, 3 matrices | Yes |
-| Allen & Heath SQ+, Qu-5, 6, 7 and CQ | No | No | No | No | No | No | No | Yes |
-| DiGiCo SD, Quantum | Yes | Yes | No | No | No | No | No | No |
-| Yamaha CL, QL | Yes | Yes | No | No | Yes | No | Mixes and matrices | Yes |
-| Yamaha TF | Yes | Yes | No | No | No | No | Yes | Yes |
-| Yamaha DM5, DM7 | Yes | Yes | Yes | No | Yes | No | Yes | Yes |
-| Yamaha DM3 | Yes | Yes | No | No | By input socket | By input socket | Yes | Yes |
-
-- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Gate, EQ and compressor models other than the standard ones can only be switched on and off. It is the only one here with effects and full routing.
+- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Gate, EQ and compressor models other than the standard ones can only be switched on and off. It is the only one of these with nearly all effects and full routing.
 - **dLive**: needs firmware 2.0 or later, and the address of the MixRack, not of the surface. It has no pan here. Buses that aren't set up on the desk stay grey.
 - **SQ**: names, input sources, preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, talkback and signal generator setup and three of the effects (SMR reverb, stereo tap delay, ADT doubler) use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. Loading effects, all other effects, direct outs, what an insert goes to, the talk key and saving scenes stay at the desk. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
@@ -82,7 +90,7 @@ These can't be searched for, so type the desk's IP address. All have faders, mut
 
 The Avantis and GLD are left out because they don't tell other programs where their faders are, and for the Midas HD nothing is published.
 
-What is known and what is a guess for each: [WING](docs/desks/wing.md), [dLive](docs/desks/dlive.md), [SQ](docs/desks/sq.md), [Qu-5, 6, 7](docs/desks/qu.md), [older Qu](docs/desks/quold.md), [CQ](docs/desks/cq.md), [DiGiCo](docs/desks/digico.md), [Yamaha](docs/desks/yamaha.md).
+What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](docs/desks/xair.md), [WING](docs/desks/wing.md), [dLive](docs/desks/dlive.md), [SQ](docs/desks/sq.md), [Qu-5, 6, 7](docs/desks/qu.md), [older Qu](docs/desks/quold.md), [CQ](docs/desks/cq.md), [DiGiCo](docs/desks/digico.md), [Yamaha](docs/desks/yamaha.md).
 
 ## Safe to connect
 
