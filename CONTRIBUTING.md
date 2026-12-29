@@ -8,7 +8,7 @@ Nobody has done that yet, for any mixer. Use a desk that isn't live, with the PA
 
 ## 2. Share what you know about a protocol
 
-Each file in [docs/desks](docs/desks) marks every fact as confirmed, reported or a guess. If you can turn a guess into a fact, or know something that is missing, open an issue, even if you never use OpenFOH. If you run a project of your own, take whatever helps you from those files, and tell us what we got wrong. The plan is to turn them into a library of mixer protocols that any project can use.
+The [mixer protocol library](docs/desks/README.md) is for every project, not only this one. It marks every fact as confirmed, reported or a guess. If you can turn a guess into a fact, or know something that is missing, open an issue, even if you never use OpenFOH. If you run a project of your own, use whatever helps you, tell us what we got wrong, and ask to be added to its list. Notes for mixers that the app doesn't support are welcome too.
 
 **Before you share a recording of a desk's network traffic:** it can hold user names, passwords and show data. Don't attach it to a public issue. Describe what you found, or post only the bytes of the one message.
 

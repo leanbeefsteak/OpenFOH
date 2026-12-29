@@ -2,6 +2,8 @@
 
 Free, open-source remote control for Behringer X32 and Midas M32 mixers, and (untested) Behringer X Air and WING, Midas M Air, Allen & Heath dLive, SQ, Qu and CQ, DiGiCo SD and Quantum, and Yamaha CL, QL, TF and DM. One small program runs on a laptop; you mix from that laptop or from any phone or tablet browser on the same Wi-Fi.
 
+The project is two things: this app, and a [library of how each mixer talks](docs/desks/README.md), for anyone who makes their own app, emulator or anything related.
+
 **Status: early.** Tested against an X32 emulator, side by side with X32-Edit 4.4, not yet on a real console. X Air support has only talked to a pretend mixer, but the official X AIR Edit 1.8.1 accepts that mixer, and it reads every setting and effect the same way. The others have only talked to pretend mixers, written from the makers' documents. For the DiGiCo there was no such document, only other people's open-source programs. Try any of them on a desk that isn't live first.
 
 It is made by an audio engineering student, and most of the code was written with an AI (Claude). That is one more reason to test it before you trust it.
