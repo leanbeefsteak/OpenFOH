@@ -11,6 +11,7 @@ mod osc;
 mod qu;
 mod quold;
 mod sq;
+pub mod sqside;
 mod tiny;
 mod wing;
 mod x32;
@@ -102,6 +103,15 @@ pub trait Desk: Send {
     /// Linking a stereo pair makes the mixer copy settings from one side to the other without telling us.
     fn is_link(&self, addr: &str) -> bool {
         addr.strip_prefix("/config/").and_then(|r| r.split('/').next()).is_some_and(|k| k.ends_with("link"))
+    }
+
+    /// This desk also has the second connection of sqside.rs. The program then opens it beside the first one, which works on without it.
+    fn has_side(&self) -> bool {
+        false
+    }
+    /// Does this setting go over that second connection? Then `read` gives None for it, and `write` gives messages for that connection only.
+    fn on_side(&self, _addr: &str) -> bool {
+        false
     }
 
     /// Scenes, snapshots and the like, from the browser's message. Check everything in it: it comes from the network.

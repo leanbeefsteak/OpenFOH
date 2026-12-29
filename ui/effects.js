@@ -2,7 +2,7 @@
 import { lin, log, pick, range, toggle } from './specs.js';
 
 // "Name a:b unit" is linear, "a~b" is logarithmic, "[x;y]" is a list.
-const parse = (s) => s.trim().split(/\s*\|\s*/).map((p) => {
+export const parse = (s) => s.trim().split(/\s*\|\s*/).map((p) => {
   const list = p.match(/^(.*?) \[(.*)\]$/);
   if (list) return list[2] === 'on' ? [list[1], toggle()] : [list[1], pick(list[2].split(';'))];
   const [, name, a, mode, b, unit] = p.match(/^(.*) (-?[\d.]+)([:~])(-?[\d.]+) ?(\D*)$/);

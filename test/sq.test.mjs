@@ -17,7 +17,8 @@ function nameOf(a) {
 }
 /** Every setting the screens can show or change. */
 function everything() {
-  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a));
+  // The generator, the talkback and the like aren't in the document.
+  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/^\/config\/siggen|\/(config\/source|preamp\/\w+|siggen|talk|safe)$/.test(a));
   for (const s of S.ALL) {
     const mix = s.type === 'dca' ? s.base : `${s.base}/mix`;
     out.push(`${mix}/fader`, `${mix}/on`, ...(S.hasPan(s) ? [`${mix}/pan`] : []));
@@ -53,5 +54,29 @@ test('no two send targets share a number, and offline mode starts at sensible va
   for (const a of everything()) {
     const v = S.start(a), sum = a.endsWith('/mix/fader') && !/^\/(bus|fxsend|mtx|main)/.test(a);
     assert.equal(v, a.endsWith('pan') ? 0.5 : a.endsWith('level') || sum || /\/to\/|^\/config/.test(a) ? 0 : a.endsWith('fader') ? 0.75 : 1, a);
+  }
+});
+
+test('only the SQ has names, EQ and dynamics, and its offline mode starts them at what a real desk had', () => {
+  S.use('sq', 'SQ');
+  const [ch] = S.CH, value = (list, a) => S.show(list.find(([x]) => x === a)[2], S.start(`${ch.base}/${a}`));
+  assert.deepEqual([S.start(`${ch.base}/config/name`), S.start(`${ch.base}/eq/on`), S.start(`${ch.base}/gate/on`), S.start(`${ch.base}/dyn/on`), S.start(`${ch.base}/delay/time`)], ['', 1, 0, 0, 0]);
+  assert.deepEqual([value(S.filterFor(ch), 'preamp/hpf'), value(S.gateFor(ch), 'gate/thr'), value(S.gateFor(ch), 'gate/range'), value(S.gateFor(ch), 'gate/hold')], ['100.0 Hz', '−30.0 dB', '20.0 dB', '150 ms']);
+  assert.deepEqual([value(S.compFor(ch), 'dyn/thr'), value(S.compFor(ch), 'dyn/attack'), value(S.compFor(ch), 'dyn/dry'), S.RATIOS[S.start('/ch/01/dyn/ratio')], S.show(S.EQ.q, S.start('/ch/01/eq/1/q')), S.start('/ch/16/config/source'), S.start('/ch/17/config/source'), S.start('/bus/01/config/source')], ['−6.0 dB', '4.60 ms', '−∞ dB', 3, '1.10', 16, 0, 0]);
+  // Every effect has a kind, and the ones we know show what a real desk showed.
+  const fx = (code, name, v) => S.show(S.EFFECTS[code][1].find(([n]) => n === name)[1], v);
+  assert.deepEqual([S.effectsFor(1), S.EFFECTS.SMR[1].length, S.EFFECTS.TAPD[1].length, S.EFFECTS.ADT[1].length, S.start('/fx/2/type'), S.start('/fx/8/type')], [['none', 'SMR', 'TAPD', 'ADT', 'other'], 24, 13, 6, 2, 0]);
+  assert.deepEqual([fx('SMR', 'Lo cut', 0), fx('SMR', 'Lo cut', 1), fx('SMR', 'Echo 1 level', 0), fx('SMR', 'Echo 1 level', 1), fx('TAPD', 'Time L', 495 / 2695), S.show(S.TEMPO[2], 450 / 1950)], ['Off', '400 Hz', '−∞ dB', '0.0 dB', '500 ms', '500 ms']);
+  assert.equal(S.RATIOS.length, 41);
+  assert.deepEqual([S.start('/-stat/solosw/01'), S.start('/ch/01/mix/01/pre'), S.start('/ch/01/mix/01/on'), S.SOLOS, S.ALL.filter((s) => s.solo).length], [0, 0, 1, 91, 91]);
+  assert.deepEqual([S.geqFor(S.MAIN).length, S.geqFor(ch).length, S.insertFor(ch).length, S.start('/main/st/geq/1k'), S.start('/headamp/001/gain'), S.start('/headamp/001/phantom'), S.start('/ch/01/preamp/trim')], [29, 0, 1, 0.5, 0, 0, 0.5]);
+  // Only the desk's mic sockets and SLink have a preamp. The source's place in its list is the number.
+  const names = S.inputOf(ch).source[0][2].names, amps = names.map((_, n) => S.ampOf(ch, [n]));
+  assert.ok(names.every((name, n) => (/^(Local|SLink)/.test(name) ? amps[n] === n && S.hasPhantom(n) : amps[n] === -1)));
+  assert.deepEqual([S.MTX[0], S.FXS[0], S.DCA[0]].map((s) => [S.hasName(s), S.eqBands(s)]), [[true, 4], [true, 0], [true, 0]]);
+  assert.deepEqual([S.labelFixed(S.DCA[0]), S.labelFixed(ch), S.COLOURNAMES.length], [true, false, 8]);
+  for (const [family, model] of [['sq', 'SQ+'], ['qu', ''], ['cq', '']]) {
+    S.use(family, model);
+    assert.ok(S.ALL.every((s) => !S.hasName(s) && !S.eqBands(s) && !S.gateFor(s).length && !S.compFor(s).length && !S.filterFor(s).length && !S.inputOf(s) && !S.geqFor(s).length && !S.insertFor(s).length && !S.groupsOf(s).dca && !S.meterOf(s) && !(S.targetsOf(s) ?? []).some((t) => S.sendOf(s, t).tap)) && !S.SOLOS && !S.RACKS && !S.MONITOR.length && !S.TALKBACK.length && !S.SNAPSHOTS?.names && S.ALL.every((s) => !S.hasColour(s)), family);
   }
 });

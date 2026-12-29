@@ -53,6 +53,39 @@ test('changing to a mixer without the open page goes back to the mix', () => {
   assert.deepEqual([page.view.page, S.FAMILY], ['Mix', 'tiny']);
 });
 
+test('an SQ shows its scenes by name, and only offers what can be changed', async () => {
+  page.goOffline('');
+  page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'SQ', family: 'sq', found: [] } });
+  page.go({ ...HOME, page: 'Scenes' });
+  page.draw();
+  const rows = () => page.main.querySelectorAll('.row').filter((r) => !r.hidden && r.querySelector('b'));
+  assert.equal(rows().length, 0);
+  page.tell({ v: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`/-snap/${S.nn(i + 1)}/name`, i === 6 ? 'Encore' : ''])) });
+  page.draw();
+  assert.deepEqual(rows().map((r) => r.querySelector('b').textContent), ['7 · Encore']);
+  page.socket().sent.length = 0;
+  const done = rows()[0].querySelector('button').onclick();
+  assert.match(page.ids.sure.textContent, /scene 7 “Encore”/);
+  page.ids.sure.returnValue = 'yes';
+  page.ids.sure.close();
+  await done;
+  assert.deepEqual(page.socket().sent.filter((o) => o.snap).map((o) => o.snap), [['load', 7]]);
+  // A DCA's name can't be changed, and no effect can be loaded.
+  page.go({ ...HOME, strip: S.DCA[0], stage: 'Config' });
+  page.draw();
+  assert.equal(page.main.querySelectorAll('input').length, 0);
+  page.go({ ...HOME, page: 'Effects', fx: 0 });
+  page.draw();
+  assert.equal(page.main.querySelectorAll('.change').length, 0);
+  assert.doesNotMatch(page.text(), /\bfalse\b/);
+  page.go({ ...HOME, page: 'Effects', fx: 2 });
+  page.draw();
+  assert.doesNotMatch(page.main.textContent, /false/);
+  page.go({ ...HOME, page: 'Monitor' });
+  page.draw();
+  assert.match(page.text(), /Talk itself is only at the desk/);
+});
+
 test('a scene is loaded by its number, but only after a yes', async () => {
   for (const [family, model, order] of [['yamaha', 'DM7', ['load', 4.5, 'B']], ['yamaha', 'CL5', ['load', 5]], ['yamaha', 'TF1', ['load', 5, 'B']], ['sq', 'SQ', ['load', 5]]]) {
     page.goOffline('');
@@ -237,4 +270,37 @@ test('a paste arrives whole, says so if it didn’t, and can be undone', async (
     assert.deepEqual(eq(to), eq(from));
     assert.equal(read(`${to.base}/gate/thr`), 0.3);
   } finally { clearInterval(mixer); }
+});
+
+test('the SQ’s compressor, input and graphic EQ pages show every setting they have', () => {
+  page.goOffline('SQ');
+  page.go({ ...HOME, strip: S.CH[0], stage: 'Compressor' });
+  page.draw();
+  assert.deepEqual(S.compFor(S.CH[0]).map(([a]) => `/ch/01/${a}`).filter((a) => !page.subs.has(a)), []);
+  page.go({ ...HOME, strip: S.CH[0], stage: 'Config' });
+  page.draw();
+  assert.deepEqual(['config/source', 'preamp/trim', 'preamp/invert', 'grp/dca', 'grp/mute'].filter((a) => !page.subs.has(`/ch/01/${a}`)), []);
+  assert.deepEqual([...page.subs.keys()].filter((a) => a.includes('headamp')).sort(), ['gain', 'pad', 'phantom'].map((a) => `/headamp/001/${a}`));
+  page.go({ ...HOME, strip: S.CH[20], stage: 'Config' }); // nothing feeds it
+  page.draw();
+  assert.match(page.text(), /mic gain of this source can’t be set from here/);
+  assert.ok(![...page.subs.keys()].some((a) => a.includes('headamp')));
+  page.go({ ...HOME, strip: S.MAIN, stage: 'Graphic EQ' });
+  page.draw();
+  assert.deepEqual(S.geqFor(S.MAIN).filter(([a]) => !page.subs.has(`/main/st/${a}`)), []);
+  page.goOffline('');
+});
+
+test('why settings are missing is said once, and stays on the Connect page', () => {
+  page.goOffline('');
+  const status = { online: true, ip: '10.0.0.1', name: 'T', model: 'SQ', family: 'sq', found: [], note: '' }, said = page.ids.said;
+  page.tell({ status });
+  said.textContent = '';
+  page.tell({ status: { ...status, note: 'No place left.' } });
+  assert.equal(said.textContent, 'No place left.');
+  said.textContent = '';
+  page.tell({ status: { ...status, note: 'No place left.', found: [{ ip: '10.0.0.2' }] } });
+  assert.equal(said.textContent, '');
+  page.go({ ...HOME, page: 'Connect' });
+  assert.match(page.text(), /No place left\./);
 });

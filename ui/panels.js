@@ -161,6 +161,8 @@ const DOUBLE = { P1A2: 'P1A', PQ5S: 'PQ5', CMB2: 'CMB', FAC1M: 'FAC', FAC2: 'FAC
 
 /** The panel of an effect, or undefined for the graphic EQs. twice: it has a side A and a side B with the same controls. */
 export const panelOf = (code) => { const p = PANELS[DOUBLE[code] ?? code]; return p && { ink: '#eceae4', cap: 'black', r: 12, l: -26, v: 21, glow: '#ddd', more: '', ...p, twice: code in DOUBLE }; };
+/** Picture of an effect that has no drawn panel: its name, and a glyph of 80 × 56 if there is one. */
+export const wordsOf = (name, glyph) => plate(155, '#15171b') + screws(155) + text(280, 26, name.toUpperCase(), 15, 'fill="#8d939c" font-style="italic" font-weight="700"') + (glyph ? `<path d="${glyph}" transform="translate(180 38) scale(2.5 2)" fill="none" stroke="#7fd4ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '');
 /** Picture of a graphic EQ, whose working page is all faders. */
 export const bandsOf = (name) => plate(155, '#15171b') + screws(155) + text(280, 26, name.toUpperCase(), 15, 'fill="#8d939c" font-style="italic" font-weight="700"')
   + Array.from({ length: 32 }, (_, i) => { const x = 28 + i * 15.6 + (i === 31 ? 8 : 0); return line(`M${x} 42V138`, '#000', 2.5) + box(x - 4.5, 86, 9, 8, 1, '#d6d9dd'); }).join('');

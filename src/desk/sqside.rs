@@ -1,0 +1,900 @@
+//! The second connection of an Allen & Heath SQ, on TCP port 51326: names, sources, preamps, both EQs, gate, compressor, low cut, delay, inserts, groups, solo, whether a send is before the fader, colours, effects, scene names and the desk's audio setup. The mix itself goes over MIDI, in sq.rs.
+//! Allen & Heath publishes nothing about it. The facts come from two projects that measured real SQ-5 desks (both MIT): JosuaDoering/remora and
+//! hrueger/allen-heath-sq-tools, and from watching what Mixing Station sends to a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls, who recorded a real SQ-5 (GPL, so only facts). What is certain, what is a guess and what is left out is in docs/desks/sq.md. The pretend desk is test/fake-sqside.mjs.
+
+use super::{Val, db_to_level, level_to_db};
+use std::{collections::HashMap, sync::LazyLock};
+
+pub const PORT: u16 = 51326;
+/// Sent every second. The desk hangs up after about 6 seconds of silence.
+pub const ALIVE: [u8; 6] = [0x7f, 0x05, 0, 0, 0, 0];
+/// Asks for the whole state, about 97 kB. It changes nothing.
+pub const ASK: [u8; 6] = [0x7f, 0x03, 0, 0, 0, 0];
+/// Asks for the list of scenes.
+pub const SCENES: [u8; 8] = [0xf7, 2, 2, 0x20, 0xff, 0xff, 0xff, 0xff];
+/// The names it takes: hrueger found no more than 6 characters.
+pub const NAME: usize = 6;
+
+/// In the state: a mark at the start of the part with one record per strip, and one right after it. If they aren't there, it is another layout.
+const MARKS: [(usize, [u8; 4]); 2] = [(880, [2, 0xa5, 0xa5, 0xa5]), (41_876, [3, 0xa5, 0xa5, 0xa5])];
+const RECORDS: usize = 884;
+const RECORD: usize = 336;
+/// Longer than anything it sends. Such a length means that we lost our place.
+const TOO_LONG: usize = 1 << 20;
+
+/// What the desk said.
+#[derive(Debug, PartialEq)]
+pub enum Said {
+    /// It goes on with the opening, so this is to be sent back.
+    Reply(Vec<u8>),
+    /// It doesn't take another connection.
+    Full,
+    /// The whole state, or None if it is laid out in a way we don't know.
+    State(Option<Vec<(String, Val)>>),
+    Value(String, Val),
+    /// A strip joined or left one of 8 groups: this bit of the setting is now on or off.
+    Bit(String, u8, bool),
+    /// Several settings at once.
+    Values(Vec<(String, Val)>),
+    /// A control of an effect moved: the slot, the control's number and its value. What that is depends on the effect: see `effect`.
+    Effect(u8, u8, u16),
+    /// Levels, as Event::Meters has them.
+    Meters(Vec<u8>),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    /// One byte or number: 0 or 1.
+    Switch,
+    /// A switch that the desk counts the other way round: 1 is off.
+    Not,
+    /// A switch that is one bit of its byte in the state.
+    Bit(u8),
+    /// One byte or number: 0 is peak and 1 is RMS. The other types come out as 2, which can't be sent.
+    Detector,
+    /// One byte or number: the place in this list.
+    Code(&'static [u16]),
+    /// 0x8000 is 0 dB, 256 steps per dB.
+    Db(f32, f32),
+    /// 15308 steps per tenfold, 20 Hz is 10710.
+    Hz(f32, f32),
+    /// A fader: 0 is off, 0x8000 is 0 dB and 10 dB more is the most.
+    Fader,
+    /// Evenly from one number to another. What they mean is up to the page.
+    Raw(u16, u16),
+    /// A list, or a switch with 2: 0x8000 is the first and then every 16.
+    Steps(u16),
+    /// The talkback's own switch: the message has 0x100 for on and the state has 1.
+    High,
+    /// 0 is off and 0x8000 is 0 dB, the most. We go down to -60 dB, 256 steps per dB.
+    Blend,
+    /// 2587 steps per e-fold, 1 ms is 17876. It fits five times read off a screen, and gives a real SQ-5's usual values as 0.15, 150 and 200 ms.
+    Ms(f32, f32),
+    /// In samples: 96 per ms.
+    Delay(f32),
+    /// One byte or number, from 0 to 25: 26 values of Q.
+    Width,
+}
+
+/// Address, the sender that MixPad gives itself for this setting (0xff: what Mixing Station uses for all of them), the part of the desk, the setting's number there, and where it is in a strip's record.
+type Setting = (&'static str, u8, u8, u8, usize, Kind);
+const INSERT: &[Setting] = &[("insert/on", 0x38, 0x10, 0x0c, 49, Kind::Not)];
+const INPUT: &[Setting] = &[
+    ("preamp/trim", 0x38, 0x0c, 0x0f, 324, Kind::Db(-24., 24.)),
+    ("preamp/invert", 0x38, 0x0c, 0x10, 332, Kind::Bit(0)),
+    ("preamp/hpon", 0x08, 0x0e, 0x0c, 87, Kind::Switch),
+    ("preamp/hpf", 0x08, 0x0e, 0x0d, 84, Kind::Hz(20., 2000.)),
+    ("preamp/hpslope", 0x38, 0x0e, 0x0e, 86, Kind::Code(&[1, 2, 3])),
+    ("gate/on", 0x08, 0x0f, 0x0c, 121, Kind::Switch),
+    ("gate/thr", 0x08, 0x0f, 0x0e, 98, Kind::Db(-72., 18.)),
+    ("gate/range", 0x38, 0x0f, 0x0f, 100, Kind::Db(0., 60.)),
+    ("gate/attack", 0x38, 0x0f, 0x10, 92, Kind::Ms(0.05, 300.)),
+    ("gate/release", 0x38, 0x0f, 0x11, 94, Kind::Ms(10., 1000.)),
+    ("gate/hold", 0x38, 0x0f, 0x12, 96, Kind::Ms(10., 5000.)),
+    ("gate/filter/f", 0xff, 0x0f, 0x14, 116, FREQ),
+    ("gate/filter/on", 0xff, 0x0f, 0x16, 119, Kind::Switch),
+];
+const DELAY: &[Setting] = &[
+    ("delay/on", 0x38, 0x14, 0x0c, 306, Kind::Switch),
+    ("delay/time", 0x38, 0x14, 0x0d, 304, Kind::Delay(341.)),
+];
+const COMP: &[Setting] = &[
+    ("dyn/on", 0x08, 0x13, 0x0c, 302, Kind::Switch),
+    ("dyn/det", 0x38, 0x13, 0x0d, 301, Kind::Detector),
+    ("dyn/thr", 0x38, 0x13, 0x0e, 248, Kind::Db(-46., 18.)),
+    ("dyn/ratio", 0x38, 0x13, 0x0f, 267, Kind::Code(&RATIOS)),
+    ("dyn/mgain", 0x38, 0x13, 0x10, 250, Kind::Db(0., 18.)),
+    ("dyn/attack", 0xff, 0x13, 0x11, 244, Kind::Ms(0.03, 300.)),
+    ("dyn/release", 0xff, 0x13, 0x12, 246, Kind::Ms(50., 2000.)),
+    ("dyn/knee", 0xff, 0x13, 0x13, 273, Kind::Switch),
+    ("dyn/filter/f", 0xff, 0x13, 0x2b, 292, FREQ),
+    ("dyn/filter/type", 0x38, 0x13, 0x2c, 294, Kind::Code(&[11, 8, 10])),
+    ("dyn/filter/on", 0xff, 0x13, 0x2d, 295, Kind::Switch),
+    ("dyn/parallel", 0xff, 0x13, 0x2e, 300, Kind::Switch),
+    ("dyn/dry", 0xff, 0x13, 0x2f, 298, Kind::Blend),
+    ("dyn/wet", 0xff, 0x13, 0x30, 296, Kind::Blend),
+];
+/// The desk's numbers for the ratios: 0 is 1:1 and 40 is no more than the threshold.
+const RATIOS: [u16; 41] = {
+    let (mut all, mut i) = ([0; 41], 0);
+    while i < all.len() {
+        all[i] = i as u16;
+        i += 1;
+    }
+    all
+};
+const GAIN: Kind = Kind::Db(-15., 15.);
+const FREQ: Kind = Kind::Hz(20., 20000.);
+const EQ: &[Setting] = &[
+    ("eq/on", 0x38, 0x11, 0x1a, 173, Kind::Switch),
+    ("eq/1/g", 0x38, 0x11, 0x0c, 124, GAIN),
+    ("eq/1/f", 0x38, 0x11, 0x0d, 126, FREQ),
+    ("eq/1/q", 0x38, 0x11, 0x0e, 128, Kind::Width),
+    ("eq/1/type", 0x38, 0x11, 0x0f, 129, Kind::Code(&[0, 6, 11])),
+    ("eq/2/g", 0x38, 0x11, 0x10, 130, GAIN),
+    ("eq/2/f", 0x38, 0x11, 0x11, 132, FREQ),
+    ("eq/2/q", 0x38, 0x11, 0x12, 134, Kind::Width),
+    ("eq/3/g", 0x38, 0x11, 0x13, 136, GAIN),
+    ("eq/3/f", 0x38, 0x11, 0x14, 138, FREQ),
+    ("eq/3/q", 0x38, 0x11, 0x15, 140, Kind::Width),
+    ("eq/4/g", 0x38, 0x11, 0x16, 142, GAIN),
+    ("eq/4/f", 0x38, 0x11, 0x17, 144, FREQ),
+    ("eq/4/q", 0x38, 0x11, 0x18, 146, Kind::Width),
+    ("eq/4/type", 0xff, 0x11, 0x19, 147, Kind::Code(&[0, 7, 10])),
+];
+const OUTPUT: &[&[Setting]] = &[EQ, COMP, DELAY, INSERT, FEEDS, &[("geq/on", 0x38, 0x12, 0x0c, 241, Kind::Switch)]];
+/// Do the talkback and the signal generator go there?
+const FEEDS: &[Setting] = &[("talk", 0x43, 0x0b, 0x0f, 331, Kind::High), ("siggen", 0x44, 0x0b, 0x0e, 330, Kind::Switch)];
+/// Scenes leave this strip alone.
+const SAFE: &[Setting] = &[("safe", 0x65, 0x03, 0x0c, 332, Kind::Bit(2))];
+/// What feeds an aux from outside.
+const EXTERNAL: &[Setting] = &[("preamp/trim", 0x38, 0x0c, 0x0f, 324, Kind::Db(-24., 24.)), ("preamp/invert", 0x38, 0x0c, 0x10, 332, Kind::Bit(0))];
+/// The bands of the graphic EQ, by the names that the page gives them.
+const BANDS: [&str; 28] =
+    ["31.5", "40", "50", "63", "80", "100", "125", "160", "200", "250", "315", "400", "500", "630", "800", "1k", "1k25", "1k6", "2k", "2k5", "3k15", "4k", "5k", "6k3", "8k", "10k", "12k5", "16k"];
+/// A preamp belongs to a socket, not to an input: 4 bytes each in the state. Their messages have the socket where the others have the strip, and then its kind.
+const PREAMP: &[Setting] = &[("gain", 0x08, 0x0c, 0x0c, 0, Kind::Db(0., 60.)), ("phantom", 0x38, 0x0c, 0x0d, 2, Kind::Switch), ("pad", 0x38, 0x0c, 0x0e, 3, Kind::Switch)];
+const PREAMPS: usize = 80_028;
+/// Right after them. If it isn't there, nothing from the sends on is where we think, and then no input has a gain or 48 V.
+const PREAMPS_END: (usize, [u8; 4]) = (81_288, [7, 0xa5, 0xa5, 0xa5]);
+/// The sends of each strip: 6 bytes each, the first 12 to the auxes, and to the FX sends from 114. The lowest bit of the fifth byte is on for before the fader.
+const SENDS: (usize, usize) = (43_520, 300);
+/// More marks in the state: what is at or after the first number and before the second is only where we think if the mark is there.
+const PARTS: [(usize, usize, usize, [u8; 4]); 3] = [(SENDS.0, PREAMPS_END.0, PREAMPS_END.0, PREAMPS_END.1), (PREAMPS_END.0, 83_096, 83_096, [0x0a, 0xa5, 0xa5, 0xa5]), (83_096, usize::MAX, 87_400, [0x0d, 0xa5, 0xa5, 0xa5])];
+
+/// Settings of the whole desk: like the others, but with their place in the state, and most have the value where the others have the strip.
+const DESK: &[Setting] = &[
+    ("/config/pafl/level", 0x42, 0x15, 0x18, 83_080, Kind::Fader),
+    ("/config/pafl/trim", 0x42, 0x15, 0x19, 83_082, Kind::Db(-24., 0.)),
+    ("/config/pafl/delay", 0x42, 0x14, 0x0e, 83_086, Kind::Delay(682.)),
+    ("/config/pafl/additive", 0x42, 0x15, 0x0e, 83_088, Kind::Bit(1)),
+    ("/config/pafl/select", 0x42, 0x15, 0x0f, 83_088, Kind::Bit(2)),
+    ("/config/pafl/main", 0x42, 0x15, 0x10, 83_088, Kind::Bit(3)),
+    ("/config/pafl/mix", 0x42, 0x15, 0x11, 83_088, Kind::Bit(6)),
+    ("/config/pafl/outafl", 0x42, 0x15, 0x12, 83_088, Kind::Bit(5)),
+    ("/config/pafl/inafl", 0x42, 0x15, 0x13, 83_088, Kind::Bit(4)),
+    ("/config/pafl/override", 0x42, 0x15, 0x14, 83_088, Kind::Bit(7)),
+    ("/config/talk/trim", 0x43, 0x15, 0x21, 83_072, Kind::Db(-24., 24.)),
+    ("/config/talk/hpf", 0x43, 0x15, 0x20, 83_074, Kind::Hz(20., 2000.)),
+    ("/config/talk/hpon", 0x43, 0x15, 0x1f, 83_076, Kind::Switch),
+    ("/config/talk/latch", 0x43, 0x0b, 0x11, 83_077, Kind::Switch),
+    ("/fx/tempo", 0x40, 0x15, 0x22, 89_868, Kind::Raw(50, 2000)),
+];
+/// These have it where the strips have it too: the strip, the kind of socket, and the setting.
+const ODD: &[(u8, u8, Setting)] = &[
+    (0x6a, 0, ("/config/pafl/source", 0x42, 0x07, 0x12, RECORDS + 0x6a * RECORD + 328, Kind::Code(&[0, 2, 4, 3]))),
+    // The talkback's own socket. Its 48 V is left out: nobody has seen that message.
+    (58, 1, ("/config/talk/gain", 0x43, 0x0c, 0x0c, PREAMPS + 58 * 4, Kind::Db(0., 60.))),
+    (58, 1, ("/config/talk/pad", 0x43, 0x0c, 0x0e, PREAMPS + 58 * 4 + 3, Kind::Switch)),
+    (0, 0, ("/config/siggen/type", 0x44, 0x15, 0x1b, 83_071, Kind::Code(&[0, 1, 2, 3]))),
+    (0, 0, ("/config/siggen/f", 0x44, 0x15, 0x1c, 83_066, FREQ)),
+    (0, 0, ("/config/siggen/level", 0x44, 0x15, 0x1d, 83_068, Kind::Db(-72., 18.))),
+    (0, 0, ("/config/siggen/mute", 0x44, 0x15, 0x1e, 83_070, Kind::Switch)),
+];
+
+/// 8 effects: their kind at 1, a name at 2, and from 22 on 2 bytes for each control.
+const EFFECTS: (usize, usize) = (87_404, 154);
+/// The kinds we know: the desk's number, our code, and its controls. The page counts the kinds like this: 0 is an empty slot, then these, then all others.
+const KINDS: [(u8, &str, &[(u8, Kind)]); 3] = [
+    (0x02, "SMR", &[
+        (0, Kind::Raw(0x29aa, 0x7797)), (1, Kind::Raw(0xa162, 0xdd2e)), (2, Kind::Raw(0x8000, 0x8aa0)), (3, Kind::Raw(0x745e, 0xa2e9)), (4, Kind::Raw(0xa162, 0xdd2e)), (5, Kind::Raw(0x8010, 0x80a0)),
+        (6, DIAL), (7, Kind::Raw(0x8010, 0x80a0)), (8, Kind::Raw(0x8010, 0x8140)), (9, DIAL), (10, Kind::Raw(0x8140, 0x8aa0)), (11, PART), (12, Kind::Raw(0x8140, 0x8aa0)), (13, PART),
+        (14, DIAL), (15, DIAL), (16, Kind::Raw(0x8010, 0x8140)), (17, Kind::Raw(0x8010, 0x8140)), (18, Kind::Raw(0x7f60, 0x8050)), (19, Kind::Raw(0x29cb, 0x8f63)), (20, Kind::Raw(0x7f60, 0x8050)),
+        (21, Kind::Raw(0x7d62, 0xd5b5)), (22, PART), (23, PART),
+    ]),
+    (0x23, "TAPD", &[
+        (0, Kind::Raw(5, 2700)), (1, Kind::Raw(5, 2700)), (9, Kind::Steps(2)), (10, Kind::Steps(2)), (11, Kind::Steps(13)), (12, Kind::Steps(13)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Raw(0x8010, 0x8140)),
+        (2, Kind::Steps(2)), (5, Kind::Raw(0x29cb, 0xc562)), (6, Kind::Raw(0x7797, 0xdd2e)), (7, Kind::Raw(0x8f63, 0xdd2e)), (8, Kind::Raw(0x8010, 0x80a0)),
+    ]),
+    (0x09, "ADT", &[(6, Kind::Steps(2)), (5, Kind::Raw(0x8010, 0x8140)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Steps(2)), (7, Kind::Raw(0x8010, 0x8140)), (8, Kind::Raw(0x8000, 0x9400))]),
+];
+const DIAL: Kind = Kind::Raw(0x8000, 0x8140);
+/// -40 dB, which is off, to 0 dB.
+const PART: Kind = Kind::Raw(0x5800, 0x8000);
+fn kind_of(byte: u8) -> usize {
+    if byte == 0 { 0 } else { KINDS.iter().take_while(|k| k.0 != byte).count() + 1 }
+}
+/// What a moved control is, now that the kind of the effect in that slot is known.
+pub fn effect(slot: u8, kind: &Val, control: u8, n: u16) -> Option<(String, Val)> {
+    let Val::Int(kind) = kind else { return None };
+    let (_, code, controls) = KINDS.get(usize::try_from(kind.checked_sub(1)?).ok()?)?;
+    let i = controls.iter().position(|c| c.0 == control)?;
+    Some((format!("/fx/{}/par/{code}/{:02}", slot + 1, i + 1), controls[i].1.read(n)?))
+}
+
+/// The DCAs' part of the state: 24 bytes each, first the colour as in a strip's record, and the name at 11.
+const DCAS: (usize, usize, usize) = (41_880, 24, 11);
+/// Off, and our seven colours. The desk takes any colour. Which ones it offers itself isn't known.
+const COLOURS: [[u8; 3]; 8] = [[0; 3], [255, 0, 0], [0, 255, 0], [255, 255, 0], [0, 0, 255], [255, 0, 255], [0, 255, 255], [255; 3]];
+/// The nearest of them, at any brightness.
+fn colour(rgb: &[u8], on: u8) -> Val {
+    let most = i32::from(rgb.iter().copied().max().unwrap_or(0));
+    if on == 0 || most == 0 {
+        return Val::Int(0);
+    }
+    let far = |c: &[u8; 3]| c.iter().zip(rgb).map(|(a, b)| (i32::from(*a) - i32::from(*b) * 255 / most).pow(2)).sum::<i32>();
+    Val::Int((1..8).min_by_key(|i| far(&COLOURS[*i as usize])).unwrap_or(0))
+}
+const SCENE_COUNT: usize = 300;
+/// The list of scenes: 18 bytes each, first if there is one, then its name. None: not that list.
+fn scenes(p: &[u8]) -> Option<Vec<(String, Val)>> {
+    let list = p.get(7..).filter(|l| l.len() == SCENE_COUNT * 18)?;
+    // One without a name still has to show.
+    let name = |r: &[u8]| if r[0] == 0 { String::new() } else { Some(text(&r[1..17])).filter(|n| !n.trim().is_empty()).unwrap_or("No name".into()) };
+    Some(list.chunks(18).zip(1..).map(|(r, i)| (scene(i), Val::Text(name(r)))).collect())
+}
+fn scene(i: usize) -> String {
+    format!("/-snap/{i:02}/name")
+}
+
+/// The place of a socket in that list. Only the mic sockets of the desk and what is on SLink: ST1 to ST3 (local 48 and up) are for line, and 58 is the talkback.
+fn preamp(socket: u8, kind: u8) -> Option<usize> {
+    match kind {
+        1 if socket < 32 => Some(socket.into()),
+        2 => Some(59 + usize::from(socket)),
+        _ => None,
+    }
+}
+/// Our name, how many, the desk's number of the first one, and what we know they have.
+const STRIPS: [(&str, u8, u8, &[&[Setting]]); 7] =
+    [("ch", 48, 0, &[INPUT, EQ, COMP, DELAY, INSERT, SAFE]), ("fxrtn", 8, 64, &[EQ, SAFE]), ("grp", 12, 72, OUTPUT), ("bus", 12, 88, OUTPUT), ("main", 1, 104, OUTPUT), ("fxsend", 4, 107, &[]), ("mtx", 6, 115, OUTPUT)];
+
+/// What can feed an input: the desk's number for the kind of socket, the first one, and how many the page offers. Our value 0 is none, and then they follow in
+/// this order. The second row is ST1 to ST3, left and right: that is how a real SQ-5 had its inputs of those names.
+const SOURCES: [(u8, u8, u8); 6] = [(1, 0, 32), (1, 48, 6), (2, 0, 128), (3, 0, 32), (4, 0, 64), (0x13, 0, 1)];
+/// Its message has the socket where the others have the strip, then the kind, the input and always 0x20. In the record the socket is at 24 and the kind at 26.
+const PATCH: (u8, u8, usize) = (0x0b, 0x0d, 24);
+/// The inputs and the auxes have a source.
+fn fed(strip: u8) -> Option<String> {
+    match strip {
+        0..48 => Some(format!("/ch/{:02}/config/source", strip + 1)),
+        88..100 => Some(format!("/bus/{:02}/config/source", strip - 87)),
+        _ => None,
+    }
+}
+fn sources() -> impl Iterator<Item = [u8; 2]> {
+    SOURCES.into_iter().flat_map(|(kind, first, many)| (first..first + many).map(move |socket| [socket, kind]))
+}
+/// A socket that isn't in the list is the number after the last one. It must not be left out: the page would go on showing the 48 V of the socket before it.
+fn source_read(socket: u8, kind: u8) -> Val {
+    if kind == 0 {
+        return Val::Int(0);
+    }
+    Val::Int(sources().take_while(|s| *s != [socket, kind]).count() as i32 + 1)
+}
+/// None for one that isn't in the list, and for no source, which has a message of its own.
+fn source_out(v: &Val) -> Option<[u8; 2]> {
+    let Val::Int(v) = v else { return None };
+    sources().nth(usize::try_from(v.checked_sub(1)?).ok()?)
+}
+
+/// One number or switch: what the message says, and where the state has it. `sub` is the message's fifth byte: a band of the graphic EQ, or the kind of socket.
+#[derive(Clone, Copy)]
+struct Place {
+    from: u8,
+    part: u8,
+    number: u8,
+    strip: u8,
+    sub: u8,
+    at: usize,
+    kind: Kind,
+}
+enum What {
+    Name(u8),
+    Source(u8),
+    Set(Place),
+    /// Which of 8 mute groups or DCAs a strip is in: the strip, the setting, and where the 8 bits are. The desk has a message per group.
+    Groups(u8, u8, usize),
+    /// The state doesn't have it: it comes with the meters.
+    Solo(u8),
+    /// What the compressor of an input listens to: 0 is itself, then the inputs, then anything else.
+    Key(u8),
+    /// The strip and where it is. A DCA has no strip: it can only be looked at.
+    Colour(Option<u8>, usize),
+    DcaName(usize),
+    /// A setting of the whole desk, with its value where the others have the strip.
+    Desk(Place),
+    /// What is in a slot, and what the desk calls it. Both can only be looked at.
+    EffectKind(usize),
+    EffectName(usize),
+    /// A control of the effect in a slot, if that is this one of KINDS.
+    Effect(usize, Place),
+    /// Can only be looked at, and has its own list.
+    Scene,
+}
+static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
+    let (mut all, mut solo) = (HashMap::new(), 0);
+    for (name, many, first, has) in STRIPS {
+        for i in 0..many {
+            let (base, strip) = (if name == "main" { "/main/st".to_string() } else { format!("/{name}/{:02}", i + 1) }, first + i);
+            let record = RECORDS + usize::from(strip) * RECORD;
+            let set = |&(_, from, part, number, at, kind): &Setting, sub| What::Set(Place { from, part, number, strip, sub, at: record + at, kind });
+            all.insert(format!("{base}/config/name"), What::Name(strip));
+            all.insert(format!("{base}/config/color"), What::Colour(Some(strip), record + 16));
+            solo += 1;
+            all.insert(format!("/-stat/solosw/{solo:02}"), What::Solo(strip));
+            if ["ch", "fxrtn"].contains(&name) {
+                for to in 0..16u8 {
+                    let (sub, at) = if to < 12 { (0x10 + to, usize::from(to) * 6) } else { (0x23 + to - 12, 114 + usize::from(to - 12) * 6) };
+                    let at = SENDS.0 + usize::from(strip) * SENDS.1 + at + 4;
+                    all.insert(format!("{base}/mix/{:02}/pre", to + 1), What::Set(Place { from: 0x3a, part: 0x07, number: 0x0f, strip, sub, at, kind: Kind::Bit(0) }));
+                }
+            }
+            if name == "ch" {
+                all.insert(format!("{base}/dyn/keysrc"), What::Key(strip));
+            }
+            if name == "bus" {
+                all.extend(EXTERNAL.iter().map(|s| (format!("{base}/{}", s.0), set(s, 0))));
+            }
+            if ["ch", "bus"].contains(&name) {
+                all.insert(format!("{base}/config/source"), What::Source(strip));
+            }
+            if ["ch", "fxrtn", "grp", "bus"].contains(&name) {
+                all.insert(format!("{base}/grp/dca"), What::Groups(strip, 0x1d, record + 316));
+                all.insert(format!("{base}/grp/mute"), What::Groups(strip, 0x1b, record + 320));
+            }
+            if ["grp", "bus", "main", "mtx"].contains(&name) {
+                all.extend(BANDS.iter().zip(0u8..).map(|(hz, n)| (format!("{base}/geq/{hz}"), set(&("", 0x38, 0x12, 0x0e, 176 + 2 * usize::from(n), Kind::Db(-12., 12.)), n))));
+            }
+            all.extend(has.iter().copied().flatten().map(|s| (format!("{base}/{}", s.0), set(s, 0))));
+        }
+    }
+    for i in 0..8usize {
+        let dca = DCAS.0 + i * DCAS.1;
+        all.insert(format!("/dca/{}/config/name", i + 1), What::DcaName(dca + DCAS.2));
+        all.insert(format!("/dca/{}/config/color", i + 1), What::Colour(None, dca));
+        let slot = EFFECTS.0 + i * EFFECTS.1;
+        all.insert(format!("/fx/{}/type", i + 1), What::EffectKind(slot + 1));
+        all.insert(format!("/fx/{}/name", i + 1), What::EffectName(slot + 2));
+        for (k, (_, code, controls)) in KINDS.iter().enumerate() {
+            for (c, (number, kind)) in controls.iter().enumerate() {
+                let place = Place { from: 0x40, part: 0x17, number: 0x0c, strip: i as u8, sub: *number, at: slot + 22 + 2 * usize::from(*number), kind: *kind };
+                all.insert(format!("/fx/{}/par/{code}/{:02}", i + 1, c + 1), What::Effect(k + 1, place));
+            }
+        }
+    }
+    let desk = |&(name, from, part, number, at, kind): &Setting, strip, sub| (name.to_string(), Place { from, part, number, strip, sub, at, kind });
+    all.extend(DESK.iter().map(|s| desk(s, 0, 0)).map(|(a, p)| (a, What::Desk(p))));
+    all.extend(ODD.iter().map(|(strip, sub, s)| desk(s, *strip, *sub)).map(|(a, p)| (a, What::Set(p))));
+    all.extend((1..=SCENE_COUNT).map(|i| (scene(i), What::Scene)));
+    // Numbered like the sources, so what feeds an input is also the number of its preamp.
+    for (i, [socket, kind]) in sources().enumerate() {
+        let Some(entry) = preamp(socket, kind) else { continue };
+        let set = |&(name, from, part, number, at, k): &Setting| (format!("/headamp/{:03}/{name}", i + 1), What::Set(Place { from, part, number, strip: socket, sub: kind, at: PREAMPS + entry * 4 + at, kind: k }));
+        all.extend(PREAMP.iter().map(set));
+    }
+    all
+});
+/// The other way round: part of the desk, number there, strip and fifth byte.
+static BY_NUMBER: LazyLock<HashMap<[u8; 4], (&'static str, Kind)>> =
+    LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Set(p) = what { Some(([p.part, p.number, p.strip, p.sub], (a.as_str(), p.kind))) } else { None }).collect());
+static DESKWIDE: LazyLock<HashMap<[u8; 2], (&'static str, Kind)>> =
+    LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Desk(p) = what { Some(([p.part, p.number], (a.as_str(), p.kind))) } else { None }).collect());
+static NAMES: LazyLock<HashMap<u8, &'static str>> = LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Name(strip) = what { Some((*strip, a.as_str())) } else { None }).collect());
+static SOLOS: LazyLock<Vec<(u8, &'static str)>> = LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Solo(strip) = what { Some((*strip, a.as_str())) } else { None }).collect());
+static GROUPS: LazyLock<HashMap<[u8; 2], &'static str>> = LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Groups(strip, number, _) = what { Some(([*number, *strip], a.as_str())) } else { None }).collect());
+
+pub fn has(addr: &str) -> bool {
+    ALL.contains_key(addr)
+}
+
+/// Can only be changed at the desk.
+pub fn fixed(addr: &str) -> bool {
+    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene))
+}
+
+pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
+    match (ALL.get(addr), v) {
+        (Some(What::Name(strip)), Val::Text(name)) => {
+            // MixPad sends a name twice, as two different settings.
+            let message = |number| {
+                let mut p = vec![0x18, 0x18, number, 0, *strip, 0, 0];
+                p.extend(name.bytes().take(NAME));
+                p.resize(14, 0);
+                frame(8, &p)
+            };
+            vec![message(0x0c), message(0x07)]
+        }
+        (Some(What::Colour(Some(strip), _)), Val::Int(i)) => usize::try_from(*i).ok().and_then(|i| COLOURS.get(i)).map_or(vec![], |[r, g, b]| vec![frame(8, &[0x18, 0x18, 0x0d, 0, *strip, 0, 0, *r, *g, *b, 0, (*i != 0).into(), 0, 0, 0])]),
+        (Some(What::Key(strip)), Val::Int(i @ 0..=48)) => vec![vec![0xf7, 0x38, 0x13, 0x2a, *strip, 0, if *i == 0 { *strip } else { *i as u8 - 1 }, 0]],
+        (Some(What::Source(strip)), Val::Int(0)) => vec![vec![0xf7, 0x38, 0x0b, 0x0c, 0, 0, *strip, 0x20]],
+        (Some(What::Source(strip)), v) => source_out(v).map_or(vec![], |[socket, kind]| vec![vec![0xf7, 0xff, PATCH.0, PATCH.1, socket, kind, *strip, 0x20]]),
+        // All 8 every time, because only the page knows which one was pressed. The others are told what they are already.
+        (Some(What::Groups(strip, number, _)), Val::Int(bits)) => (0..8).map(|i| vec![0xf7, 0x3a, 0x07, *number, *strip, i, (bits >> i & 1) as u8, 0]).collect(),
+        (Some(What::Solo(strip)), Val::Int(on)) => vec![vec![0xf7, 0x08, 0x15, 0x0c, *strip, 0, (*on != 0).into(), 0]],
+        (Some(What::Desk(p)), v) => p.kind.out(v).map_or(vec![], |n| {
+            let [low, high] = n.to_le_bytes();
+            vec![vec![0xf7, p.from, p.part, p.number, low, high, 0, 0]]
+        }),
+        (Some(What::Set(p) | What::Effect(_, p)), v) => p.kind.out(v).map_or(vec![], |n| {
+            let [low, high] = n.to_le_bytes();
+            vec![vec![0xf7, p.from, p.part, p.number, p.strip, p.sub, low, high]]
+        }),
+        _ => vec![],
+    }
+}
+
+/// Reads what comes in, which can be cut anywhere, and answers the opening. A new connection needs a new one.
+#[derive(Default)]
+pub struct Side {
+    rest: Vec<u8>,
+}
+impl Side {
+    /// The first message: where to send the meters by UDP. Port 0 is nowhere.
+    pub fn open(port: u16) -> Vec<u8> {
+        frame(0, &port.to_le_bytes())
+    }
+    /// None: this can't be the SQ's language.
+    pub fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>> {
+        self.rest.extend(bytes);
+        let (mut said, mut at) = (vec![], 0);
+        while let Some(b) = self.rest.get(at..).filter(|b| !b.is_empty()) {
+            // Short messages are type 8 with 7 bytes. MixPad was seen to put a stray zero between messages, so anything else is skipped.
+            let (kind, head, len) = match b[0] {
+                0xf7 => (8, 1, 7),
+                0x7f if b.len() < 6 => break,
+                0x7f => (b[1], 6, u32::from_le_bytes([b[2], b[3], b[4], b[5]]) as usize),
+                _ => {
+                    at += 1;
+                    continue;
+                }
+            };
+            if len > TOO_LONG {
+                return None;
+            }
+            let Some(p) = b.get(head..head + len) else { break };
+            said.extend(message(kind, p));
+            at += head + len;
+        }
+        self.rest.drain(..at);
+        Some(said)
+    }
+}
+
+fn frame(kind: u8, p: &[u8]) -> Vec<u8> {
+    [&[0x7f, kind][..], &(p.len() as u32).to_le_bytes(), p].concat()
+}
+
+/// Sets of levels for the page: the inputs, how much their gate and compressor take away, and left and right of 12 auxes, the main mix and 3 matrices.
+const LEVELS: u8 = 1;
+const REDUCTIONS: u8 = 2;
+const OUTPUTS: u8 = 3;
+/// One UDP message of the meters, about 150 a second in 6 kinds. We know 3 of them. `on` says if a switch is on, because the gate's number moves without it too.
+pub fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
+    let [0x7f, kind, a, b, c, e, p @ ..] = d else { return vec![] };
+    if u32::from_le_bytes([*a, *b, *c, *e]) as usize != p.len() {
+        return vec![];
+    }
+    let word = |i: usize| (i32::from(u16::from_le_bytes([p[2 * i], p[2 * i + 1]])) - 0x8000) as i16;
+    // The desk counts from its normal level, and 18 dB above that is the most. The page counts from the most.
+    let level = |i| word(i).saturating_sub(18 * 256);
+    let set = |id, levels: Vec<i16>| Said::Meters([id, 1, 0, 0].into_iter().chain(levels.into_iter().flat_map(i16::to_le_bytes)).collect());
+    match kind {
+        0x06 if p.len() >= 48 * 22 => {
+            let taken = |i: usize, at, switch| if on(&format!("/ch/{:02}/{switch}/on", i + 1)) { word(i * 11 + at).min(0) } else { 0 };
+            vec![set(LEVELS, (0..48).map(|i| level(i * 11)).collect()), set(REDUCTIONS, (0..48).flat_map(|i| [taken(i, 8, "gate"), taken(i, 9, "dyn")]).collect())]
+        }
+        0x07 if p.len() >= 32 * 18 => vec![set(OUTPUTS, (0..32).map(|i| level(i * 9 + 6)).collect())],
+        // One bit per strip, from the 33rd on
+        0x09 => SOLOS.iter().filter_map(|(strip, a)| Some(Said::Value(a.to_string(), Val::Int((p.get(4 + usize::from(strip / 8))? >> (strip % 8) & 1).into())))).collect(),
+        _ => vec![],
+    }
+}
+
+/// The opening is hrueger's, because he is the one who also changed settings. Type 0x15, the desk's users, is not looked at.
+fn message(kind: u8, p: &[u8]) -> Option<Said> {
+    Some(match (kind, p) {
+        (0x00, _) => Said::Reply(frame(0x01, &[])),
+        (0x02, _) => Said::Reply(frame(0x14, &[])),
+        (0x15, _) => Said::Reply(frame(0x0b, &[2, 0])),
+        (0x0c, [0, ..]) => Said::Full,
+        (0x0c, _) => Said::Reply([frame(0x0a, &[0xff; 8192]), ASK.to_vec(), SCENES.to_vec()].concat()), // tell us about everything, and what is it now?
+        (0x04, _) => Said::State(state(p)),
+        (0x08, [2, 2, 0x21, ..]) => Said::Values(scenes(p)?),
+        // A scene was saved, given another name or deleted at the desk.
+        (0x08, [_, 2, 0x18 | 0x19, _, _, 0, 0, _, ..] | [_, 2, 0x1a, _, _, 0, 0]) => Said::Reply(SCENES.to_vec()),
+        (0x08, [_, 0x18, 0x0d, 0, strip, _, _, r, g, b, _, on, ..]) => Said::Value(NAMES.get(strip)?.replace("/name", "/color"), colour(&[*r, *g, *b], *on)),
+        // The third of these says what kind of strip has a new name. 1 and 2 are DCAs and mute groups.
+        (0x08, [_, 0x18, 0x07, 1, dca @ 0..8, _, _, name @ ..]) => Said::Value(format!("/dca/{}/config/name", dca + 1), Val::Text(text(name))),
+        (0x08, [_, 0x18, 0x07, 0, strip, _, _, name @ ..]) => Said::Value(NAMES.get(strip)?.to_string(), Val::Text(text(name))),
+        (0x08, [_, part, number, socket, kind, strip, 0x20]) if (*part, *number) == (PATCH.0, PATCH.1) => {
+            Said::Value(fed(*strip)?, source_read(*socket, *kind))
+        }
+        (0x08, [_, 0x0b, 0x0c, _, _, strip, 0x20]) => Said::Value(fed(*strip)?, Val::Int(0)),
+        (0x08, [_, 0x13, 0x2a, strip @ 0..48, 0, from, 0]) => Said::Value(format!("/ch/{:02}/dyn/keysrc", strip + 1), key(*strip, *from)),
+        (0x08, [_, 0x17, 0x0c, slot @ 0..8, control, low, high]) => Said::Effect(*slot, *control, u16::from_le_bytes([*low, *high])),
+        (0x08, [_, part, number, low, high, 0, 0]) if DESKWIDE.contains_key(&[*part, *number]) => {
+            let (addr, kind) = DESKWIDE[&[*part, *number]];
+            Said::Value(addr.to_string(), kind.read(u16::from_le_bytes([*low, *high]))?)
+        }
+        (0x08, [_, 0x07, number @ (0x1b | 0x1d), strip, bit @ 0..8, on @ 0..2, 0]) => Said::Bit(GROUPS.get(&[*number, *strip])?.to_string(), *bit, *on == 1),
+        (0x08, [_, part, number, strip, sub, low, high]) => {
+            let (addr, kind) = BY_NUMBER.get(&[*part, *number, *strip, *sub])?;
+            Said::Value(addr.to_string(), kind.read(u16::from_le_bytes([*low, *high]))?)
+        }
+        _ => return None,
+    })
+}
+
+fn key(strip: u8, from: u8) -> Val {
+    Val::Int(if from == strip { 0 } else { i32::from(from.min(48)) + 1 })
+}
+
+fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
+    if MARKS.iter().any(|(at, mark)| p.get(*at..*at + 4) != Some(mark)) {
+        return None;
+    }
+    let known = PARTS.map(|(from, to, at, mark)| (from, to, p.get(at..at + 4) == Some(&mark)));
+    // 40 is more than any setting takes.
+    let there = |at: usize| at + 40 < p.len() && (at < SENDS.0 || known.iter().any(|(from, to, ok)| (*from..*to).contains(&at) && *ok));
+    // The marks are there, so every record is.
+    let record = |strip: &u8| &p[RECORDS + usize::from(*strip) * RECORD..][..RECORD];
+    let value = |(addr, what): (&String, &What)| {
+        let val = match what {
+            What::Name(strip) => Val::Text(text(&record(strip)[..13])),
+            What::Source(strip) => source_read(record(strip)[PATCH.2], record(strip)[PATCH.2 + 2]),
+            What::Groups(.., at) => Val::Int(p[*at].into()),
+            What::Solo(_) | What::Scene => return None,
+            What::Key(strip) => match record(strip)[36..39] {
+                [_, _, 0] => Val::Int(0),
+                [from, _, 0x0d] => key(*strip, from),
+                _ => Val::Int(49),
+            },
+            What::Colour(_, at) if there(*at) => colour(&p[*at..*at + 3], p[*at + 4]),
+            What::DcaName(at) if there(*at) => Val::Text(text(&p[*at..*at + 8])),
+            What::EffectKind(at) if there(*at) => Val::Int(kind_of(p[*at]) as i32),
+            What::EffectName(at) if there(*at) => Val::Text(text(&p[*at..*at + 20])),
+            What::Colour(..) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) => return None,
+            What::Set(s) | What::Desk(s) | What::Effect(_, s) if !there(s.at) => return None,
+            What::Effect(kind, s) if kind_of(p[EFFECTS.0 + usize::from(s.strip) * EFFECTS.1 + 1]) != *kind => return None,
+            What::Set(Place { at, kind: Kind::Bit(bit), .. }) | What::Desk(Place { at, kind: Kind::Bit(bit), .. }) => Val::Int((p[*at] >> bit & 1).into()),
+            What::Set(Place { at, kind, .. }) | What::Desk(Place { at, kind, .. }) | What::Effect(_, Place { at, kind, .. }) => kind.read(if kind.is_byte() { p[*at].into() } else { u16::from_le_bytes([p[*at], p[*at + 1]]) })?,
+        };
+        Some((addr.clone(), val))
+    };
+    // What is in the slots goes first: a new effect makes the program forget the controls of the one before.
+    let (mut all, rest): (Vec<_>, Vec<_>) = ALL.iter().filter_map(value).partition(|(a, _)| a.starts_with("/fx/") && a.ends_with("/type"));
+    all.extend(rest);
+    Some(all)
+}
+fn text(b: &[u8]) -> String {
+    b.iter().take_while(|c| **c != 0).filter(|c| (b' '..=b'~').contains(c)).map(|c| char::from(*c)).collect()
+}
+
+impl Kind {
+    /// In the state these take one byte, and the byte after it is something else.
+    fn is_byte(self) -> bool {
+        matches!(self, Kind::Switch | Kind::Not | Kind::High | Kind::Detector | Kind::Code(_) | Kind::Width)
+    }
+    /// None: a value we don't know, so the control stays empty and can't be moved.
+    fn read(self, n: u16) -> Option<Val> {
+        let part = |x: f32, a: f32, b: f32| Val::Float(((x - a) / (b - a)).clamp(0.0, 1.0));
+        let x = f32::from(n);
+        Some(match self {
+            Kind::Switch | Kind::Bit(_) => Val::Int((n <= 1).then_some(n)?.into()),
+            Kind::High => Val::Int([0, 1, 0x100].contains(&n).then_some(n != 0)?.into()),
+            Kind::Steps(many) => Val::Int(n.checked_sub(0x8000).filter(|i| i % 16 == 0 && i / 16 < many).map(|i| i / 16)?.into()),
+            Kind::Raw(a, b) => part(x, a.into(), b.into()),
+            Kind::Fader => Val::Float(if n == 0 { 0.0 } else { db_to_level((x - 32768.0) / 256.0).max(0.001) }),
+            Kind::Not => Val::Int((n <= 1).then_some(1 - n)?.into()),
+            Kind::Detector => Val::Int(n.min(2).into()),
+            Kind::Code(list) => Val::Int(list.iter().position(|c| *c == n)? as i32),
+            Kind::Db(a, b) => part((x - 32768.0) / 256.0, a, b),
+            Kind::Hz(a, b) => part((x + 9206.0) / 15308.0, a.log10(), b.log10()),
+            // 0 is off, so -60 dB must come out a little above it.
+            Kind::Blend => Val::Float(if n == 0 { 0.0 } else { ((x - 32768.0) / 256.0 / 60.0 + 1.0).clamp(0.001, 1.0) }),
+            Kind::Ms(a, b) => part((x - 17876.0) / 2587.0, a.ln(), b.ln()),
+            Kind::Delay(max) => part(x / 96.0, 0.0, max),
+            Kind::Width => part((n <= 25).then_some(x)?, 0.0, 25.0),
+        })
+    }
+    fn out(self, v: &Val) -> Option<u16> {
+        let x = match (self, v) {
+            (Kind::Switch | Kind::Bit(_), Val::Int(on)) => return Some((*on != 0).into()),
+            (Kind::High, Val::Int(on)) => return Some(u16::from(*on != 0) << 8),
+            (Kind::Steps(many), Val::Int(i)) => return u16::try_from(*i).ok().filter(|i| *i < many).map(|i| 0x8000 + 16 * i),
+            (Kind::Not, Val::Int(on)) => return Some((*on == 0).into()),
+            (Kind::Detector, Val::Int(i)) => return u16::try_from(*i).ok().filter(|i| *i < 2),
+            (Kind::Code(list), Val::Int(i)) => return list.get(usize::try_from(*i).ok()?).copied(),
+            (_, Val::Float(f)) => f.clamp(0.0, 1.0),
+            _ => return None,
+        };
+        let between = |a: f32, b: f32| a + (b - a) * x;
+        let n = match self {
+            Kind::Db(a, b) => 32768.0 + 256.0 * between(a, b),
+            Kind::Hz(a, b) => 15308.0 * between(a.log10(), b.log10()) - 9206.0,
+            Kind::Blend | Kind::Fader if x == 0.0 => 0.0,
+            Kind::Fader => 32768.0 + 256.0 * level_to_db(x),
+            Kind::Raw(a, b) => between(a.into(), b.into()),
+            Kind::Blend => 32768.0 + 256.0 * between(-60.0, 0.0),
+            Kind::Ms(a, b) => 17876.0 + 2587.0 * between(a.ln(), b.ln()),
+            Kind::Delay(max) => 96.0 * between(0.0, max),
+            Kind::Width => between(0.0, 25.0),
+            Kind::Switch | Kind::Not | Kind::High | Kind::Steps(_) | Kind::Bit(_) | Kind::Detector | Kind::Code(_) => return None,
+        };
+        Some(n.round() as u16)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(text: &str) -> Vec<u8> {
+        text.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+    fn one(bytes: &str) -> Option<Said> {
+        Side::default().decode(&hex(bytes)).unwrap().pop()
+    }
+    fn number(addr: &str, kind_value: f32) -> Vec<u8> {
+        write(addr, &Val::Float(kind_value)).concat()
+    }
+
+    #[test]
+    fn messages_are_as_published() {
+        // hrueger's register table
+        assert_eq!(write("/ch/03/gate/on", &Val::Int(1)).concat(), hex("F7 08 0F 0C 02 00 01 00"));
+        assert_eq!(write("/ch/48/preamp/hpslope", &Val::Int(2)).concat(), hex("F7 38 0E 0E 2F 00 03 00"));
+        assert_eq!(write("/bus/12/eq/on", &Val::Int(0)).concat(), hex("F7 38 11 1A 63 00 00 00"));
+        assert_eq!(write("/main/st/eq/1/type", &Val::Int(2)).concat(), hex("F7 38 11 0F 68 00 0B 00"));
+        assert_eq!(number("/ch/01/eq/4/g", 0.5), hex("F7 38 11 16 00 00 00 80")); // 0 dB is 0x8000
+        assert_eq!(number("/ch/01/gate/range", 1.0), hex("F7 38 0F 0F 00 00 00 BC")); // 60 dB is 0xBC00
+        assert_eq!(number("/ch/01/delay/time", 1.0), hex("F7 38 14 0D 00 00 E0 7F")); // 341 ms is 32736
+        // What Mixing Station 3.3.1 sent to a pretend desk: channel 3 to local 7, channel 1 to SLink 5, a ratio, the high band's type, and a matrix
+        assert_eq!(write("/ch/03/config/source", &Val::Int(7)).concat(), hex("F7 FF 0B 0D 06 01 02 20"));
+        assert_eq!(write("/ch/01/config/source", &Val::Int(43)).concat(), hex("F7 FF 0B 0D 04 02 00 20"));
+        assert_eq!(write("/ch/01/config/source", &Val::Int(263)).concat(), hex("F7 FF 0B 0D 00 13 00 20"));
+        assert_eq!(write("/ch/01/config/source", &Val::Int(0)).concat(), hex("F7 38 0B 0C 00 00 00 20"));
+        assert_eq!(write("/ch/01/dyn/ratio", &Val::Int(20)).concat(), hex("F7 38 13 0F 00 00 14 00"));
+        assert_eq!(write("/fxrtn/02/eq/4/type", &Val::Int(2)).concat(), hex("F7 FF 11 19 41 00 0A 00"));
+        assert_eq!((number("/mtx/02/dyn/wet", 1.0), number("/mtx/02/dyn/dry", 0.0)), (hex("F7 FF 13 30 74 00 00 80"), hex("F7 FF 13 2F 74 00 00 00")));
+        for bad in [Val::Int(264), Val::Int(-1), Val::Int(i32::MIN), Val::Float(1.0)] {
+            assert!(write("/ch/01/config/source", &bad).is_empty());
+        }
+        assert_eq!(one("F7 15 0B 0D 06 01 02 20"), Some(Said::Value("/ch/03/config/source".into(), Val::Int(7))));
+        assert_eq!((one("F7 15 0B 0D 06 01 30 20"), one("F7 15 0B 0C 00 00 30 20")), (None, None)); // no such input
+        let fed = |bytes| match one(bytes) { Some(Said::Value(a, Val::Int(v))) if a == "/ch/03/config/source" => v, x => panic!("{x:?}") };
+        assert_eq!((fed("F7 15 0B 0C 00 00 02 20"), fed("F7 15 0B 0D 28 01 02 20"), fed("F7 15 0B 0D 06 09 02 20")), (0, 264, 264)); // unpatched, and a socket and a kind that we don't list
+        assert_eq!((Kind::Detector.read(5), Kind::Detector.out(&Val::Int(2))), (Some(Val::Int(2)), None));
+        // The same from Mixing Station and from recordings of a real SQ-5: SLink socket 12, local socket 2, and strips in groups
+        assert_eq!(number("/headamp/050/gain", 0.5), hex("F7 08 0C 0C 0B 02 00 9E"));
+        assert_eq!((write("/headamp/002/phantom", &Val::Int(1)).concat(), write("/headamp/002/pad", &Val::Int(0)).concat()), (hex("F7 38 0C 0D 01 01 01 00"), hex("F7 38 0C 0E 01 01 00 00")));
+        assert_eq!((write("/ch/28/insert/on", &Val::Int(1)).concat(), write("/ch/28/preamp/invert", &Val::Int(1)).concat()), (hex("F7 38 10 0C 1B 00 00 00"), hex("F7 38 0C 10 1B 00 01 00")));
+        assert_eq!((number("/bus/04/geq/1k", 0.5), write("/bus/04/geq/on", &Val::Int(1)).concat()), (hex("F7 38 12 0E 5B 0F 00 80"), hex("F7 38 12 0C 5B 00 01 00")));
+        let dcas = write("/ch/28/grp/dca", &Val::Int(0x81));
+        assert_eq!((dcas.len(), &dcas[7], &dcas[1]), (8, &hex("F7 3A 07 1D 1B 07 01 00"), &hex("F7 3A 07 1D 1B 01 00 00")));
+        assert_eq!(one("F7 15 07 1B 1B 02 01 00"), Some(Said::Bit("/ch/28/grp/mute".into(), 2, true)));
+        assert_eq!((one("F7 15 0C 0D 01 01 01 00"), one("F7 15 0C 0D 01 03 01 00")), (Some(Said::Value("/headamp/002/phantom".into(), Val::Int(1))), None));
+        assert_eq!((write("/ch/28/mix/04/pre", &Val::Int(0)).concat(), write("/fxrtn/01/mix/16/pre", &Val::Int(1)).concat()), (hex("F7 3A 07 0F 1B 13 00 00"), hex("F7 3A 07 0F 40 26 01 00")));
+        assert_eq!((write("/-stat/solosw/28", &Val::Int(1)).concat(), write("/-stat/solosw/81", &Val::Int(0)).concat()), (hex("F7 08 15 0C 1B 00 01 00"), hex("F7 08 15 0C 68 00 00 00"))); // input 28 and LR
+        // From the notes about a real SQ-5: the generator to aux 4, tap tempo at 863 ms, the talkback's gain, the solo source, a safe strip, and a key from input 1
+        let send = |a: &str, v| write(a, &v).concat();
+        assert_eq!((send("/bus/04/siggen", Val::Int(1)), send("/bus/04/talk", Val::Int(1)), send("/bus/04/talk", Val::Int(0))), (hex("F7 44 0B 0E 5B 00 01 00"), hex("F7 43 0B 0F 5B 00 00 01"), hex("F7 43 0B 0F 5B 00 00 00")));
+        assert_eq!((number("/fx/tempo", 813.0 / 1950.0), number("/config/talk/gain", 0.5)), (hex("F7 40 15 22 5F 03 00 00"), hex("F7 43 0C 0C 3A 01 00 9E")));
+        assert_eq!((send("/config/pafl/source", Val::Int(3)), send("/config/pafl/select", Val::Int(1)), number("/config/siggen/level", 0.8)), (hex("F7 42 07 12 6A 00 03 00"), hex("F7 42 15 0F 01 00 00 00"), hex("F7 44 15 1D 00 00 00 80")));
+        assert_eq!((send("/ch/28/safe", Val::Int(1)), send("/ch/28/dyn/keysrc", Val::Int(1)), send("/ch/28/dyn/keysrc", Val::Int(0))), (hex("F7 65 03 0C 1B 00 01 00"), hex("F7 38 13 2A 1B 00 00 00"), hex("F7 38 13 2A 1B 00 1B 00")));
+        assert_eq!((send("/bus/04/config/source", Val::Int(2)), send("/bus/04/config/source", Val::Int(0))), (hex("F7 FF 0B 0D 01 01 5B 20"), hex("F7 38 0B 0C 00 00 5B 20")));
+        assert_eq!(send("/ch/08/config/color", Val::Int(3)), hex("7F 08 0F 00 00 00 18 18 0D 00 07 00 00 FF FF 00 00 01 00 00 00"));
+        assert_eq!((one("F7 15 13 2A 1B 00 1B 00"), one("F7 15 13 2A 1B 00 00 00")), (Some(Said::Value("/ch/28/dyn/keysrc".into(), Val::Int(0))), Some(Said::Value("/ch/28/dyn/keysrc".into(), Val::Int(1)))));
+        assert_eq!((one("F7 42 15 0F 01 00 00 00"), one("F7 42 15 0F 02 00 00 00"), one("F7 43 0B 0F 5B 00 00 01")), (Some(Said::Value("/config/pafl/select".into(), Val::Int(1))), None, Some(Said::Value("/bus/04/talk".into(), Val::Int(1)))));
+        assert_eq!((one("7F 08 0E 00 00 00 18 18 07 01 02 00 00 44 72 75 6D 73 00 00"), one("F7 08 0B 10 01 00 00 00")), (Some(Said::Value("/dca/3/config/name".into(), Val::Text("Drums".into()))), None)); // the talk key: not shown, because it doesn't say if talk stays on
+        assert_eq!((one("7F 08 0F 00 00 00 18 18 0D 00 07 00 00 40 00 02 00 01 00 00 00"), one("F7 02 02 1A 05 20 00 00")), (Some(Said::Value("/ch/08/config/color".into(), Val::Int(1))), Some(Said::Reply(SCENES.to_vec()))));
+        // The same number is another control in another effect, and nothing in one we don't know
+        let moved = |kind| effect(2, &Val::Int(kind), 3, 0x8140);
+        assert_eq!(one("F7 40 17 0C 02 03 40 81"), Some(Said::Effect(2, 3, 0x8140)));
+        assert_eq!((moved(2), moved(3)), (Some(("/fx/3/par/TAPD/07".into(), Val::Float(1.0))), Some(("/fx/3/par/ADT/03".into(), Val::Float(1.0)))));
+        assert_eq!((moved(0), moved(4), moved(-1), effect(2, &Val::Int(1), 90, 5)), (None, None, None, None));
+        assert_eq!((send("/fx/8/par/TAPD/06", Val::Int(12)), number("/fx/1/par/SMR/01", 0.0), number("/fx/2/par/TAPD/01", 1.0)), (hex("F7 40 17 0C 07 0C C0 80"), hex("F7 40 17 0C 00 00 AA 29"), hex("F7 40 17 0C 01 00 8C 0A")));
+        assert_eq!(one("F7 08 15 0C 1B 00 00 00"), None); // the desk says this for on and off alike
+        // Remora's capture of a new name at the desk, and the same one sent
+        let named = "7F 08 0E 00 00 00 18 18 07 00 07 00 00 74 65 73 74 00 00 00";
+        assert_eq!(one(named), Some(Said::Value("/ch/08/config/name".into(), Val::Text("test".into()))));
+        let sent = write("/ch/08/config/name", &Val::Text("test".into()));
+        assert_eq!((sent.len(), &sent[1]), (2, &hex(named)));
+        assert_eq!(write("/ch/08/config/name", &Val::Text("far too long".into()))[1].len(), 20);
+    }
+
+    #[test]
+    fn only_what_is_offered_is_sent() {
+        for (addr, what) in ALL.iter().filter(|(a, _)| !["/config/", "/talk", "/siggen", "/safe"].iter().any(|b| a.starts_with(b) || a.ends_with(b))) {
+            let What::Set(p) = what else { continue };
+            // 07 is the mix. In 0C, 0C to 0E are a preamp's, and only the kinds of socket that have one may ever get those.
+            assert!([0x0c, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14].contains(&p.part) || (p.part, p.number) == (0x07, 0x0f), "{addr}");
+            assert_eq!((p.part, p.number < 0x0f, p.sub == 1 || p.sub == 2) == (0x0c, true, true), addr.starts_with("/headamp/") || (p.part == 0x0c && p.number < 0x0f), "{addr}");
+        }
+        assert_eq!(BY_NUMBER.len(), ALL.values().filter(|w| matches!(w, What::Set(_))).count()); // no two settings share a message
+        for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
+            assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
+        }
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 49 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6) + 15 + 7 + 300, 91, 80 * 2));
+        let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
+        assert_eq!(looked.len(), 16 + 16 + 300);
+        assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
+    }
+
+    #[test]
+    fn values_survive_the_way_there_and_back() {
+        for (addr, what) in ALL.iter().filter(|(a, _)| ["/ch/01/", "/main/", "/headamp/001/", "/fx/1/", "/config/"].iter().any(|b| a.starts_with(b))) {
+            let (What::Set(Place { kind, .. }) | What::Desk(Place { kind, .. }) | What::Effect(_, Place { kind, .. })) = what else { continue };
+            for i in 0..=100u8 {
+                let v = match kind {
+                    Kind::Switch | Kind::Not | Kind::High | Kind::Bit(_) | Kind::Detector => Val::Int(i32::from(i % 2)),
+                    Kind::Steps(many) => Val::Int(i32::from(i) % i32::from(*many)),
+                    Kind::Code(list) => Val::Int(i32::from(i) % list.len() as i32),
+                    Kind::Width => Val::Float(f32::from(i % 26) / 25.0),
+                    _ => Val::Float(f32::from(i) / 100.0),
+                };
+                match (kind.read(kind.out(&v).unwrap()).unwrap(), v) {
+                    (Val::Float(a), Val::Float(b)) => assert!((a - b).abs() < if matches!(kind, Kind::Raw(..)) { 0.004 } else { 0.0011 }, "{addr} {a} {b}"),
+                    (a, b) => assert_eq!(a, b, "{addr}"),
+                }
+            }
+        }
+        // What the desk can't mean stays empty, and a wrong type or place is never sent.
+        assert_eq!((Kind::Switch.read(2), Kind::Code(&[0, 6, 11]).read(5), Kind::Width.read(26), Kind::Code(&RATIOS).read(41)), (None, None, None, None));
+        assert_eq!((Kind::Code(&[1]).out(&Val::Int(1)), Kind::Code(&[1]).out(&Val::Int(-1)), GAIN.out(&Val::Int(1)), Kind::Switch.out(&Val::Float(1.0))), (None, None, None, None));
+        // What a real SQ-5 had: 100 Hz, −30 dB, and an EQ band at 2.5 kHz
+        let is = |kind: Kind, n, want: f32| matches!(kind.read(n), Some(Val::Float(v)) if (v - want).abs() < 0.001);
+        assert!(is(Kind::Hz(20., 2000.), 0x5396, 0.3492) && is(Kind::Db(-72., 18.), 0x6200, 0.4667) && is(FREQ, 0xa72e, 0.6988));
+        // Times that Mixing Station showed for these numbers, and the hold that the SQ-5 had
+        for (n, ms) in [(8802, 0.03f32), (12376, 0.119), (21823, 4.6), (25626, 20.), (30841, 150.), (31916, 228.), (35514, 914.)] {
+            let Some(Val::Float(v)) = Kind::Ms(0.01, 1000.).read(n) else { panic!() };
+            assert!((0.01 * 100_000f32.powf(v) / ms - 1.0).abs() < 0.01, "{n}");
+        }
+        assert!(is(Kind::Blend, 0, 0.0) && is(Kind::Blend, 0x8000, 1.0) && is(Kind::Blend, 0x8000 - 30 * 256, 0.5) && !is(Kind::Blend, 1, 0.0));
+    }
+
+    #[test]
+    fn the_opening_answers_step_by_step_and_a_full_desk_is_noticed() {
+        for (heard, reply) in [("7F 00 02 00 00 00 12 34", "7F 01 00 00 00 00"), ("7F 02 02 00 00 00 01 01", "7F 14 00 00 00 00"), ("7F 15 01 00 00 00 00", "7F 0B 02 00 00 00 02 00")] {
+            assert_eq!(one(heard), Some(Said::Reply(hex(reply))));
+        }
+        let Some(Said::Reply(last)) = one("7F 0C 02 00 00 00 01 00") else { panic!() };
+        assert_eq!((last.len(), &last[..6], &last[8198..]), (6 + 8192 + 6 + 8, &hex("7F 0A 00 20 00 00")[..], &[&ASK[..], &SCENES[..]].concat()[..]));
+        assert_eq!(one("7F 0C 02 00 00 00 00 00"), Some(Said::Full));
+    }
+
+    #[test]
+    fn messages_can_arrive_in_any_pieces() {
+        // A stray zero, a status message, the selected channel, a mute group's name, and an unused preamp or a fader are all skipped.
+        let bytes = hex("00 F7 15 0F 0C 01 00 01 00 7F 08 02 00 00 00 F7 F7 F7 09 09 0C 00 00 01 07 7F 08 0E 00 00 00 18 18 07 02 00 00 00 41 00 00 00 00 00 00 F7 08 0C 0C 39 01 00 90 F7 08 11 0C 02 00 00 80");
+        let want = vec![Said::Value("/ch/02/gate/on".into(), Val::Int(1)), Said::Value("/ch/03/eq/1/g".into(), Val::Float(0.5))];
+        assert_eq!(Side::default().decode(&bytes), Some(want));
+        let mut d = Side::default();
+        assert_eq!(bytes.iter().map(|b| d.decode(&[*b]).unwrap().len()).sum::<usize>(), 2);
+        assert_eq!(Side::default().decode(&hex("7F 04 FF FF FF 7F")), None);
+    }
+
+    #[test]
+    fn meters_are_read_and_rubbish_is_not() {
+        let packet = |kind, words: Vec<u16>| frame(kind, &words.into_iter().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        let sets = |said: Vec<Said>| said.into_iter().map(|s| if let Said::Meters(b) = s { (b[0], b[4..].chunks(2).map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 256.0).collect::<Vec<_>>()) } else { panic!() }).collect::<Vec<_>>();
+        let mut inputs = vec![0u16; 48 * 11];
+        inputs[11] = 0x8000 + 18 * 256; // input 2 clips
+        (inputs[11 + 8], inputs[11 + 9]) = (0x8000 - 20 * 256, 0x8000 - 6 * 256);
+        let got = sets(meters(&packet(6, inputs), |a| a != "/ch/02/gate/on"));
+        assert_eq!((got.len(), got[0].0, got[0].1.len(), got[0].1[1], got[0].1[0]), (2, 1, 48, 0.0, -128.0));
+        assert_eq!((got[1].0, got[1].1.len(), got[1].1[2], got[1].1[3]), (2, 96, 0.0, -6.0)); // its gate is off
+        let mut outputs = vec![0u16; 32 * 9];
+        outputs[25 * 9 + 6] = 0x8000; // the right of LR
+        let got = sets(meters(&packet(7, outputs), |_| true));
+        assert_eq!((got[0].0, got[0].1.len(), got[0].1[25], got[0].1[24]), (3, 32, -18.0, -128.0));
+        let mut keys = [0u8; 24];
+        keys[4 + 3] = 1 << 3; // input 0x1b
+        let lit: Vec<_> = meters(&frame(9, &keys), |_| true).into_iter().filter_map(|s| if let Said::Value(a, Val::Int(1)) = s { Some(a) } else { None }).collect();
+        assert_eq!(lit, ["/-stat/solosw/28"]);
+        for bad in [&[][..], &[0x7f], &frame(6, &[0; 20]), &frame(7, &[0; 575]), &frame(9, &[]), &frame(0x16, &[0; 900]), &frame(6, &[0; 1056])[..1000]] {
+            assert!(meters(bad, |_| true).is_empty());
+        }
+    }
+
+    #[test]
+    fn effects_scenes_and_the_audio_setup_are_read() {
+        let mut p = vec![0u8; 97_376];
+        for (at, mark) in MARKS.iter().copied().chain([PREAMPS_END, (83_096, [10, 0xa5, 0xa5, 0xa5]), (87_400, [13, 0xa5, 0xa5, 0xa5])]) {
+            p[at..at + 4].copy_from_slice(&mark);
+        }
+        let mut put = |at: usize, bytes: &[u8]| p[at..at + bytes.len()].copy_from_slice(bytes);
+        put(87_404, &[2, 0x23]); // slot 1: the tap delay, with 500 ms on the left
+        put(87_406, b"Slap\0old");
+        put(87_426, &500u16.to_le_bytes());
+        put(87_404 + 154, &[2, 0x77]); // slot 2: something else
+        put(89_868, &863u16.to_le_bytes());
+        put(83_080, &[0, 0x80]);
+        put(83_088, &[0b0100_0100]);
+        put(36_828, &[3]);
+        put(41_880 + 24, &[0, 0, 200, 0, 1]); // DCA 2 is blue
+        put(41_880 + 24 + 11, b"Band");
+        put(RECORDS + 16, &[9, 9, 9, 0, 0]); // a colour that is switched off
+        put(RECORDS + 336 + 36, &[0, 0, 0x0d]); // input 2 is keyed from input 1
+        let read = |p: &[u8]| state(p).unwrap();
+        let all = read(&p);
+        assert!(all[..8].iter().all(|(a, _)| a.ends_with("/type")), "the controls would be forgotten again");
+        let at = |a: &str| all.iter().find(|(x, _)| x == a).map(|(_, v)| v.clone());
+        let is = |a: &str, want: f32| matches!(at(a), Some(Val::Float(v)) if (v - want).abs() < 0.001);
+        assert_eq!((at("/fx/1/type"), at("/fx/2/type"), at("/fx/3/type"), at("/fx/1/name")), (Some(Val::Int(2)), Some(Val::Int(4)), Some(Val::Int(0)), Some(Val::Text("Slap".into()))));
+        assert_eq!(all.iter().filter(|(a, _)| a.contains("/par/")).map(|(a, _)| &a[..11]).collect::<std::collections::HashSet<_>>(), ["/fx/1/par/T"].into());
+        assert!(is("/fx/1/par/TAPD/01", 495.0 / 2695.0) && is("/fx/tempo", 813.0 / 1950.0) && is("/config/pafl/level", 0.75));
+        assert_eq!((at("/config/pafl/select"), at("/config/pafl/mix"), at("/config/pafl/additive"), at("/config/pafl/source")), (Some(Val::Int(1)), Some(Val::Int(1)), Some(Val::Int(0)), Some(Val::Int(3))));
+        assert_eq!((at("/dca/2/config/color"), at("/dca/2/config/name"), at("/ch/01/config/color")), (Some(Val::Int(4)), Some(Val::Text("Band".into())), Some(Val::Int(0))));
+        assert_eq!((at("/ch/01/dyn/keysrc"), at("/ch/02/dyn/keysrc")), (Some(Val::Int(0)), Some(Val::Int(1))));
+        // Without its mark, each part stays empty and the rest goes on.
+        for (mark, gone, stays) in [(87_400, "/fx/tempo", "/config/pafl/level"), (83_096, "/config/pafl/level", "/fx/tempo"), (PREAMPS_END.0, "/config/talk/gain", "/fx/1/type")] {
+            let mut p = p.clone();
+            p[mark] = 0;
+            let has = |a: &str| read(&p).iter().any(|(x, _)| x == a);
+            assert!(!has(gone) && has(stays), "{gone}");
+        }
+        assert!(read(&p[..41_880]).iter().all(|(a, _)| !a.starts_with("/dca/") && !a.starts_with("/fx/"))); // cut short is no crash
+        let mut list = vec![2, 2, 0x21, 0, 0, 0, 0];
+        list.resize(7 + 300 * 18, 0);
+        list[7..13].copy_from_slice(b"\x01Gig\0x");
+        list[7 + 299 * 18] = 1;
+        let Some(Said::Values(names)) = message(8, &list) else { panic!() };
+        let name = |i: usize| (names[i].0.as_str(), names[i].1.clone());
+        assert_eq!((names.len(), name(0), name(1), name(299)), (300, ("/-snap/01/name", Val::Text("Gig".into())), ("/-snap/02/name", Val::Text(String::new())), ("/-snap/300/name", Val::Text("No name".into()))));
+        assert_eq!(message(8, &list[..5000]), None);
+    }
+
+    /// SQ_STATE=file cargo test real_state: a real desk's state, or its first 41,880 bytes. It is private, so it isn't in this project.
+    #[test]
+    fn a_real_state_reads_completely() {
+        let Ok(file) = std::env::var("SQ_STATE") else { return };
+        let all: HashMap<_, _> = state(&std::fs::read(file).unwrap()).unwrap().into_iter().collect();
+        assert_eq!(ALL.keys().filter(|a| !all.contains_key(*a) && !["/headamp/", "/-stat/", "/-snap/", "/config/", "/fx/", "/dca/"].iter().any(|b| a.starts_with(b)) && !a.ends_with("/pre")).collect::<Vec<_>>(), Vec::<&String>::new());
+        // Set up like that on that desk: talkback to the 8 auxes, and the usual source for the solo bus
+        assert_eq!((1..=12).map(|i| all[&format!("/bus/{i:02}/talk")].clone()).collect::<Vec<_>>(), (1..=12).map(|i| Val::Int((i <= 8).into())).collect::<Vec<_>>());
+        assert_eq!((&all["/config/pafl/source"], &all["/ch/01/safe"], &all["/ch/01/dyn/keysrc"]), (&Val::Int(3), &Val::Int(0), &Val::Int(0)));
+        for a in ["config/source", "dyn/thr", "dyn/ratio", "dyn/mgain", "dyn/attack", "dyn/release", "dyn/filter/f", "dyn/dry", "dyn/wet", "gate/filter/f", "eq/4/type"] {
+            println!("{a}: {:?}", ["/ch/01", "/ch/16", "/ch/41", "/ch/47", "/grp/01", "/mtx/06"].map(|s| all.get(&format!("{s}/{a}"))));
+        }
+    }
+
+    #[test]
+    fn a_state_is_only_read_if_it_is_laid_out_as_we_know_it() {
+        let mut p = vec![0u8; 97_376];
+        assert_eq!(state(&p), None);
+        for (at, mark) in MARKS {
+            p[at..at + 4].copy_from_slice(&mark);
+        }
+        p[RECORDS + 72 * RECORD..][..3].copy_from_slice(b"hhs");
+        // This is how a real SQ-5 had them: the low band's width and type are one byte each.
+        p[RECORDS + 72 * RECORD + 124..][..12].copy_from_slice(&hex("00 80 00 60 10 0B C5 79 1A 6D 0A 00"));
+        p[RECORDS + 24..][..4].copy_from_slice(&hex("08 00 03 FE")); // USB 9
+        p[RECORDS + 332] = 0xfb; // inverted and muted, and other bits that a real one had
+        p[RECORDS + 336 + 332] = 0xfa;
+        p[RECORDS + 316] = 0x81;
+        p[43_520 + 300 + 3 * 6 + 4] = 3; // Ch 2 to aux 4: on and before the fader
+        p[43_520 + 300 + 114 + 3 * 6 + 4] = 2;
+        p[80_028 + 70 * 4..][..4].copy_from_slice(&hex("00 9E 01 00")); // SLink 12
+        assert!(!state(&p).unwrap().iter().any(|(a, _)| a.starts_with("/headamp/"))); // the mark after them is missing
+        p[81_288..][..4].copy_from_slice(&PREAMPS_END.1);
+        let all: HashMap<_, _> = state(&p).unwrap().into_iter().collect();
+        assert_eq!((&all["/grp/01/config/name"], &all["/grp/01/eq/1/type"], &all["/grp/01/eq/1/q"], &all["/grp/01/eq/2/q"]), (&Val::Text("hhs".into()), &Val::Int(2), &Val::Float(0.64), &Val::Float(0.4)));
+        assert_eq!((&all["/headamp/050/gain"], &all["/headamp/050/phantom"], &all["/headamp/050/pad"], &all["/headamp/049/phantom"]), (&Val::Float(0.5), &Val::Int(1), &Val::Int(0), &Val::Int(0)));
+        assert_eq!((&all["/ch/02/mix/04/pre"], &all["/ch/02/mix/16/pre"], &all["/ch/02/mix/03/pre"]), (&Val::Int(1), &Val::Int(0), &Val::Int(0)));
+        assert_eq!((&all["/ch/01/preamp/invert"], &all["/ch/02/preamp/invert"], &all["/ch/01/grp/dca"], &all["/ch/01/insert/on"]), (&Val::Int(1), &Val::Int(0), &Val::Int(0x81), &Val::Int(1)));
+        assert_eq!((&all["/ch/01/config/source"], &all["/ch/02/config/source"]), (&Val::Int(38 + 128 + 9), &Val::Int(0)));
+        assert_eq!(state(&p[..41_878]), None);
+    }
+}

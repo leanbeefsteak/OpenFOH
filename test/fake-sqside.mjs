@@ -1,0 +1,212 @@
+// The second connection of a pretend SQ (TCP 51326), next to fake-sq.mjs. Written from what JosuaDoering/remora and hrueger/allen-heath-sq-tools (both MIT) published
+// about real SQ-5 desks, from what Mixing Station sent and showed with a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls about a real SQ-5. Not from src/desk/sqside.rs. Whatever nobody knows is a zero here.
+import dgram from 'node:dgram';
+import net from 'node:net';
+
+const SIZE = 97376, STRIP = (strip) => 884 + strip * 336;
+/** hrueger's register table: [part, number] and the byte in a strip's record, with how many bytes it takes there. */
+const PLACES = {
+  'hpf on': [0x0e, 0x0c, 87, 1], 'hpf freq': [0x0e, 0x0d, 84, 2], 'hpf slope': [0x0e, 0x0e, 86, 1],
+  'gate on': [0x0f, 0x0c, 121, 1], 'gate threshold': [0x0f, 0x0e, 98, 2], 'gate depth': [0x0f, 0x0f, 100, 2], 'gate attack': [0x0f, 0x10, 92, 2], 'gate release': [0x0f, 0x11, 94, 2], 'gate hold': [0x0f, 0x12, 96, 2],
+  'eq on': [0x11, 0x1a, 173, 1], 'lf gain': [0x11, 0x0c, 124, 2], 'lf freq': [0x11, 0x0d, 126, 2], 'lf q': [0x11, 0x0e, 128, 1], 'lf shape': [0x11, 0x0f, 129, 1],
+  'lm gain': [0x11, 0x10, 130, 2], 'lm freq': [0x11, 0x11, 132, 2], 'lm q': [0x11, 0x12, 134, 1], 'hm gain': [0x11, 0x13, 136, 2], 'hm freq': [0x11, 0x14, 138, 2], 'hm q': [0x11, 0x15, 140, 1],
+  'hf gain': [0x11, 0x16, 142, 2], 'hf freq': [0x11, 0x17, 144, 2], 'hf q': [0x11, 0x18, 146, 1], 'hf shape': [0x11, 0x19, 147, 1], 'gate key freq': [0x0f, 0x14, 116, 2], 'gate key on': [0x0f, 0x16, 119, 1],
+  'comp on': [0x13, 0x0c, 302, 1], 'comp threshold': [0x13, 0x0e, 248, 2], 'comp ratio': [0x13, 0x0f, 267, 1], 'comp gain': [0x13, 0x10, 250, 2], 'comp attack': [0x13, 0x11, 244, 2], 'comp release': [0x13, 0x12, 246, 2], 'comp knee': [0x13, 0x13, 273, 1],
+  'comp key freq': [0x13, 0x2b, 292, 2], 'comp key on': [0x13, 0x2d, 295, 1], 'comp parallel': [0x13, 0x2e, 300, 1], 'comp dry': [0x13, 0x2f, 298, 2], 'comp wet': [0x13, 0x30, 296, 2],
+  'insert out': [0x10, 0x0c, 49, 1], 'geq on': [0x12, 0x0c, 241, 1], trim: [0x0c, 0x0f, 324, 2], 'comp rms': [0x13, 0x0d, 301, 1], 'comp key type': [0x13, 0x2c, 294, 1],
+  'delay on': [0x14, 0x0c, 306, 1], 'delay time': [0x14, 0x0d, 304, 2],
+};
+/** What every strip of a real SQ-5 had. */
+const USUAL = { 'hpf freq': 21394, 'hpf slope': 1, 'gate threshold': 0x6200, 'gate depth': 0x9400, 'gate attack': 12976, 'gate release': 31582, 'gate hold': 30841, 'eq on': 1,
+  'lf gain': 0x8000, 'lf freq': 18332, 'lf q': 16, 'lm gain': 0x8000, 'lm freq': 26643, 'lm q': 16, 'hm gain': 0x8000, 'hm freq': 42803, 'hm q': 16, 'hf gain': 0x8000, 'hf freq': 52016, 'hf q': 16,
+  'gate key freq': 16791, 'comp threshold': 0x7a00, 'comp ratio': 20, 'comp gain': 0x8000, 'comp attack': 21823, 'comp release': 31374, 'comp key freq': 16791, 'comp wet': 0x8000, 'insert out': 1, 'geq on': 1, trim: 0x8000, 'comp rms': 1, 'comp key type': 11 };
+/** Preamps belong to sockets: gain, 48 V and pad in 4 bytes. Local ones first, and SLink's from 59 on. */
+const AMPS = { 0x0c: ['gain', 0, 2], 0x0d: ['48 V', 2, 1], 0x0e: ['pad', 3, 1] }, AMP = (socket, kind) => 80028 + 4 * (socket + { 1: 0, 2: 59 }[kind]);
+/** The desk's audio setup, from the notes about a real SQ-5: [part, number] and the byte, how many, and the bit. These have the value where the others have the strip. */
+const SETUP = {
+  '66 21 14': ['additive', 83088, 1], '66 21 15': ['sel follows', 83088, 2], '66 21 16': ['lr to pafl', 83088, 3], '66 21 17': ['follow mix', 83088, 6], '66 21 18': ['output afl', 83088, 5], '66 21 19': ['input afl', 83088, 4], '66 21 20': ['input override', 83088, 7],
+  '66 21 24': ['listen level', 83080], '66 21 25': ['pfl trim', 83082], '66 20 14': ['pafl delay', 83086], '67 21 33': ['talk trim', 83072], '67 21 32': ['talk hpf', 83074], '67 21 31': ['talk hpf in', 83076, 0], '67 11 17': ['talk latch', 83077, 0], '64 21 34': ['tap tempo', 89868],
+};
+/** The signal generator has the value at its usual place. */
+const GENERATOR = { 27: ['type', 83071, 1], 28: ['freq', 83066, 2], 29: ['level', 83068, 2], 30: ['mute', 83070, 1] };
+const FX = (unit) => 87404 + 154 * unit, DCA = (n) => 41880 + 24 * n;
+const frame = (kind, p = []) => { const b = Buffer.alloc(6 + p.length); b[0] = 0x7f; b[1] = kind; b.writeUInt32LE(p.length, 2); Buffer.from(p).copy(b, 6); return b; };
+
+/** full: it takes no more connections. strange: a state that is laid out differently. slow: ms before a state goes out, after it was put together. deaf: how many questions for it get no answer. */
+export function fakeSqSide({ host, port = 51326, full = false, strange = false, slow = 0 }) {
+  const state = Buffer.alloc(SIZE), clients = new Set();
+  state.set([2, 0xa5, 0xa5, 0xa5], 880);
+  state.set([3, 0xa5, 0xa5, 0xa5], 41876);
+  state.set([7, 0xa5, 0xa5, 0xa5], 81288);
+  state.set([10, 0xa5, 0xa5, 0xa5], 83096);
+  state.set([13, 0xa5, 0xa5, 0xa5], 87400);
+  state[36828] = 3;
+  const list = Array(300).fill(null);
+  const udp = dgram.createSocket('udp4'), soloed = new Set();
+  const me = {
+    /** Meters in dB by strip, as the desk counts them: 0 is normal and 18 is the most. taken: the gate and compressor of an input. */
+    levels: {}, taken: {}, soloed, meters: true,
+    full, strange, slow, deaf: 0, clients, heard: [], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
+    get(strip, what) { const [, , at, size] = PLACES[what]; return state.readUIntLE(STRIP(strip) + at, size); },
+    put(strip, what, v) { const [, , at, size] = PLACES[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
+    /** The names of the scenes, or null. The desk says that a scene changed, and has to be asked which. */
+    list, listed: 0,
+    store(n, name) { list[n - 1] = name; me.tell(frame(8, [2, 2, 0x19, (n - 1) & 255, (n - 1) >> 8, 0, 0, ...new Array(97376).fill(0)])); },
+    remove(n) { list[n - 1] = null; me.tell([0xf7, 2, 2, 0x1a, (n - 1) & 255, 0x20, 0, 0]); },
+    /** Someone at the desk loads an effect. Nobody has seen a message for it, so the desk says nothing. */
+    load(unit, type, name, values) { state[FX(unit) + 1] = type; state.fill(0, FX(unit) + 2, FX(unit) + 22); state.write(name, FX(unit) + 2, 'latin1'); for (let i = 0; i < 66; i++) state.writeUInt16LE(0x8000, FX(unit) + 22 + 2 * i); for (const [i, v] of Object.entries(values)) state.writeUInt16LE(v, FX(unit) + 22 + 2 * i); },
+    turn(unit, param, v) { state.writeUInt16LE(v, FX(unit) + 22 + 2 * param); me.tell([0xf7, 0x40, 0x17, 0x0c, unit, param, v & 255, v >> 8]); },
+    param: (unit, param) => state.readUInt16LE(FX(unit) + 22 + 2 * param),
+    colour: (strip) => [...state.subarray(STRIP(strip) + 16, STRIP(strip) + 19), state[STRIP(strip) + 20]],
+    paint(at, r, g, b) { state.set([r, g, b, 0, 1], at); },
+    paintStrip(strip, r, g, b) { me.paint(STRIP(strip) + 16, r, g, b); me.tell(frame(8, [0x18, 0x18, 0x0d, 0, strip, 0, 0, r, g, b, 0, 1, 0, 0, 0])); },
+    dca(n, name) { me.paint(DCA(n), 0, 0, 255); state.fill(0, DCA(n) + 11, DCA(n) + 19); state.write(name, DCA(n) + 11, 'latin1'); me.tell(frame(8, [0x18, 0x18, 7, 1, n, 0, 0, ...Buffer.from(name.padEnd(7, '\0'))])); },
+    /** Where a strip's key, its generator, its talkback and its safe switch are. */
+    more: (strip) => [state[STRIP(strip) + 36], state[STRIP(strip) + 38], state[STRIP(strip) + 330], state[STRIP(strip) + 331], state[STRIP(strip) + 332] >> 2 & 1],
+    setup(name, v) { const [key, [, at, bit]] = Object.entries(SETUP).find(([, s]) => s[0] === name), n = key.split(' ').map(Number); keep(at, bit, v); me.tell([0xf7, ...n, v & 255, v >> 8, 0, 0]); },
+    kept: (name) => { const [, at, bit] = Object.values(SETUP).find((s) => s[0] === name); return bit === undefined ? state.readUInt16LE(at) : state[at] >> bit & 1; },
+    generator: () => [state[83071], state.readUInt16LE(83066), state.readUInt16LE(83068), state[83070]],
+    amp: (socket, kind) => { const at = AMP(socket, kind); return [state.readUInt16LE(at), state[at + 2], state[at + 3]]; },
+    /** The flags of a strip: bit 0 is inverted, bit 1 is muted. A real one had 0xf8. */
+    flags: (strip) => state[STRIP(strip) + 332],
+    groups: (strip) => ({ dca: state[STRIP(strip) + 316], mute: state[STRIP(strip) + 320] }),
+    band: (strip, n) => state.readUInt16LE(STRIP(strip) + 176 + 2 * n),
+    /** The desk itself puts a strip into a group, or changes a preamp. */
+    changeGroup(strip, number, n, on) { join(strip, number, n, on); me.tell([0xf7, 0x15, 7, number, strip, n, on, 0]); },
+    name: (strip) => state.toString('latin1', STRIP(strip), STRIP(strip) + 13).split('\0')[0],
+    rename(strip, name) { state.fill(0, STRIP(strip), STRIP(strip) + 13); state.write(name, STRIP(strip), 'latin1'); },
+    /** An input's socket and its kind. The message has them where the others have the strip. */
+    source: (input) => [state[STRIP(input) + 24], state[STRIP(input) + 26]],
+    patch(input, socket, kind) { state[STRIP(input) + 24] = socket; state[STRIP(input) + 26] = kind; },
+    changeSource(input, socket, kind) { me.patch(input, socket, kind); me.tell([0xf7, 0x15, 0x0b, 0x0d, socket, kind, input, 0x20]); },
+    /** As a real SQ-5 was seen to do it for a mix. */
+    unpatch(input) { me.patch(input, 0, 0); me.tell([0xf7, 0x15, 0x0b, 0x0c, 0, 0, input, 0x20]); },
+    /** Someone at the desk changes something. Then the desk itself is the sender, which has other numbers than an app. */
+    change(strip, what, v) { me.put(strip, what, v); me.tell([0xf7, 0x15, ...PLACES[what].slice(0, 2), strip, 0, v & 255, v >> 8]); },
+    changeName(strip, name) { me.rename(strip, name); me.tell(frame(8, [0x18, 0x18, 7, 0, strip, 0, 0, ...Buffer.from(name.padEnd(7, '\0'))])); },
+    tell(bytes, not) { for (const c of clients) if (c !== not) c.say(bytes); },
+    silence(on) { me.silent = on; for (const c of clients) on ? c.pause() : c.resume(); },
+    cut() { for (const c of clients) c.destroy(); },
+    stop() { clearInterval(ticking); clearInterval(metering); udp.close(); me.cut(); server.close(); },
+    /** Is this send before the fader? to: 0 to 11 are the auxes, 12 to 15 the FX sends. */
+    pre: (strip, to) => state[SEND(strip, to)] & 1,
+  };
+  const keep = (at, bit, v) => { if (bit === undefined) state.writeUInt16LE(v, at); else state[at] = v ? state[at] | (1 << bit) : state[at] & ~(1 << bit); };
+  const SEND = (strip, to) => 43520 + 300 * strip + (to < 12 ? 6 * to : 114 + 6 * (to - 12)) + 4;
+  for (let strip = 0; strip < 72; strip++) for (let to = 0; to < 16; to++) state[SEND(strip, to)] = 2;
+  const join = (strip, number, n, on) => { const at = STRIP(strip) + { 0x1d: 316, 0x1b: 320 }[number]; state[at] = on ? state[at] | (1 << n) : state[at] & ~(1 << n); };
+  for (let i = 0; i < 16; i++) me.patch(i, i, 1);
+  for (let i = 0; i < 187; i++) state.writeUInt16LE(0x8000, 80028 + 4 * i);
+  for (let strip = 0; strip < 122; strip++) { state[STRIP(strip) + 332] = 0xf8; for (let n = 0; n < 28; n++) state.writeUInt16LE(0x8000, STRIP(strip) + 176 + 2 * n); }
+  for (let strip = 0; strip < 122; strip++) for (const [what, v] of Object.entries(USUAL)) me.put(strip, what, v);
+
+  const scenes = () => frame(8, [2, 2, 0x21, 0, 0, 0, 0, ...list.flatMap((name) => { const r = Buffer.alloc(18); if (name !== null) { r[0] = 1; r.write(`${name}\0old`.slice(0, 16), 1, 'latin1'); } return [...r]; })]);
+  function set(c, [block, part, number, strip, modifier, low, high]) {
+    const fed = low < 48 || (low >= 88 && low < 100), output = strip >= 72 && strip < 121;
+    if (block === 2 && part === 2 && number === 0x20 && [strip, modifier, low, high].every((x) => x === 255)) { me.listed++; return c.say(scenes()); }
+    const pass = () => me.tell([0xf7, block, part, number, strip, modifier, low, high], c), inline = SETUP[`${block} ${part} ${number}`], n = strip + 256 * modifier;
+    if (inline && !low && !high) { const [name, at, bit] = inline; if (bit !== undefined && n > 1) return me.wrong.push(['a switch', name, n]); keep(at, bit, n); me.heard.push([name, n]); return pass(); }
+    if (block === 0x40 && part === 0x17 && number === 0x0c && strip < 8 && modifier < 66) { state.writeUInt16LE(low + 256 * high, FX(strip) + 22 + 2 * modifier); me.heard.push([`fx ${strip + 1}`, modifier, low + 256 * high]); return pass(); }
+    if (block === 0x44 && part === 0x15 && GENERATOR[number] && !strip && !modifier) { const [name, at, size] = GENERATOR[number]; state.writeUIntLE(low + 256 * high, at, size); me.heard.push(['generator', name, low + 256 * high]); return pass(); }
+    if (block === 0x42 && part === 7 && number === 0x12 && strip === 0x6a && !modifier) { state[36828] = low; me.heard.push(['pafl source', low]); return pass(); }
+    if (part === 0x0b && ((block === 0x43 && number === 0x0f && !low && high < 2) || (block === 0x44 && number === 0x0e && low < 2 && !high)) && output && !modifier) { state[STRIP(strip) + (block === 0x43 ? 331 : 330)] = low || high; me.heard.push([strip, block === 0x43 ? 'talk' : 'generator', low || high]); return pass(); }
+    if (block === 0x65 && part === 3 && number === 0x0c && strip < 72 && !modifier && low < 2) { state[STRIP(strip) + 332] = (state[STRIP(strip) + 332] & ~4) | (low << 2); me.heard.push([strip, 'safe', low]); return pass(); }
+    if (part === 0x13 && number === 0x2a && strip < 48 && !modifier && low < 48 && !high) { state.set(low === strip ? [0, 0, 0] : [low, 0, 0x0d], STRIP(strip) + 36); me.heard.push([strip, 'key', low]); return pass(); }
+    if (part === 0x0b && number === 0x0c && !strip && !modifier && fed && high === 0x20) { me.patch(low, 0, 0); me.heard.push([low, 'source', 0, 0]); return pass(); }
+    if (part === 0x0b && number === 0x0d && fed && high === 0x20) {
+      me.patch(low, strip, modifier);
+      me.heard.push([low, 'source', strip, modifier]);
+      return me.tell([0xf7, 0x15, part, number, strip, modifier, low, high], c);
+    }
+    const told = (...what) => { me.heard.push(what); me.tell([0xf7, 0x15, part, number, strip, modifier, low, high], c); }, v = low + high * 256;
+    if (part === 0x0c && AMPS[number]) {
+      if (![1, 2].includes(modifier)) return me.wrong.push(['a preamp of no socket', number, strip, modifier]);
+      const [what, at, size] = AMPS[number];
+      state.writeUIntLE(v, AMP(strip, modifier) + at, size);
+      return told(`${{ 1: 'local', 2: 'slink' }[modifier]} ${strip + 1}`, what, v);
+    }
+    if (part === 7 && [0x1b, 0x1d].includes(number) && modifier < 8 && v < 2) { join(strip, number, modifier, v); return told(strip, `${number === 0x1d ? 'dca' : 'mute group'} ${modifier + 1}`, v); }
+    if (part === 7 && number === 0x0f && v < 2) {
+      const to = modifier >= 0x10 && modifier < 0x1c ? modifier - 0x10 : modifier >= 0x23 && modifier < 0x27 ? modifier - 0x23 + 12 : -1;
+      if (to < 0 || strip > 71) return me.wrong.push(['no such send', strip, modifier]);
+      state[SEND(strip, to)] = (state[SEND(strip, to)] & 0xfe) | v;
+      return told(strip, `send ${to + 1} pre`, v);
+    }
+    if (part === 0x15 && number === 0x0c && !modifier && v < 2) { v ? soloed.add(strip) : soloed.delete(strip); me.heard.push([strip, 'solo', v]); return me.tell([0xf7, 0x08, 0x15, 0x0c, strip, 0, 0, 0]); } // the same for on and off
+    if (part === 0x12 && number === 0x0e && modifier < 28) { state.writeUInt16LE(v, STRIP(strip) + 176 + 2 * modifier); return told(strip, `band ${modifier}`, v); }
+    if (part === 0x0c && number === 0x10 && !modifier) { state[STRIP(strip) + 332] = (state[STRIP(strip) + 332] & 0xfe) | v; return told(strip, 'inverted', v); }
+    const [what] = Object.entries(PLACES).find(([, p]) => p[0] === part && p[1] === number) ?? [];
+    if (!what || modifier || strip > 120) return me.wrong.push([part, number, strip, modifier]);
+    me.put(strip, what, low + high * 256);
+    me.heard.push([strip, what, low + high * 256]);
+    me.tell([0xf7, 0x15, part, number, strip, 0, low, high], c);
+  }
+  /** The opening, in the order that MixPad has it. Anything out of order is a mistake. */
+  const STEPS = { 0x00: () => [frame(0, [0x34, 0x12])], 0x01: () => [frame(2, [1, 1, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0])], 0x14: () => [frame(0x15, new Array(720).fill(0xf7))], 0x0b: () => [frame(0x0c, [me.full ? 0 : 1, 0])], 0x0a: () => [] };
+  const ORDER = [0x00, 0x01, 0x14, 0x0b, 0x0a], LENGTH = { 0x00: 2, 0x01: 0, 0x14: 0, 0x0b: 2, 0x0a: 8192, 0x03: 0, 0x05: 0 };
+  const server = net.createServer((c) => {
+    let rest = Buffer.alloc(0), step = 0;
+    me.connections++;
+    clients.add(c);
+    c.last = Date.now();
+    c.say = (bytes) => { if (!me.silent) c.write(Buffer.from(bytes)); };
+    c.setNoDelay(true);
+    c.on('error', () => {});
+    c.on('close', () => clients.delete(c));
+    if (me.silent) c.pause();
+    c.on('data', (d) => {
+      c.last = Date.now();
+      rest = Buffer.concat([rest, d]);
+      while (rest.length) {
+        const short = rest[0] === 0xf7;
+        if (!short && rest[0] !== 0x7f) { me.wrong.push(['byte', rest[0]]); rest = rest.subarray(1); continue; }
+        if (!short && rest.length < 6) return;
+        const [kind, head, len] = short ? [8, 1, 7] : [rest[1], 6, rest.readUInt32LE(2)];
+        if (rest.length < head + len) return;
+        const p = [...rest.subarray(head, head + len)];
+        rest = rest.subarray(head + len);
+        if (step < ORDER.length) {
+          if (kind !== ORDER[step] || len !== LENGTH[kind]) { me.wrong.push(['opening', kind, len]); continue; }
+          me.opened.push([kind, ...p.slice(0, 2)]);
+          step++;
+          if (kind === 0) c.meters = p[0] + 256 * p[1];
+          for (const reply of STEPS[kind]()) c.say(reply);
+          if (kind === 0x0b && me.full) return c.end();
+        } else if (short) set(c, p);
+        else if (kind === 3) {
+          me.asked++;
+          if (me.deaf) { me.deaf--; continue; }
+          const now = Buffer.from(state);
+          if (me.strange) now.fill(0, 880, 884);
+          setTimeout(() => c.say([...frame(4, now), 0]), me.slow); // with one of those stray zeros
+        } else if (kind === 5) me.alive++;
+        else if (kind === 8 && len === 14 && p[0] === 0x18 && p[1] === 0x18) {
+          if (p[2] === 0x0c && !p[3]) continue; // goes with a name
+          if (p[2] !== 7 || p[3]) { me.wrong.push(['a label of', p[2], p[3]]); continue; }
+          me.rename(p[4], Buffer.from(p.slice(7)).toString('latin1').split('\0')[0]);
+          me.heard.push([p[4], 'name', me.name(p[4])]);
+          me.tell(frame(8, p), c);
+        } else if (kind === 8 && len === 15 && p[0] === 0x18 && p[1] === 0x18 && p[2] === 0x0d && !p[3] && p[4] < 121) {
+          state.set([...p.slice(7, 10), 0, p[11]], STRIP(p[4]) + 16);
+          me.heard.push([p[4], 'colour', ...p.slice(7, 10), p[11]]);
+          me.tell(frame(8, p), c);
+        } else me.wrong.push([kind, len]);
+      }
+    });
+  });
+  // It says something by itself a few times a second, and hangs up on an app that says nothing for 6 seconds.
+  const ticking = setInterval(() => { for (const c of clients) Date.now() - c.last > 6000 ? c.destroy() : c.say(frame(8, new Array(49).fill(0xf7))); }, 300);
+  const metering = setInterval(() => {
+    if (!me.meters || me.silent) return;
+    const db = (v) => Math.max(0, Math.min(65535, Math.round(0x8000 + 256 * (v ?? -128)))), words = (kind, list) => frame(kind, list.flatMap((v) => [v & 255, v >> 8]));
+    const inputs = Array.from({ length: 48 }, (_, i) => { const w = new Array(11).fill(0x8000); w[0] = db(me.levels[i]); [w[8], w[9]] = (me.taken[i] ?? [0, 0]).map(db); return w; }).flat();
+    const outputs = [88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 104, 115, 116, 117].flatMap((strip) => [0, 1].flatMap((side) => { const w = new Array(9).fill(0x8000); w[6] = db([me.levels[strip]].flat()[side]); return w; }));
+    const keys = new Array(24).fill(0);
+    for (const strip of soloed) keys[(32 + strip) >> 3] |= 1 << (strip & 7);
+    for (const c of clients) if (c.meters) for (const m of [words(6, inputs), words(7, outputs), frame(9, keys), frame(0x16, new Array(300).fill(0x80))]) udp.send(m, c.meters, c.remoteAddress);
+  }, 40);
+  udp.on('error', () => {});
+  udp.bind(0, host);
+  me.ready = new Promise((done, fail) => { server.once('error', fail); server.listen(port, host, done); });
+  return me;
+}

@@ -365,6 +365,7 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 
 .front.bands { width: 100%; height: 100%; min-height: 300px; margin: 0; padding: 0; display: flex; gap: .4rem; background: none; border: 0; box-shadow: none; align-items: stretch; }
 .bands .flip { flex: none; flex-direction: column; } .bands .flip button { flex: none; min-height: 50px; }
+.geqpage { height: 100%; display: grid; grid-template-rows: auto minmax(210px, 1fr); justify-items: start; gap: .6rem; } .geqpage > .geq { width: 100%; }
 .geq { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: thin; }
 .geq .slide { flex: 1 0 38px; grid-template: auto minmax(0, 1fr) auto / 1fr; font-size: .76rem; }
 .geq .value { order: 0; padding-bottom: .3rem; } .geq .fader { order: 1; background: linear-gradient(#000, #000) center / 4px 100% no-repeat; } .geq .label { order: 2; padding-top: .3rem; }

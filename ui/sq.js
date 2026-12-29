@@ -1,12 +1,16 @@
-// Allen & Heath SQ-5, SQ-6 and SQ-7, and the SQ+: everything their published MIDI protocol offers, which is the mix and nothing before or after it. Not yet tried on a real desk.
-// Sources and what is still a guess: docs/desks/sq.md. The other half is src/desk/sq.rs.
-import { nn, range, toggle } from './specs.js';
+// Allen & Heath SQ-5, SQ-6 and SQ-7, and the SQ+: everything their published MIDI protocol offers, which is the mix and nothing before or after it. The SQ also has
+// names, input sources, preamps, both EQs, gate, compressor, low cut, delay, inserts, groups, solo, meters, pre or post sends, colours, some effects, scene names and the audio setup, over a second connection that isn't documented. Not yet tried on a real desk.
+// Sources and what is still a guess: docs/desks/sq.md. The other half is src/desk/sq.rs and sqside.rs.
+import { parse, THIRDS } from './effects.js';
+import { level, lin, log, nn, pick, range, toggle } from './specs.js';
 
 /** n is what faders and sends are numbered by here: 1–12 auxes, 13–16 FX sends, 17–22 matrices. */
 export const strips = (type, base, count, short, { from = 0, pad = nn } = {}) => range(count, (i) => ({ id: `${type}${i}`, type, n: from + i, base: `/${base}/${pad(i)}`, short: `${short} ${i}` }));
 const CH = strips('ch', 'ch', 48, 'Ch'), GRP = strips('grp', 'grp', 12, 'Group'), FXR = strips('fxrtn', 'fxrtn', 8, 'FX');
 const BUS = strips('bus', 'bus', 12, 'Aux'), FXS = strips('fxs', 'fxsend', 4, 'FX send', { from: 12 }), MTX = strips('mtx', 'mtx', 6, 'Mtx', { from: 16 });
 const DCA = strips('dca', 'dca', 8, 'DCA', { pad: String }), MAIN = { id: 'main', type: 'main', n: 1, base: '/main/st', short: 'Main LR' };
+// In the order of STRIPS in src/desk/sqside.rs. Only the SQ has SOLOS, so on the others these numbers do nothing.
+[...CH, ...FXR, ...GRP, ...BUS, MAIN, ...FXS, ...MTX].forEach((s, i) => { s.solo = i + 1; });
 const TARGETS = [...BUS, ...FXS], INPUTS = [...CH, ...FXR];
 export const switches = (list, at) => list.map((s) => [`${s.base}/${at}`, s.short, toggle()]);
 
@@ -16,8 +20,8 @@ const desk = (feeds) => {
   // The desk has 12 mixes, each an aux or a group, so group 3 never goes to aux 10 and up.
   const FROMGRP = GRP.map((g) => [...BUS.slice(0, 12 - g.n), ...FXS, ...TOMTX]);
   return {
-    // NAMES has to be there, but nothing here has a name.
-    NAMES: 8, MUTES: 8, SNAPSHOTS: { load: { min: 1, max: 300, step: 1 }, silent: true, note: 'The desk doesn’t tell the names of its scenes. An empty number does nothing.' }, CH, FXR, BUS, FXS, MTX, DCA, MAIN, ALL: [...CH, ...GRP, ...FXR, ...BUS, ...FXS, ...MTX, ...DCA, MAIN], TARGETS,
+    // NAMES has to be there, but only the SQ has names.
+    NAMES: 6, MUTES: 8, SNAPSHOTS: { load: { min: 1, max: 300, step: 1 }, silent: true, note: 'The desk doesn’t tell the names of its scenes. An empty number does nothing.' }, CH, FXR, BUS, FXS, MTX, DCA, MAIN, ALL: [...CH, ...GRP, ...FXR, ...BUS, ...FXS, ...MTX, ...DCA, MAIN], TARGETS,
     LAYERS: { 'Ch 1–24': CH.slice(0, 24), 'Ch 25–48': CH.slice(24), Groups: GRP, 'FX return': FXR, 'Aux/FX': TARGETS, Matrix: MTX, Main: [MAIN], DCA },
     hasPan: (s) => !['dca', 'fxs'].includes(s.type) && !(s.type === 'mtx' && s.n > 19),
     targetsOf: (s) => ({ ch: TARGETS, fxrtn: TARGETS, grp: FROMGRP[s.n - 1], bus: TOMTX, main: TOMTX })[s.type],
@@ -35,5 +39,109 @@ const desk = (feeds) => {
     },
   };
 };
-const SQ = desk(3), PLUS = desk(6);
+
+const list = (values) => values.split(' ').map((x) => (x === '∞' ? Infinity : +x));
+/** By the desk's numbers from 0, as Mixing Station shows them, so rounded. That is why some of the first ones look the same. */
+const QS = list('0.4 0.4 0.4 0.4 0.5 0.5 0.5 0.6 0.6 0.6 0.7 0.7 0.8 0.8 0.9 1.0 1.1 1.2 1.4 1.6 1.8 2.2 2.7 3.3 4.2 4.9');
+const RATIOS = list('1 1 1 1.1 1.1 1.1 1.2 1.3 1.3 1.4 1.4 1.5 1.6 1.7 1.8 1.9 2 2.3 2.5 2.7 3 3.3 3.5 3.7 4 4.3 4.5 4.7 5 5.3 5.5 5.7 6 7 8 10 12 16 20 40 ∞');
+const Q = { kind: 'num', step: 1 / 25, to: (v) => QS[Math.round(v * 25)] };
+const EQ = { f: log(20, 20000, 'Hz'), g: lin(-15, 15, 'dB'), q: Q }, LOW = pick('Bell', 'Low shelf', 'High pass'), HIGH = pick('Bell', 'High shelf', 'Low pass');
+/** In the order of SOURCES in src/desk/sqside.rs. */
+const SOURCE = [['config/source', 'Input', pick('None', range(32, (i) => `Local ${i}`), range(3, (i) => [`ST${i} L`, `ST${i} R`]).flat(), range(128, (i) => `SLink ${i}`), range(32, (i) => `USB ${i}`), range(64, (i) => `I/O Port ${i}`), 'Signal generator', 'Other (set it at the desk)')]];
+const TRIM = ['preamp/trim', 'Digital trim', lin(-24, 24, 'dB')], INPUT = { source: SOURCE, pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')]] };
+/** A preamp has the number of its source in that list. ST1 to ST3 (33 to 38), USB and the rest have none. */
+const LOCAL = 32, SLINK = [39, 166], hasAmp = (n) => (n >= 1 && n <= LOCAL) || (n >= SLINK[0] && n <= SLINK[1]);
+const INSERT = [['insert/on', 'Insert', toggle()]];
+const GEQ = [['geq/on', 'Graphic EQ', toggle()], ...THIRDS.slice(2, 30).map((f) => [`geq/${f}`, f, { ...lin(-12, 12, 'dB'), step: 1 / 48 }])];
+const FILTER = [
+  ['preamp/hpon', 'Low cut', toggle()], ['preamp/hpf', 'Frequency', log(20, 2000, 'Hz')], ['preamp/hpslope', 'Slope', pick('12 dB/oct', '18 dB/oct', '24 dB/oct')],
+];
+const DELAY = [
+  ['delay/on', 'Delay', toggle()], ['delay/time', 'Delay time', { ...lin(0, 341, 'ms'), step: 1 / 3410 }],
+];
+const GATE = [
+  ['gate/on', 'Gate', toggle()], ['gate/thr', 'Threshold', lin(-72, 18, 'dB')], ['gate/range', 'Depth', lin(0, 60, 'dB')],
+  ['gate/attack', 'Attack', log(0.05, 300, 'ms')], ['gate/hold', 'Hold', log(10, 5000, 'ms')], ['gate/release', 'Release', log(10, 1000, 'ms')],
+  ['gate/filter/on', 'Key filter', toggle()], ['gate/filter/f', 'Key frequency', EQ.f],
+];
+/** For the dry and wet sound of parallel compression: 0 is off. */
+const BLEND = { ...lin(-60, 0, 'dB'), step: 1 / 60, to: (v) => (v <= 0 ? -Infinity : 60 * v - 60) };
+const COMP = [
+  ['dyn/on', 'Compressor', toggle()], ['dyn/det', 'Detector', pick('Peak', 'RMS', 'Other')], ['dyn/thr', 'Threshold', lin(-46, 18, 'dB')], ['dyn/ratio', 'Ratio', pick(RATIOS.map((r) => `${r === Infinity ? '∞' : r}:1`))], ['dyn/mgain', 'Make-up gain', lin(0, 18, 'dB')],
+  ['dyn/knee', 'Knee', toggle('Soft', 'Hard')], ['dyn/attack', 'Attack', log(0.03, 300, 'ms')], ['dyn/release', 'Release', log(50, 2000, 'ms')], ['dyn/filter/on', 'Key filter', toggle()], ['dyn/filter/type', 'Filter type', pick('High pass', 'Band pass', 'Low pass')], ['dyn/filter/f', 'Key frequency', EQ.f],
+  ['dyn/parallel', 'Parallel', toggle()], ['dyn/dry', 'Dry', BLEND], ['dyn/wet', 'Wet', BLEND],
+];
+const KEYED = [...COMP, ['dyn/keysrc', 'Listens to', pick('Itself', range(48, (i) => `Ch ${i}`), 'Other')]];
+const KEY = ['Key filter', ['filter/on', 'filter/f']];
+const DYN_GROUPS = {
+  gate: [['Gate', ['on']], ['Level', ['thr', 'range']], ['Time', ['attack', 'hold', 'release']], KEY],
+  dyn: [['Compressor', ['on']], ['Level', ['thr', 'ratio', 'mgain', 'knee', 'det']], ['Time', ['attack', 'release']], ['Key', ['keysrc', 'filter/on', 'filter/type', 'filter/f']], ['Parallel', ['parallel', 'dry', 'wet']]],
+};
+const input = (s) => s.type === 'ch', output = (s) => ['grp', 'bus', 'mtx', 'main'].includes(s.type);
+/** What a real SQ-5 had everywhere. */
+const START = { f: [63, 220, 2500, 10000], preamp: { hpf: 100, hpslope: 0 }, gate: { thr: -30, range: 20, attack: 0.15, release: 200, hold: 150, f: 50 }, dyn: { thr: -6, attack: 4.6, release: 184, f: 50 } };
+
+// ---- The desk's effects, in the order of KINDS in src/desk/sqside.rs ----
+const zero = (spec) => ({ ...spec, to: (v) => (v <= 0 ? -Infinity : spec.to(v)) }), OFFHZ = { ...log(20, 400, 'Hz'), text: (v) => (v <= 0 ? 'Off' : `${Math.round(20 * 20 ** v)} Hz`) };
+const DIVISIONS = '[1/16r;1/16;1/8r;1/16.;1/8;1/4r;1/8.;1/4;1/2r;1/4.;1/2;1r;1/2.]';
+const EFFECTS = {
+  none: ['Empty', [], ''],
+  SMR: ['SMR Reverb', [['Lo cut', OFFHZ], ...parse(`Hi cut 2000~20000 Hz | Pre delay 0:170 ms | Decay 0.1~10 s | Hi decay 2000~20000 Hz | Hi slope 1:10 | Diffusion 0:20 | Size 1:10 | Shape 1:20 | Detail 0:20 |
+    Echo 1 20:170 ms | Echo 1 level -40:0 dB | Echo 2 20:170 ms | Echo 2 level -40:0 dB | Body diffusion 0:20 | Tail diffusion 0:20 | Mod depth 1:20 | Mod speed 1:20 | Lo decay -10:5 | Lo crossover 20~1000 Hz | Colour -10:5 | Colour freq 500~15000 Hz |
+    Reflections -40:0 dB | Decay level -40:0 dB`).map(([name, spec]) => [name, spec.unit === 'dB' ? zero(spec) : spec])], 'Reverb'],
+  TAPD: ['Stereo Tap Delay', parse(`Time L 5:2700 ms | Time R 5:2700 ms | Link [on] | Tempo from [Itself;Shared tap] | Division L ${DIVISIONS} | Division R ${DIVISIONS} | Feedback 0:10 | Width 0:10 | Scatter [on] | Lo cut 20~8000 Hz | Hi cut 400~20000 Hz |
+    Feedback freq 1000~20000 Hz | Feedback slope 1:10`).map(([name, spec]) => [name, spec.unit === 'ms' ? { ...spec, step: 1 / 2695 } : spec]), 'Delay'],
+  ADT: ['ADT Doubler', parse('Tracks [Double;Quad] | Separation 0:10 | Thickness 0:10 | Wide [on] | Pan speed 0:10 | Pan depth 0:10'), 'Modulation'],
+  other: ['Another effect', [], ''],
+};
+const CODES = Object.keys(EFFECTS), fxPar = (n, code, i) => `/fx/${n}/par/${code}/${nn(i + 1)}`;
+
+// ---- The desk's audio setup ----
+const pafl = (list) => list.map(([a, ...rest]) => [`/config/pafl/${a}`, ...rest]), talk = (list) => list.map(([a, ...rest]) => [`/config/talk/${a}`, ...rest]);
+const AUDIO = {
+  MONITOR: pafl([['level', 'Listening level', level], ['trim', 'PFL trim', lin(-24, 0, 'dB')], ['delay', 'Delay', { ...lin(0, 682, 'ms'), step: 1 / 6820 }], ['main', 'Main LR when nothing is soloed', toggle()]]),
+  SOLO: pafl([['source', 'Inputs are heard', pick('After the preamp', 'After the EQ', 'After the compressor', 'After the delay')], ['inafl', 'Inputs', toggle('AFL', 'PFL')], ['outafl', 'Outputs', toggle('AFL', 'PFL')], ['additive', 'Several at once', toggle()],
+    ['select', 'Select follows solo', toggle()], ['mix', 'Solo follows the mix', toggle()], ['override', 'Inputs go before mixes', toggle()]]),
+  TALKBACK: talk([['gain', 'Mic gain', lin(0, 60, 'dB')], ['pad', 'Pad', toggle()], ['trim', 'Trim', lin(-24, 24, 'dB')], ['hpon', 'Low cut', toggle()], ['hpf', 'Low cut frequency', log(20, 2000, 'Hz')], ['latch', 'A short press keeps talk on', toggle()]]),
+};
+const OUTS = [...BUS, ...GRP, MAIN, ...MTX];
+const PAGES = [
+  { title: 'Aux external inputs', unit: 'Aux', per: 3, rows: BUS.flatMap((s) => [[`${s.base}/config/source`, 'Source', SOURCE[0][2]], ...INPUT.pre.map(([a, ...rest]) => [`${s.base}/${a}`, ...rest])]) },
+  { title: 'Signal generator', rows: [['type', 'Signal', pick('Sine', 'White noise', 'Pink noise', 'Band-pass noise')], ['f', 'Frequency', EQ.f], ['level', 'Level', lin(-72, 18, 'dB')], ['mute', 'Generator', toggle('Muted', 'Playing')]].map(([a, ...rest]) => [`/config/siggen/${a}`, ...rest]).concat(switches(OUTS, 'siggen')), note: 'It is heard in every mix that is on here. Turn the level down first.' },
+  { title: 'Talkback to', rows: switches(OUTS, 'talk') },
+  { title: 'Safe from scenes', rows: switches(INPUTS, 'safe'), note: 'A scene leaves these strips as they are.' },
+];
+
+/** What goes by numbers of the MIDI document only. The Qu and CQ are made from this too. */
+export const MIX = desk(3);
+const PLUS = desk(6), SQ = {
+  ...MIX, ...AUDIO, ROUTING: [...MIX.ROUTING, ...PAGES], SNAPSHOTS: { ...MIX.SNAPSHOTS, names: 300, note: 'Scenes are saved, renamed and deleted at the desk.' },
+  hasName: () => true, hasColour: () => true, labelFixed: (s) => s.type === 'dca', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Light blue', 'White'],
+  RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? INPUT : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
+  ampOf: (s, [n]) => (hasAmp(n) ? n : -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', lin(0, 60, 'dB')], hasPhantom: hasAmp, hasPad: hasAmp, trimOf: () => TRIM,
+  insertFor: (s) => (input(s) || output(s) ? INSERT : []), INSERTNOTE: 'What it goes to is chosen on the desk. Until then the desk keeps it off.', geqFor: (s) => (output(s) ? GEQ : []),
+  SOLOS: 91, REDUCTIONS: 2, LEVELS: [['Channels', CH], ['Auxes', BUS], ['Matrices', MTX.slice(0, 3)], ['Main', [MAIN]]],
+  meterOf: (s) => { const pair = (i) => [3, 2 * i, 2 * i + 1]; return input(s) ? [1, s.n - 1] : s.type === 'bus' ? pair(s.n - 1) : s === MAIN ? pair(12) : MTX.indexOf(s) in [0, 1, 2] ? pair(13 + MTX.indexOf(s)) : undefined; },
+  gateMeterOf: (s) => (input(s) ? [2, 2 * s.n - 2] : null), compMeterOf: (s) => (input(s) ? [2, 2 * s.n - 1] : undefined),
+  sendOf: (s, t) => ({ ...MIX.sendOf(s, t), ...(['ch', 'fxrtn'].includes(s.type) ? { tap: [`${s.base}/mix/${nn(t.n)}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] } : {}) }),
+  groupsOf: (s) => (['ch', 'fxrtn', 'grp', 'bus'].includes(s.type) ? { mute: 8, dca: 8 } : { mute: 0, dca: 0 }),
+  sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => SOURCE[0][2].names[get('config/source')]?.split(' (')[0] ?? '–',
+  filterFor: (s) => (input(s) ? [...FILTER, ...DELAY] : output(s) ? DELAY : []), gateFor: (s) => (input(s) ? GATE : []), compFor: (s) => (input(s) ? KEYED : output(s) ? COMP : []), DYN_GROUPS, RATIOS,
+  EQ, eqBands: (s) => (input(s) || output(s) || s.type === 'fxrtn' ? 4 : 0), eqTypes: (s, i) => ({ 1: LOW, 4: HIGH })[i], eqShape: (type, i) => (type ? { 1: [1, 0], 4: [4, 5] }[i][type - 1] : 2),
+  start(a) {
+    const [, kind, id, part, x, last] = a.split('/');
+    if (kind === '-snap') return '';
+    if (kind === 'fx') return a === '/fx/tempo' ? 450 / 1950 : part === 'type' ? [1, 2, 1, 3][id - 1] ?? 0 : part === 'name' ? '' : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
+    if (kind === 'config' && id !== 'mute') return { siggen: { type: 2, f: EQ.f.from(1000), mute: 1 }, pafl: { trim: 1, source: 3, main: 1, outafl: 1 }, talk: { trim: 0.5, latch: 1 } }[id][part] ?? 0;
+    if (['talk', 'siggen', 'safe'].includes(part) || x === 'keysrc' || x === 'color') return 0;
+    if (part === 'config') return x === 'name' ? '' : kind === 'ch' && +id <= 16 ? +id : 0;
+    if (part === 'eq') return x === 'on' ? 1 : { f: EQ.f.from(START.f[x - 1]), g: 0.5, q: 16 / 25, type: 0 }[last];
+    if (/^\/(headamp|-stat)\/|\/pre$/.test(a) || part === 'grp' || part === 'insert' || x === 'invert') return 0;
+    if (x === 'trim' || part === 'geq') return x === 'on' ? 1 : 0.5;
+    if (!['preamp', 'gate', 'dyn', 'delay'].includes(part)) return MIX.start(a);
+    if (part === 'dyn' && ['ratio', 'wet', 'det'].includes(x)) return x === 'ratio' ? RATIOS.indexOf(3) : 1;
+    const at = START[part]?.[last ?? x], spec = [...FILTER, ...GATE, ...COMP].find(([p]) => `/${p}` === a.slice(a.indexOf(`/${part}/`)))?.[2];
+    return at && spec.from ? spec.from(at) : 0;
+  },
+};
 export const tables = (model) => (/\+/.test(model) ? PLUS : SQ);

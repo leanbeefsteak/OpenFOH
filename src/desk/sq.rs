@@ -3,7 +3,7 @@
 //! Two settings of the desk change what the bytes mean, and it can't be asked for either: the MIDI channel and the "NRPN Fader Law".
 //! The channel is the one it answers on. The law shows in the levels themselves: see `level`.
 
-use super::{Desk, Event, Order, Port, Then, Val, along, cq, db_to_level, level_to_db, qu};
+use super::{Desk, Event, Order, Port, Then, Val, along, cq, db_to_level, level_to_db, qu, sqside};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -120,6 +120,9 @@ impl Desk for Sq {
         Some(get(self.channel?, self.number(addr)?))
     }
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
+        if self.on_side(addr) {
+            return sqside::write(addr, v);
+        }
         let (Some(channel), Some(n)) = (self.channel, self.number(addr)) else { return vec![] };
         let value = match v {
             Val::Float(f) if is_level(n) => {
@@ -160,7 +163,17 @@ impl Desk for Sq {
         Some(events)
     }
     fn writable(&self, addr: &str) -> bool {
-        self.number(addr).is_some()
+        self.number(addr).is_some() || self.on_side(addr) && !sqside::fixed(addr)
+    }
+    fn readable(&self, addr: &str) -> bool {
+        self.number(addr).is_some() || self.on_side(addr)
+    }
+    /// Only seen on an SQ-5. An SQ+ has a newer program, and nobody has looked at it.
+    fn has_side(&self) -> bool {
+        self.model == Model::Sq
+    }
+    fn on_side(&self, addr: &str) -> bool {
+        self.has_side() && sqside::has(addr)
     }
     /// {"snap": ["load", 156]}: a bank change and then a program change. An empty scene does nothing.
     fn order(&self, v: &Value) -> Option<Order> {
@@ -175,7 +188,7 @@ impl Desk for Sq {
         (changed.starts_with("/config/mute/") || changed.starts_with("/dca/") && changed.ends_with("/on")) && other.ends_with("/mix/on")
     }
     fn longest_name(&self) -> usize {
-        0 // it doesn't tell or take names
+        sqside::NAME // only for the SQ: the others don't tell or take names
     }
     /// About 1700 bytes a second each way. How much the desk can take isn't documented.
     fn reads_per_tick(&self) -> usize {
@@ -455,8 +468,14 @@ mod tests {
         for good in ["/grp/01/mix/11/level", "/grp/12/mix/19/on", "/fxrtn/08/to/12", "/bus/12/mix/pan", "/fxsend/04/mix/fader", "/mtx/03/mix/on", "/dca/8/fader", "/config/mute/8"] {
             assert!(d.writable(good), "{good}");
         }
-        for bad in ["/ch/49/mix/on", "/ch/1/mix/on", "/grp/01/mix/12/level", "/grp/12/mix/01/level", "/grp/01/to/02", "/fxsend/01/mix/pan", "/ch/01/mix/13/pan", "/ch/01/mix/17/level", "/dca/9/on", "/config/mute/9", "/mtx/07/mix/fader", "/mtx/04/mix/pan", "/bus/01/mix/20/level", "/ch/01/config/name"] {
+        for bad in ["/ch/49/mix/on", "/ch/1/mix/on", "/grp/01/mix/12/level", "/grp/12/mix/01/level", "/grp/01/to/02", "/fxsend/01/mix/pan", "/ch/01/mix/13/pan", "/ch/01/mix/17/level", "/dca/9/on", "/config/mute/9", "/mtx/07/mix/fader", "/mtx/04/mix/pan", "/bus/01/mix/20/level", "/mtx/07/config/name", "/grp/01/preamp/trim", "/dca/1/config/name", "/fx/1/type", "/-snap/01/name", "/headamp/000/gain", "/headamp/033/phantom"] {
             assert!(!d.writable(bad), "{bad}");
+        }
+        // The second connection's messages must never go out on this one, so nothing is on both.
+        assert!(d.on_side("/ch/01/eq/on") && d.read("/ch/01/eq/on").is_none() && !numbers(Model::Sq).0.keys().any(|a| d.on_side(a)));
+        assert!(d.readable("/dca/1/config/name") && d.readable("/-snap/01/name") && d.on_side("/fx/1/type")); // to look at only
+        for other in [Sq { model: Model::Plus, ..Sq::default() }, Sq::qu(), Sq::cq()] {
+            assert!(!other.has_side() && !other.writable("/ch/01/eq/on") && other.write("/ch/01/eq/on", &Val::Int(1)).is_empty());
         }
     }
 

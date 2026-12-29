@@ -12,7 +12,7 @@ One Rust program serves a web page and bridges it to one mixer.
 |---|---|---|---|
 | X32, M32 (UDP 10023) | `src/desk/x32.rs` | `ui/x32.js` | Against an X32 emulator and X32-Edit 4.4. Not on a real desk |
 | X Air, M Air (UDP 10024) | `src/desk/xair.rs` | `ui/xair.js` | Against a pretend mixer and X AIR Edit 1.8.1. Not on a real desk |
-| Allen & Heath SQ, SQ+ (TCP 51325) | `src/desk/sq.rs` | `ui/sq.js` | Against a pretend mixer. Not on a real desk |
+| Allen & Heath SQ, SQ+ (TCP 51325, and 51326 for the SQ) | `src/desk/sq.rs`, `src/desk/sqside.rs` | `ui/sq.js` | Against a pretend mixer. Reading everything on the second connection also with data from a real SQ-5. Not on a real desk |
 | Allen & Heath Qu-5, 6, 7 (TCP 51325) | `src/desk/qu.rs`, uses `sq.rs` | `ui/qu.js` | Against a pretend mixer. Not on a real desk |
 | Allen & Heath CQ (TCP 51325) | `src/desk/cq.rs`, uses `sq.rs` | `ui/cq.js` | Against a pretend mixer. Not on a real desk |
 | Allen & Heath Qu-16, 24, 32, Pac, SB (TCP 51325) | `src/desk/quold.rs` | `ui/quold.js` | Against a pretend mixer. Not on a real desk |
@@ -53,7 +53,7 @@ A WebSocket at `/ws`, the same for every desk.
 
 | Server sends | Meaning |
 |---|---|
-| `{status: {online, ip, name, model, family, found, url, stranger, udp}}` | Which mixer. `family` picks the tables. `stranger` is what a model we don't know calls itself, and `udp` the port where answers arrive |
+| `{status: {online, ip, name, model, family, found, url, stranger, udp, note}}` | Which mixer. `note` is a sentence for the user when part of the settings can't be reached. `family` picks the tables. `stranger` is what a model we don't know calls itself, and `udp` the port where answers arrive |
 | `{v: {address: value}}` | Values |
 | `{reset: true}` | Forget everything and ask again |
 | `{forget: prefix}`, `{show: {done, ok}}`, `{t}` | Forget part of it, the result of a scene or snapshot order, the server time |
@@ -91,7 +91,8 @@ Say so in your report if your desk needs one of these to change. Don't work arou
 - **The gate and compressor drawings** take the X32's numbers for `gate/mode` and `dyn/mode`. Without a mode control they draw a plain gate and a plain compressor. Thresholds are drawn from −80 dB (gate) and −60 dB (compressor) up to 0.
 - **The EQ drawing** shows ±18 dB from 20 Hz to 20 kHz. If your EQ types come in another order, `eqShape` turns them into the X32's numbers. `eqTypes` may give nothing for a band whose type can't change.
 - **An EQ without an on/off switch** says `EQSWITCH: false`, as in `ui/dlive.js`.
-- **Colours** are the X32's 16. **Snapshots** can all be loaded, saved and deleted. A desk that can only load a scene by its number uses `SNAPSHOTS: { load: … }`, as in `ui/sq.js`.
+- **Colours** are the X32's 16, unless `COLOURNAMES` has others. `labelFixed` is for strips whose name and colour can only be looked at. **Snapshots** can all be loaded, saved and deleted. A desk that can only load a scene by its number uses `SNAPSHOTS: { load: … }`, as in `ui/sq.js`, with `names` if it tells what its scenes are called.
+- **Effects** that can only be adjusted: leave `KINDS` empty, and the page doesn't offer to load others. If the same number is something else in each effect, give each an address of its own with `parOf`, as in `ui/sq.js`.
 - **Effects** of another maker would need their own codes and controls. Leave `RACKS` out at first.
 - **TCP:** after 1 second of silence moves are refused, and after 2 seconds the connection is cut. A move made in the first second of silence can arrive up to 2 seconds late. If someone moves the same fader at the desk and on the page within a few milliseconds, the page can show the wrong one of the two until it moves again.
 - **Not tested on any family yet:** gates or compressors without meters.
@@ -172,6 +173,7 @@ The agent for a desk runs those. Whoever merges also runs everything, with `node
 | `tiny-bridge` | 8043 | 127.0.0.5 to 127.0.0.7 |
 | `wing-bridge` | 8050 | 127.0.0.20 to 127.0.0.23 |
 | `sq-bridge` | 8051 | 127.0.0.30 to 127.0.0.33 |
+| `sqside-bridge` | 8061 | 127.0.0.34 to 127.0.0.37 |
 | `yamaha-bridge` | 8052 | 127.0.0.40 to 127.0.0.47 |
 | `qu-bridge` | 8053 | 127.0.0.50 to 127.0.0.53 |
 | `digico-bridge` | 8054, and UDP 7054 | 127.0.0.60 to 127.0.0.63 |

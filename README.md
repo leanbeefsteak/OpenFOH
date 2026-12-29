@@ -57,7 +57,8 @@ These can't be searched for, so type the desk's IP address. All have faders, mut
 | Behringer WING | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 | Allen & Heath dLive | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Allen & Heath SQ, SQ+, Qu-5, 6, 7 and CQ | No | No | No | No | No | No | No | Yes |
+| Allen & Heath SQ | Yes | Yes | Yes | Yes | Yes | Yes | Inputs, auxes, main, 3 matrices | Yes |
+| Allen & Heath SQ+, Qu-5, 6, 7 and CQ | No | No | No | No | No | No | No | Yes |
 | DiGiCo SD, Quantum | Yes | Yes | No | No | No | No | No | No |
 | Yamaha CL, QL | Yes | Yes | No | No | Yes | No | Mixes and matrices | Yes |
 | Yamaha TF | Yes | Yes | No | No | No | No | Yes | Yes |
@@ -66,6 +67,7 @@ These can't be searched for, so type the desk's IP address. All have faders, mut
 
 - **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Gate, EQ and compressor models other than the standard ones can only be switched on and off. It is the only one here with effects and full routing.
 - **dLive**: needs firmware 2.0 or later, and the address of the MixRack, not of the surface. It has no pan here. Buses that aren't set up on the desk stay grey.
+- **SQ**: names, input sources, preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, talkback and signal generator setup and three of the effects (SMR reverb, stereo tap delay, ADT doubler) use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. Loading effects, all other effects, direct outs, what an insert goes to, the talk key and saving scenes stay at the desk. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
 - **Qu-16, 24, 32, Pac and SB**: need firmware 1.9 or later. The desk takes one such connection at a time, so close A&H MIDI Control.
 - **DiGiCo**: the least certain of all. The desk must first be told about this computer; the steps are in the menu. OpenFOH takes the place of the iPad app. A change made at the desk can take several seconds to show. Not for the S21 and S31.
@@ -139,4 +141,4 @@ To try the X Air screens without a mixer, run `node test/fake-xair.mjs XR18` and
 
 ## Credits
 
-Protocol details come from Maillot's [Unofficial X32/M32 OSC Remote Protocol](https://sites.google.com/site/patrickmaillot/x32). X Air details come from Behringer's X AIR parameter list, with facts checked against X AIR Edit, [xair-simulator](https://github.com/placidorevilla/xair-simulator) (measured on a real XR18) and Bitfocus Companion's X Air module. WING details come from Behringer's *WING Remote Protocols* by Maillot, Allen & Heath details from their MIDI protocol documents, and Yamaha details from their OSC specifications and Companion's parameter lists. DiGiCo facts come from Companion's DiGiCo module and OSCWebMixer. No code from any other mixer app is used. Behringer, Midas, Allen & Heath, DiGiCo, Yamaha and the names of their mixers are trademarks of their owners, who are not involved in this project. MIT licence.
+Protocol details come from Maillot's [Unofficial X32/M32 OSC Remote Protocol](https://sites.google.com/site/patrickmaillot/x32). X Air details come from Behringer's X AIR parameter list, with facts checked against X AIR Edit, [xair-simulator](https://github.com/placidorevilla/xair-simulator) (measured on a real XR18) and Bitfocus Companion's X Air module. WING details come from Behringer's *WING Remote Protocols* by Maillot, Allen & Heath details from their MIDI protocol documents, the SQ's names, preamps, EQ and dynamics from [Remora](https://github.com/JosuaDoering/remora), the notes of [Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls) (facts only) and [allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools) (both MIT), and Yamaha details from their OSC specifications and Companion's parameter lists. DiGiCo facts come from Companion's DiGiCo module and OSCWebMixer. No code from any other mixer app is used. Behringer, Midas, Allen & Heath, DiGiCo, Yamaha and the names of their mixers are trademarks of their owners, who are not involved in this project. MIT licence.
