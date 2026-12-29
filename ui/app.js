@@ -28,6 +28,7 @@ function connect() {
     const m = JSON.parse(data);
     if (m.t !== undefined) stamp = m.t;
     if (m.v && !offline) for (const [a, v] of Object.entries(m.v)) learn(a, v);
+    if (m.say && !offline) say(m.say, 10000);
     if (m.show && !offline) {
       say(m.show.ok ? `${{ load: 'Loaded', save: 'Saved', add: 'Added', delete: 'Deleted', rename: 'Renamed' }[m.show.done]} on the mixer.` : `The mixer could not ${m.show.done} it. Check the desk.`);
     }
@@ -1218,13 +1219,25 @@ const SHOW = {
 };
 const CHANNEL_SAFES = /\/(chan16|chan32|return|buses|lrmtxdca)$/;
 const safes = (which) => [h('p', { class: 'dim' }, 'Lit parts stay as they are when a scene loads.'), ...S.SAFES.filter(([, a]) => which(a)).map(([title, a, names]) => panel(title, bitButtons(a, names)))];
+const SCENE_NAME = 16; // how long the SQ lets it be
 const sceneName = (i) => `/-snap/${S.nn(i)}/name`;
-/** The scenes that have a name. */
-function namedScenes(count, load) {
+/** The scenes that have a name. The first `editable` of them can be renamed and deleted. */
+function namedScenes(count, load, editable = 0) {
   const none = h('p', { class: 'dim' }, 'Reading the list…'), all = upTo(count);
   return card('Scenes', h('div', { class: 'stored' }, none, ...all.map((i) => {
-    const text = h('b'), line = h('div', { class: 'row', hidden: true }, h('span', {}, text), h('span', {}), h('button', { 'aria-label': `Load scene ${i}`, onclick: () => load(i, null, vals.get(sceneName(i))) }, 'Load'));
+    const text = h('b'), edit = i > editable ? h('span', {}) : h('button', { 'aria-label': `Edit scene ${i}`, 'aria-expanded': 'false', onclick: () => (box ? close() : open()) }, 'Edit');
+    const line = h('div', { class: 'row', hidden: true }, h('span', {}, text), edit, h('button', { 'aria-label': `Load scene ${i}`, onclick: () => load(i, null, vals.get(sceneName(i))) }, 'Load'));
+    let box;
+    const close = () => { box?.remove(); box = null; edit.setAttribute('aria-expanded', false); };
+    const open = () => {
+      const old = vals.get(sceneName(i)), name = nameBox(old, SCENE_NAME); // the desk only acts if it still has this name
+      box = h('form', { class: 'save edit', onsubmit: (e) => { e.preventDefault(); command({ scene: ['rename', i, old, name.value] }, `Renaming scene ${i}…`); } }, field('Name', name),
+        h('div', { class: 'naming' }, h('button', {}, 'Rename'), h('button', { type: 'button', onclick: async () => { if (await sure(`Delete scene ${i} “${old}”? It is gone for good.`)) command({ scene: ['delete', i, old] }, `Deleting scene ${i}…`); } }, 'Delete')));
+      line.append(box);
+      edit.setAttribute('aria-expanded', true);
+    };
     bind(sceneName(i), (v) => {
+      if (text.textContent !== `${i} · ${v}`) close();
       text.textContent = `${i} · ${v}`;
       line.hidden = !v;
       none.hidden = all.some((k) => vals.get(sceneName(k)));
@@ -1235,20 +1248,21 @@ function namedScenes(count, load) {
 }
 /** For mixers that can load a scene. */
 function loadPage() {
-  const { load: { lists, ...limits }, note, silent, names } = S.SNAPSHOTS;
+  const { load: { lists, ...limits }, note, silent, names, edit } = S.SNAPSHOTS;
   const number = h('input', { type: 'number', ...limits, required: true, 'aria-label': 'Scene number' }), list = lists && h('select', { 'aria-label': 'Scene list' }, ...lists.map((x) => h('option', { value: x }, x)));
   const load = async (n, from, name) => {
     const what = `scene ${from ? `${from} ` : ''}${n}${name ? ` “${name}”` : ''}`;
     if (await sure(`Load ${what}? It changes the mixer at once.`)) command({ snap: ['load', n, ...(from ? [from] : [])] }, silent && !name ? `Asked for ${what}. The mixer doesn’t say whether it has that one.` : `Loading ${what}…`, silent);
   };
-  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, names ? namedScenes(names, load) : null, card('Load a scene', h('form', { class: 'save', onsubmit: async (e) => {
+  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, names ? namedScenes(names, load, edit) : null, h('div', { class: 'two' }, card('Load a scene', h('form', { class: 'save', onsubmit: async (e) => {
     e.preventDefault();
     await load(+number.value, lists && list.value, names && vals.get(sceneName(+number.value)));
-  } }, lists ? field('List', list) : null, field('Number', number), h('button', {}, 'Load scene')), h('p', { class: 'dim' }, note))));
+  } }, lists ? field('List', list) : null, field('Number', number), h('button', {}, 'Load scene')), h('p', { class: 'dim' }, note)),
+  edit ? saveWhole('scene', upTo(edit), SCENE_NAME, '', (n, name, old) => ({ scene: ['save', n, old, name] })) : null)));
 }
 /** For mixers with a plain list of snapshots of the whole mixer. Slots without a name are taken to be empty, because the X Air has no other sign. */
 function snapshotsPage() {
-  const at = (i) => `/-snap/${S.nn(i)}/name`, none = h('p', { class: 'dim' }), box = h('div', { class: 'stored' }, none), all = upTo(S.SNAPSHOTS.count);
+  const at = sceneName, none = h('p', { class: 'dim' }), box = h('div', { class: 'stored' }, none), all = upTo(S.SNAPSHOTS.count);
   const act = async (op, i, question, doing) => { const what = `snapshot ${i} “${vals.get(at(i))}”`; if (await sure(question(what))) command({ snap: [op, i] }, `${doing} ${what}…`); };
   for (const i of all) {
     const text = h('b'), now = h('small', {}, 'Loaded last'), line = h('div', { class: 'row', hidden: true }, h('span', {}, text, now),
@@ -1263,19 +1277,23 @@ function snapshotsPage() {
       none.textContent = all.every((k) => vals.has(at(k))) ? 'No snapshots on the mixer.' : 'Reading the list…';
     });
   }
-  const slot = h('select', { 'aria-label': 'Snapshot number', onchange: () => { name.value = vals.get(at(slot.value)) || name.value; } }, ...all.map((i) => {
+  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, card('Snapshots', box, S.SNAPSHOTS.note ? h('p', { class: 'dim' }, S.SNAPSHOTS.note) : null),
+    saveWhole('snapshot', all, S.NAMES, ' If the mixer holds one there without a name, it is replaced.', (n, name) => ({ snap: ['save', n, name] }))));
+}
+/** Saves the whole mixer in a numbered place of a plain list. Gives order() the number, the new name and the one that was there. */
+function saveWhole(what, all, longest, doubt, order) {
+  const slot = h('select', { 'aria-label': `${what[0].toUpperCase()}${what.slice(1)} number`, onchange: () => { name.value = vals.get(sceneName(slot.value)) || name.value; } }, ...all.map((i) => {
     const o = h('option', { value: i }, `${i}`);
-    bind(at(i), (v) => { o.textContent = v ? `${i} (in use)` : `${i}`; });
+    bind(sceneName(i), (v) => { o.textContent = v ? `${i} (in use)` : `${i}`; });
     return o;
   }));
-  const name = nameBox('', S.NAMES);
-  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, card('Snapshots', box, S.SNAPSHOTS.note ? h('p', { class: 'dim' }, S.SNAPSHOTS.note) : null),
-    card('Save the mixer as a snapshot', h('form', { class: 'save', onsubmit: async (e) => {
-      e.preventDefault();
-      const n = +slot.value, old = vals.get(at(n));
-      if (old === undefined) return say('Still reading that slot from the mixer. Try again in a moment.');
-      if (await sure(old ? `Replace snapshot ${n} “${old}”? The old one is gone for good.` : `Save snapshot ${n}? If the mixer holds one there without a name, it is replaced.`)) command({ snap: ['save', n, name.value] }, `Saving snapshot ${n}…`);
-    } }, field('Number', slot), field('Name', name), h('button', {}, 'Save snapshot')))));
+  const name = nameBox('', longest);
+  return card(`Save the mixer as a ${what}`, h('form', { class: 'save', onsubmit: async (e) => {
+    e.preventDefault();
+    const n = +slot.value, old = vals.get(sceneName(n));
+    if (old === undefined) return say('Still reading that slot from the mixer. Try again in a moment.');
+    if (await sure(old ? `Replace ${what} ${n} “${old}”? The old one is gone for good.` : `Save ${what} ${n}?${doubt}`)) command(order(n, name.value, old), `Saving ${what} ${n}…`);
+  } }, field('Number', slot), field('Name', name), h('button', {}, `Save ${what}`)));
 }
 function scenesPage() {
   if (S.SNAPSHOTS && offline) return h('div', { class: 'live page' }, h('p', {}, `${pageName('Scenes')} are kept on the mixer, so they need a connection.`));

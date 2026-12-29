@@ -16,7 +16,7 @@ use axum::{
 };
 use desk::{
     Desk, Event, Order, Port, Then, Val, pair_of,
-    sqside::{self, Said, Side},
+    sqside::{self, Act, Edit, Said, Side},
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -70,6 +70,8 @@ enum Out {
     /// (browser that made the change or 0, address, value)
     Val(u64, String, Val),
     Text(String),
+    /// For one browser only.
+    Only(u64, String),
     Meters(Bytes),
 }
 
@@ -122,6 +124,9 @@ struct SideLink {
     asked: u32,
     asked_at: Instant,
     moved: bool,
+    /// Where the desk's scene list stands, counted from 1, if it said so since we last asked it to move. And whether a scene is being changed.
+    cursor: Option<usize>,
+    editing: bool,
 }
 
 /// Where messages for the mixer go.
@@ -395,7 +400,7 @@ fn open_side(app: &Arc<App>, m: &mut Mixer) {
     let Some(ip) = m.ip.filter(|_| m.online && m.side.is_none() && m.side_at <= Instant::now() && m.desk.has_side()) else { return };
     let (send, messages) = mpsc::unbounded_channel();
     m.sides += 1;
-    m.side = Some(SideLink { id: m.sides, send, heard: Instant::now(), known: false, asked: 1, asked_at: Instant::now(), moved: false }); // the opening ends with asking
+    m.side = Some(SideLink { id: m.sides, send, heard: Instant::now(), known: false, asked: 1, asked_at: Instant::now(), moved: false, cursor: None, editing: false }); // the opening ends with asking
     tokio::spawn(side_stream(app.clone(), m.sides, SocketAddrV4::new(ip, sqside::PORT), messages));
 }
 
@@ -432,6 +437,10 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
             Said::Value(addr, val) => vec![(addr, val)],
             Said::Values(all) => all,
             Said::Effect(slot, control, n) => m.cache.get(&format!("/fx/{}/type", slot + 1)).and_then(|kind| sqside::effect(slot, kind, control, n)).into_iter().collect(),
+            Said::Cursor(scene) => {
+                side.cursor = Some(scene);
+                continue;
+            }
             Said::Meters(bytes) => {
                 app.tell(Out::Meters(bytes.into()));
                 continue;
@@ -685,7 +694,8 @@ async fn browser(app: Arc<App>, mut ws: WebSocket) {
                     match o {
                         Out::Val(from, a, v) if from != id => { vals.insert(a, v.to_json()); }
                         Out::Val(..) => {}
-                        Out::Text(t) => {
+                        Out::Only(to, _) if to != id => {}
+                        Out::Text(t) | Out::Only(_, t) => {
                             // Keep the order between values and status or reset.
                             if !vals.is_empty() { rest.push(vals_msg(std::mem::take(&mut vals))); }
                             rest.push(Message::Text(t.into()));
@@ -748,6 +758,107 @@ async fn unmoved(app: &App, a: &str, want: &Value) -> bool {
         app.tell(Out::Text(json!({"forget": list, "stale": true}).to_string()));
     }
     false
+}
+
+const NOT_READY: &str = "The desk isn’t ready for that, so nothing was done. Try again in a moment.";
+
+/// Saves, renames or deletes a stored scene over the second connection, once. Gives what to tell the user.
+async fn edit_scene(app: &App, edit: &Edit) -> String {
+    let id = {
+        let mut m = app.lock();
+        let ready = m.online && !m.loading && !m.is_stuck();
+        let Some(side) = m.side.as_mut().filter(|s| ready && s.known && !s.editing && s.heard.elapsed() <= SIDE_DROPOUT) else { return NOT_READY.into() };
+        side.editing = true;
+        side.id
+    };
+    let text = change_scene(app, id, edit).await;
+    if let Some(side) = app.lock().side.as_mut().filter(|s| s.id == id) {
+        side.editing = false;
+    }
+    text
+}
+
+async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
+    let n = edit.scene;
+    match scene_name(app, id, n).await {
+        None => return "The desk didn’t tell its scenes, so nothing was done. Try again in a moment.".into(),
+        Some(now) if now != edit.old => return format!("Scene {n} on the desk isn’t what the page showed, so nothing was done. Look at the list and try again."),
+        _ => {}
+    }
+    {
+        let mut m = app.lock();
+        let Some(side) = m.side.as_mut().filter(|s| s.id == id) else { return NOT_READY.into() };
+        side.cursor = None;
+        let _ = side.send.send(edit.select());
+    }
+    // Loading goes by the desk's cursor whatever number it is given (seen on an SQ-6), so saving may too. Without the desk's word nothing is sent.
+    if !at_cursor(app, id, edit).await {
+        return format!("The desk didn’t go to scene {n} in its list, so nothing was done.");
+    }
+    let unsure = format!("The desk doesn’t say how that went. Check scene {n} on the desk.");
+    let Some(now) = scene_after(app, id, n).await else { return unsure };
+    match &edit.act {
+        Act::Delete if now.is_empty() => format!("Deleted scene {n}."),
+        Act::Delete => format!("The desk still has scene {n}. Check it there."),
+        Act::Rename(name) if now == *name => format!("Scene {n} is now “{name}”."),
+        Act::Rename(_) => format!("The desk still calls scene {n} “{now}”. Check it there."),
+        Act::Save(_) if now.is_empty() => format!("The desk didn’t save scene {n}. Check it there."),
+        Act::Save(name) => {
+            // It has its own name for a new scene, and keeps the one that an old scene had.
+            if now != *name {
+                let rename = Edit { act: Act::Rename(name.clone()), ..edit.clone() };
+                if !at_cursor(app, id, &rename).await || scene_after(app, id, n).await.as_ref() != Some(name) {
+                    return format!("Scene {n} was saved, but maybe not with that name. Check it on the desk.");
+                }
+            }
+            match edit.old.as_str() {
+                "" => format!("Saved scene {n} “{name}”."),
+                old if old == name => format!("Sent. The desk doesn’t say if it replaced scene {n}, so check it there."),
+                // The rename works on its own, so the old mix may now have the new name.
+                _ => format!("Sent. The list shows the new name even if the desk didn’t replace scene {n}, so check it there."),
+            }
+        }
+    }
+}
+
+/// Sends the change in the same moment that the desk's list is known to stand on that scene, or not at all.
+async fn at_cursor(app: &App, id: u64, edit: &Edit) -> bool {
+    for _ in 0..100 {
+        {
+            let m = app.lock();
+            let Some(side) = m.side.as_ref().filter(|s| s.id == id && m.online && !m.loading) else { return false };
+            if side.cursor == Some(edit.scene) {
+                return side.send.send(edit.message()).is_ok();
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+/// The name of a scene after a change, which the desk needs a moment for.
+async fn scene_after(app: &App, id: u64, n: usize) -> Option<String> {
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    scene_name(app, id, n).await
+}
+
+/// The name of a scene as the desk has it now. Empty: there is none.
+async fn scene_name(app: &App, id: u64, n: usize) -> Option<String> {
+    let addr = sqside::scene(n);
+    {
+        let mut m = app.lock();
+        m.side.as_ref().filter(|s| s.id == id)?.send.send(sqside::SCENES.to_vec()).ok()?;
+        m.cache.remove(&addr);
+    }
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let m = app.lock();
+        m.side.as_ref().filter(|s| s.id == id)?;
+        if let Some(Val::Text(name)) = m.cache.get(&addr) {
+            return Some(name.trim().to_string());
+        }
+    }
+    None
 }
 
 /// Handle one browser message. Returns the values that are already known.
@@ -856,6 +967,14 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
         if let Some(to) = to {
             app.send(&to, send).await;
         }
+    }
+    if let Some(edit) = Edit::from(v) {
+        // Not waited for, or this browser's faders would stand still.
+        let app = app.clone();
+        tokio::spawn(async move {
+            let text = if late { NOT_READY.into() } else { edit_scene(&app, &edit).await };
+            app.tell(Out::Only(id, json!({"say": text}).to_string()));
+        });
     }
     if let Some(ip) = v["connect"].as_str().and_then(|s| s.trim().parse::<Ipv4Addr>().ok()) {
         connect(app, ip, v["family"].as_str()).await;

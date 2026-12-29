@@ -210,7 +210,22 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
 - Two more marks have to be there: `0A A5 A5 A5` at 83,096 for the audio setup, and `0D A5 A5 A5` at 87,400 for the effects and the tempo. Without one of them that part stays empty.
 - **Colours:** the desk takes any colour. OpenFOH offers 8, and shows the nearest of them. Which ones the desk itself offers is **unknown**.
 - **Effects:** the controls of 3 kinds are known: SMR reverb (type 02), stereo tap delay (23) and ADT doubler (09). The others show as "Another effect". How to load one is **unknown**, and so is what the desk says when someone does. That is why the state (97 kB) is read again every 5 seconds. That a desk doesn't mind this is a **guess**. For up to 5 seconds after someone loads an effect at the desk, the page still shows the old one, and a move then changes whatever has the same number in the new one. So don't adjust an effect here while someone loads one there. The desk's dials for feedback go from 0 to 10 (Y). That the doubler's do too is a **guess**.
-- **Scenes** count from 0 in the messages and from 1 on the desk (Y). They are still loaded over the first connection. Y also saved, renamed and deleted some. OpenFOH leaves that out on purpose: it could destroy a show, and nobody has tried ours on a desk.
+- **Scenes** count from 0 in the messages and from 1 on the desk (Y). They are still loaded over the first connection. Saving, renaming and deleting go over this one, see below.
+- **Changing a scene** (hrueger calls these confirmed on an SQ-5, and Y sends the same. The project by wreutz took them from hrueger and hasn't tried them on its SQ-6). ID is the scene's number less 1:
+
+  | What | Message |
+  |---|---|
+  | Move the cursor of the desk's scene list | `F7 00 02 1B ID 00 FF FF`, answered by `F7 02 02 1B ID 00 FF FF` |
+  | Save the desk there | `F7 00 02 0C ID 20 00 00` |
+  | Delete | `F7 00 02 17 ID 20 00 00`, answered by `F7 02 02 1A ID 20 00 00` |
+  | Rename | `7F 08`, length 24 in 4 bytes, `00 02 18 ID 40 00 00`, the name in 16 bytes, `00` |
+
+  - **Number or cursor?** [wreutz](https://github.com/wreutz/companion-module-allenheath-sq-mixpad) found on an SQ-6 that loading ignores the number in its message and takes the scene under the cursor. Whether saving and deleting do that too is **unknown**. So OpenFOH moves the cursor first and sends the rest only when the desk says that it stands there. The others send it after 0.2 seconds in any case, which could hit another scene.
+  - **Guess:** the desk also answers if the cursor is on that scene already. If it doesn't, OpenFOH refuses, and nothing is lost.
+  - Before each change the list is read again. If the scene has another name than the page showed, nothing is sent.
+  - **Guess:** the desk names a new scene itself. The name from the page follows once the list shows the scene. For a scene that was replaced the list proves nothing: it looks the same as before, and with a new name it would show that name even if the desk saved nothing. So OpenFOH only says that it was sent.
+  - Only scenes 1 to 256. The desk's own messages have the rest of a higher number in the byte with 20 or 40 (Y), but nobody has tried to send that.
+  - **Unknown:** what happens if the desk is set to ask before scene operations.
 - **No Talk button:** the desk tells when its key goes down and up, but not whether talk stays on. The page could show "off" with an open microphone.
 - **The talkback's 48 V is left out:** nobody has seen its message.
 
@@ -232,7 +247,7 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 | Loading an effect, and the controls of the other kinds | Nobody knows the messages |
 | Direct outs, where an insert goes | W shows what to send, but not where the state has it |
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
-| Saving, renaming and deleting scenes, talk, the talkback's 48 V | See above |
+| Saving, renaming and deleting scenes 257 to 300, talk, the talkback's 48 V | See above |
 | Patching the outputs, linking strips | Can be read, but nobody has seen how to change it |
 
 **SQ+:** nobody has looked at its second connection, so OpenFOH doesn't open it.
@@ -260,9 +275,10 @@ Turn the speakers off, and use a scene you don't need.
 17. **With the speakers and the generator's level down:** look through Monitor, and the generator, talkback, safe and aux input pages under Routing. Change each one and look at the desk.
 18. Load a reverb, a tap delay and a doubler at the desk. Within 5 seconds the page should show each with its own controls. Do the values match? Then turn some, and tap the tempo.
 19. Under Scenes: compare numbers and names with the desk's own list **before** loading one from the page. Are they right? Save a scene at the desk: does the new name appear? Load one from the page.
-20. Key a compressor from another input. Choose "None" as the source of an input nobody uses.
-21. Leave it connected for 10 minutes, with an SQ-MixPad too. Do the desk and the app stay as quick as before?
-22. Open as many SQ-MixPads as the desk takes, then connect: does the page say that there is no place left?
+20. **With a backup of the show on a USB stick:** save two spare scenes at the desk, A and B, and put the desk's list on A. On the page save over B, rename it, then delete it. After each step: did B change, and is A as it was? Then do it with the list already on B, and with a new scene.
+21. Key a compressor from another input. Choose "None" as the source of an input nobody uses.
+22. Leave it connected for 10 minutes, with an SQ-MixPad too. Do the desk and the app stay as quick as before?
+23. Open as many SQ-MixPads as the desk takes, then connect: does the page say that there is no place left?
 
 ## What an SQ+ can't do at all, and an SQ can't do over its first connection
 

@@ -3,6 +3,7 @@
 //! hrueger/allen-heath-sq-tools, and from watching what Mixing Station sends to a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls, who recorded a real SQ-5 (GPL, so only facts). What is certain, what is a guess and what is left out is in docs/desks/sq.md. The pretend desk is test/fake-sqside.mjs.
 
 use super::{Val, db_to_level, level_to_db};
+use serde_json::Value;
 use std::{collections::HashMap, sync::LazyLock};
 
 pub const PORT: u16 = 51326;
@@ -40,6 +41,60 @@ pub enum Said {
     Effect(u8, u8, u16),
     /// Levels, as Event::Meters has them.
     Meters(Vec<u8>),
+    /// The desk's own scene list now stands on this one, counted from 1.
+    Cursor(usize),
+}
+
+/// A change to one stored scene: its number from 1, and the name that the user saw there. Empty: there was none.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edit {
+    pub scene: usize,
+    pub old: String,
+    pub act: Act,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Save(String),
+    Rename(String),
+    Delete,
+}
+/// Above this nobody has tried it, and a wrong guess at the message could hit scene 41 instead of 297.
+const EDITABLE: u64 = 256;
+const SCENE_NAME: usize = 16;
+impl Edit {
+    /// {"scene": ["save", 5, "old name", "new name"]}, the same with "rename", or ["delete", 5, "old name"].
+    pub fn from(v: &Value) -> Option<Edit> {
+        let a = v["scene"].as_array()?;
+        let scene = a.get(1)?.as_u64().filter(|n| (1..=EDITABLE).contains(n))? as usize;
+        let old = a.get(2)?.as_str()?.trim().to_string();
+        let name = || a.get(3)?.as_str().map(str::trim).filter(|s| (1..=SCENE_NAME).contains(&s.len()) && s.bytes().all(|c| (b' '..=b'~').contains(&c))).map(String::from);
+        let act = match a[0].as_str()? {
+            "save" => Act::Save(name()?),
+            "rename" if !old.is_empty() => Act::Rename(name()?),
+            "delete" if !old.is_empty() => Act::Delete,
+            _ => return None,
+        };
+        Some(Edit { scene, old, act })
+    }
+    /// Moves the cursor of the desk's scene list, and loads nothing. The desk answers with `Said::Cursor`.
+    pub fn select(&self) -> Vec<u8> {
+        vec![0xf7, 0, 2, 0x1b, self.id(), 0, 0xff, 0xff]
+    }
+    /// Only once the cursor is there: the desk may go by that and not by the number in here.
+    pub fn message(&self) -> Vec<u8> {
+        match &self.act {
+            Act::Save(_) => vec![0xf7, 0, 2, 0x0c, self.id(), 0x20, 0, 0],
+            Act::Delete => vec![0xf7, 0, 2, 0x17, self.id(), 0x20, 0, 0],
+            Act::Rename(name) => {
+                let mut p = [&[0, 2, 0x18, self.id(), 0x40, 0, 0][..], name.as_bytes()].concat();
+                p.resize(7 + SCENE_NAME + 1, 0);
+                frame(8, &p)
+            }
+        }
+    }
+    fn id(&self) -> u8 {
+        (self.scene - 1) as u8 // EDITABLE keeps it in a byte
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -243,7 +298,7 @@ fn scenes(p: &[u8]) -> Option<Vec<(String, Val)>> {
     let name = |r: &[u8]| if r[0] == 0 { String::new() } else { Some(text(&r[1..17])).filter(|n| !n.trim().is_empty()).unwrap_or("No name".into()) };
     Some(list.chunks(18).zip(1..).map(|(r, i)| (scene(i), Val::Text(name(r)))).collect())
 }
-fn scene(i: usize) -> String {
+pub fn scene(i: usize) -> String {
     format!("/-snap/{i:02}/name")
 }
 
@@ -511,6 +566,7 @@ fn message(kind: u8, p: &[u8]) -> Option<Said> {
         (0x0c, _) => Said::Reply([frame(0x0a, &[0xff; 8192]), ASK.to_vec(), SCENES.to_vec()].concat()), // tell us about everything, and what is it now?
         (0x04, _) => Said::State(state(p)),
         (0x08, [2, 2, 0x21, ..]) => Said::Values(scenes(p)?),
+        (0x08, [_, 2, 0x1b, low, high, 0xff, 0xff]) => Said::Cursor(usize::from(u16::from_le_bytes([*low, *high])) + 1),
         // A scene was saved, given another name or deleted at the desk.
         (0x08, [_, 2, 0x18 | 0x19, _, _, 0, 0, _, ..] | [_, 2, 0x1a, _, _, 0, 0]) => Said::Reply(SCENES.to_vec()),
         (0x08, [_, 0x18, 0x0d, 0, strip, _, _, r, g, b, _, on, ..]) => Said::Value(NAMES.get(strip)?.replace("/name", "/color"), colour(&[*r, *g, *b], *on)),
@@ -806,6 +862,32 @@ mod tests {
         for bad in [&[][..], &[0x7f], &frame(6, &[0; 20]), &frame(7, &[0; 575]), &frame(9, &[]), &frame(0x16, &[0; 900]), &frame(6, &[0; 1056])[..1000]] {
             assert!(meters(bad, |_| true).is_empty());
         }
+    }
+
+    #[test]
+    fn a_scene_is_only_changed_by_a_message_that_makes_sense() {
+        let edit = |v: Value| Edit::from(&serde_json::json!({ "scene": v }));
+        let sent = |v| edit(v).map(|e| (e.select(), e.message()));
+        assert_eq!(sent(serde_json::json!(["save", 1, "", "Song"])), Some((hex("F7 00 02 1B 00 00 FF FF"), hex("F7 00 02 0C 00 20 00 00"))));
+        assert_eq!(sent(serde_json::json!(["delete", 256, "Old"])), Some((hex("F7 00 02 1B FF 00 FF FF"), hex("F7 00 02 17 FF 20 00 00"))));
+        assert_eq!(edit(serde_json::json!(["rename", 3, "Old", " Song "])).unwrap().message(), hex("7F 08 18 00 00 00 00 02 18 02 40 00 00 53 6F 6E 67 00 00 00 00 00 00 00 00 00 00 00 00 00"));
+        for bad in [
+            serde_json::json!(["save", 0, "", "Song"]),
+            serde_json::json!(["save", 257, "", "Song"]),
+            serde_json::json!(["save", 1.5, "", "Song"]),
+            serde_json::json!(["save", 1, null, "Song"]), // the page doesn't know yet what is there
+            serde_json::json!(["save", 1, "", " "]),
+            serde_json::json!(["save", 1, "", "12345678901234567"]),
+            serde_json::json!(["save", 1, "", "Söng"]),
+            serde_json::json!(["save", 1, ""]),
+            serde_json::json!(["rename", 1, "", "Song"]),
+            serde_json::json!(["delete", 1, ""]),
+            serde_json::json!(["load", 1, "Old", "Song"]),
+            serde_json::json!([]),
+        ] {
+            assert_eq!(edit(bad.clone()), None, "{bad}");
+        }
+        assert_eq!(message(8, &hex("02 02 1B 28 01 FF FF")), Some(Said::Cursor(297)));
     }
 
     #[test]

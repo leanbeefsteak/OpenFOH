@@ -51,6 +51,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     put(strip, what, v) { const [, , at, size] = PLACES[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
     /** The names of the scenes, or null. The desk says that a scene changed, and has to be asked which. */
     list, listed: 0,
+    /** Where its scene list stands, counted from 0, and what an app did to the scenes. mute: it doesn't tell where the list went. astray: the list ends up on another scene. stubborn: it saves nothing. */
+    cursor: 0, edits: [], mute: false, astray: 0, stubborn: false, contents: {},
     store(n, name) { list[n - 1] = name; me.tell(frame(8, [2, 2, 0x19, (n - 1) & 255, (n - 1) >> 8, 0, 0, ...new Array(97376).fill(0)])); },
     remove(n) { list[n - 1] = null; me.tell([0xf7, 2, 2, 0x1a, (n - 1) & 255, 0x20, 0, 0]); },
     /** Someone at the desk loads an effect. Nobody has seen a message for it, so the desk says nothing. */
@@ -102,8 +104,17 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
 
   const scenes = () => frame(8, [2, 2, 0x21, 0, 0, 0, 0, ...list.flatMap((name) => { const r = Buffer.alloc(18); if (name !== null) { r[0] = 1; r.write(`${name}\0old`.slice(0, 16), 1, 'latin1'); } return [...r]; })]);
   function set(c, [block, part, number, strip, modifier, low, high]) {
-    const fed = low < 48 || (low >= 88 && low < 100), output = strip >= 72 && strip < 121;
+    const fed = low < 48 || (low >= 88 && low < 100), n0 = strip + 256 * modifier, output = strip >= 72 && strip < 121;
     if (block === 2 && part === 2 && number === 0x20 && [strip, modifier, low, high].every((x) => x === 255)) { me.listed++; return c.say(scenes()); }
+    if (!block && part === 2) {
+      if (number === 0x1b && low === 255 && high === 255) { me.edits.push(['select', n0 + 1]); me.cursor = n0 + me.astray; if (!me.mute) me.tell([0xf7, 2, 2, 0x1b, me.cursor & 255, me.cursor >> 8, 255, 255]); return; }
+      if (![0x0c, 0x17].includes(number) || modifier !== 0x20 || low || high || strip !== me.cursor) return me.wrong.push(['a scene', number, strip, modifier]);
+      me.edits.push([number === 0x0c ? 'save' : 'delete', me.cursor + 1]);
+      if (number === 0x0c && me.stubborn) return;
+      if (number === 0x0c) { list[me.cursor] ??= ''; me.contents[me.cursor + 1] = (me.contents[me.cursor + 1] ?? 0) + 1; return; } // and it says nothing about it
+      list[me.cursor] = null;
+      return me.tell([0xf7, 2, 2, 0x1a, strip, 0x20, 0, 0]);
+    }
     const pass = () => me.tell([0xf7, block, part, number, strip, modifier, low, high], c), inline = SETUP[`${block} ${part} ${number}`], n = strip + 256 * modifier;
     if (inline && !low && !high) { const [name, at, bit] = inline; if (bit !== undefined && n > 1) return me.wrong.push(['a switch', name, n]); keep(at, bit, n); me.heard.push([name, n]); return pass(); }
     if (block === 0x40 && part === 0x17 && number === 0x0c && strip < 8 && modifier < 66) { state.writeUInt16LE(low + 256 * high, FX(strip) + 22 + 2 * modifier); me.heard.push([`fx ${strip + 1}`, modifier, low + 256 * high]); return pass(); }
@@ -186,6 +197,9 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
           me.rename(p[4], Buffer.from(p.slice(7)).toString('latin1').split('\0')[0]);
           me.heard.push([p[4], 'name', me.name(p[4])]);
           me.tell(frame(8, p), c);
+        } else if (kind === 8 && len === 24 && !p[0] && p[1] === 2 && p[2] === 0x18 && p[4] === 0x40 && !p[5] && !p[6] && !p[23] && list[p[3]] !== null) {
+          list[p[3]] = Buffer.from(p.slice(7)).toString('latin1').split('\0')[0];
+          me.edits.push(['rename', p[3] + 1, list[p[3]]]);
         } else if (kind === 8 && len === 15 && p[0] === 0x18 && p[1] === 0x18 && p[2] === 0x0d && !p[3] && p[4] < 121) {
           state.set([...p.slice(7, 10), 0, p[11]], STRIP(p[4]) + 16);
           me.heard.push([p[4], 'colour', ...p.slice(7, 10), p[11]]);

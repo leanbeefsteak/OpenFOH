@@ -90,7 +90,7 @@ export let silentAt, HARDMUTE;
 export let ROUTING;
 export let MONITOR, SOLO, TALKBACK, TALK, TALKDEST;
 /** SHOWFILE: scenes, snippets and cues as on the X32. SNAPSHOTS: a plain numbered list instead: { count, note }. Or, for a desk that can only load:
- *  { load: { min, max, step, lists }, note }, with silent: true if it doesn't answer, and names: how many scenes it can tell the names of. */
+ *  { load: { min, max, step, lists }, note }, with silent: true if it doesn't answer, names: how many scenes it can tell the names of, and edit: how many can be saved, renamed and deleted. */
 export let SHOWFILE, SAFES, SNIPPET, SNAPSHOTS;
 /** Effects by code, the chooser's categories, the codes a slot can hold in the mixer's order, and where a slot gets its sound: "sources", "insert" or "switch". */
 export let EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE;

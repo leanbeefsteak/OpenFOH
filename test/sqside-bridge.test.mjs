@@ -28,12 +28,13 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
   });
   const open = async () => {
-    const p = { v: {}, status: {}, stamp: 0, resets: 0, log: [], watch: WATCH, meters: {} }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    const p = { v: {}, status: {}, stamp: 0, resets: 0, log: [], said: [], watch: WATCH, meters: {} }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
     ws.binaryType = 'arraybuffer';
     ws.onmessage = ({ data }) => {
       if (typeof data !== 'string') { p.meters[new Uint8Array(data)[0]] = S.levels(data); return; }
       const m = JSON.parse(data);
       if (m.t !== undefined) p.stamp = m.t;
+      if (m.say) p.said.push(m.say);
       if (m.status) p.status = m.status;
       if (m.reset) p.resets++;
       if (m.reset || m.status?.online) { p.v = {}; p.send({ get: p.watch }); }
@@ -231,6 +232,66 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => page.v[ONE] === '', 'an empty place');
     assert.equal(side.connections, connections); // the desk's long notice about a saved scene is no reason to hang up
   });
+  await t.test('a scene is saved with its name, renamed and deleted, and only once the desk’s list stands on it', async () => {
+    const at = (n) => `/-snap/${S.nn(n)}/name`, midi = desk.heard.length, loaded = desk.scenes.length;
+    const done = async (...scene) => { const n = page.said.length; page.send({ scene, t: page.stamp }); await until(() => page.said.length > n, `an answer to ${scene}`, 6000); return page.said.at(-1); };
+    side.edits.length = 0;
+    await read([at(5), at(256)]);
+    assert.match(await done('save', 5, '', 'Song one'), /^Saved scene 5 “Song one”/);
+    assert.deepEqual([side.edits, page.v[at(5)]], [[['select', 5], ['save', 5], ['rename', 5, 'Song one']], 'Song one']);
+    await until(() => other.v[at(5)] === 'Song one' || (other.send({ get: [at(5)] }), false), 'the other page');
+    assert.deepEqual(other.said, []); // it didn't ask
+    assert.match(await done('save', 5, 'Song one', 'Song one'), /check it there/); // the list looks the same, so it isn't called a success
+    assert.equal(side.contents[5], 2); // saved again, though
+    assert.match(await done('save', 5, 'Song one', 'Song two'), /shows the new name even if/);
+    assert.match(await done('rename', 5, 'Song two', 'Sixteen letters!'), /now “Sixteen letters!”/);
+    assert.match(await done('save', 256, '', 'Last'), /^Saved scene 256/);
+    side.edits.length = 0;
+    assert.match(await done('delete', 5, 'Sixteen letters!'), /^Deleted scene 5/);
+    assert.match(await done('delete', 256, 'Last'), /^Deleted scene 256/);
+    assert.deepEqual([side.edits, page.v[at(5)], side.list[0], side.list[255]], [[['select', 5], ['delete', 5], ['select', 256], ['delete', 256]], '', null, null]);
+    assert.deepEqual([desk.heard.length, desk.scenes.length, side.wrong], [midi, loaded, []]);
+  });
+  await t.test('if anything about a scene is in doubt, nothing is sent', async () => {
+    const said = async (...scene) => { const n = page.said.length; page.send({ scene, t: page.stamp }); await until(() => page.said.length > n, `an answer to ${scene}`, 6000); return page.said.at(-1); };
+    const changes = () => side.edits.filter(([what]) => what !== 'select');
+    side.edits.length = 0; side.stubborn = true;
+    assert.match(await said('save', 9, '', 'New'), /didn’t save scene 9/);
+    assert.deepEqual([changes(), side.list[8]], [[['save', 9]], null]); // and no name for what isn't there
+    side.stubborn = false;
+    side.list[6] = 'Encore'; side.edits.length = 0;
+    for (const [what, name] of [['save', 'New'], ['rename', 'New'], ['delete']]) {
+      side.mute = true;
+      assert.match(await said(what, 7, 'Encore', name), /didn’t go to scene 7/);
+      side.mute = false; side.astray = 1;
+      assert.match(await said(what, 7, 'Encore', name), /didn’t go to scene 7/);
+      side.astray = 0;
+      const selected = side.edits.length;
+      assert.match(await said(what, 7, 'What it was', name), /isn’t what the page showed/);
+      assert.equal(side.edits.length, selected); // not even the desk's list moves
+    }
+    const answers = page.said.length;
+    for (const scene of [['save', 0, '', 'x'], ['save', 257, '', 'x'], ['save', 301, '', 'x'], ['save', 8, null, 'x'], ['delete', 8, ''], ['save', 8, '', 'x'.repeat(17)]]) page.send({ scene, t: page.stamp });
+    page.send({ set: [['/-snap/07/name', 'x']], t: page.stamp });
+    await sleep(300);
+    assert.equal(page.said.length, answers);
+    page.send({ scene: ['delete', 7, 'Encore'], t: page.stamp - 1500 }); // too late
+    await until(() => /isn’t ready/.test(page.said.at(-1)), 'the late one is refused');
+    // The connection breaks between the two messages, and comes back.
+    side.mute = true;
+    page.send({ scene: ['delete', 7, 'Encore'], t: page.stamp });
+    const moves = side.edits.length;
+    await until(() => side.edits.length > moves, 'the list moves');
+    const second = page.said.length;
+    page.send({ scene: ['delete', 7, 'Encore'], t: page.stamp }); // one at a time
+    await until(() => page.said.length > second && /isn’t ready/.test(page.said.at(-1)), 'the second is refused');
+    side.cut(); side.mute = false;
+    await until(() => page.said.length > second + 1, 'the first gives up');
+    await until(() => has(WATCH) && side.clients.size === 1, 'the connection again', 15000);
+    await sleep(1200);
+    assert.deepEqual([changes(), side.list[6], side.wrong], [[], 'Encore', []]);
+    side.list[6] = null;
+  });
   await t.test('meters show the right strip, and what a gate or compressor takes away only while it is on', async () => {
     Object.assign(side.levels, { 0: 18, 47: -12, 88: [8, -2], 104: [-2, 18], 117: [-128, 8] });
     side.taken[1] = [-20, -6]; side.taken[2] = [-20, -6];
@@ -369,6 +430,8 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     assert.ok(SIDE.every((a) => page.v[a] === undefined));
     await pick(PLUS);
     await works(rest[2]);
+    page.send({ scene: ['save', 1, '', 'x'], t: page.stamp });
+    await until(() => /isn’t ready/.test(page.said.at(-1)), 'an SQ+ is refused');
     await sleep(500);
     assert.deepEqual([page.status.model, page.status.note, plus.connections, full.heard, strange.heard], ['SQ+', '', 0, [], []]);
     assert.ok(full.connections <= 2 && strange.connections <= 2); // it isn't hammered

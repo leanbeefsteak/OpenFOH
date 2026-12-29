@@ -111,12 +111,32 @@ test('an SQ shows its scenes by name, and only offers what can be changed', asyn
   page.draw();
   assert.deepEqual(rows().map((r) => r.querySelector('b').textContent), ['7 · Encore']);
   page.socket().sent.length = 0;
-  const done = rows()[0].querySelector('button').onclick();
-  assert.match(page.ids.sure.textContent, /scene 7 “Encore”/);
-  page.ids.sure.returnValue = 'yes';
-  page.ids.sure.close();
-  await done;
+  const press = (label) => rows()[0].querySelectorAll('button').find((b) => b.textContent === label).onclick();
+  const yes = async (done, asks) => { assert.match(page.ids.sure.textContent, asks); page.ids.sure.returnValue = 'yes'; page.ids.sure.close(); await done; };
+  await yes(press('Load'), /scene 7 “Encore”/);
   assert.deepEqual(page.socket().sent.filter((o) => o.snap).map((o) => o.snap), [['load', 7]]);
+  // Whatever changes a scene tells the server which name was on the page.
+  const event = { preventDefault() {} }, orders = () => page.socket().sent.filter((o) => o.scene).map((o) => o.scene);
+  press('Edit');
+  const box = () => page.main.querySelector('.edit');
+  box().querySelector('input').value = 'Finale';
+  box().onsubmit(event);
+  await yes(press('Delete'), /Delete scene 7 “Encore”\? It is gone for good/);
+  const form = page.main.querySelectorAll('form').find((x) => /Save scene/.test(x.textContent)), slot = form.querySelector('select');
+  assert.equal(slot.querySelectorAll('option').length, 256);
+  slot.value = 7; slot.onchange();
+  assert.equal(form.querySelector('input').value, 'Encore');
+  form.querySelector('input').value = 'New';
+  await yes(form.onsubmit(event), /Replace scene 7 “Encore”\?/);
+  slot.value = 8;
+  await yes(form.onsubmit(event), /Save scene 8\?/);
+  assert.deepEqual(orders(), [['rename', 7, 'Encore', 'Finale'], ['delete', 7, 'Encore'], ['save', 7, 'Encore', 'New'], ['save', 8, '', 'New']]);
+  page.tell({ v: { '/-snap/07/name': 'Changed at the desk' } });
+  assert.equal(box(), null); // it was about the old name
+  page.tell({ v: { '/-snap/07/name': '', '/-snap/300/name': 'High' } });
+  assert.deepEqual(rows()[0].querySelectorAll('button').map((b) => b.textContent), ['Load']); // above 256 only that
+  page.tell({ say: 'Deleted scene 7.' });
+  assert.equal(page.ids.said.textContent, 'Deleted scene 7.');
   // A DCA's name can't be changed, and no effect can be loaded.
   page.go({ ...HOME, strip: S.DCA[0], stage: 'Config' });
   page.draw();

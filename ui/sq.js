@@ -115,7 +115,7 @@ const PAGES = [
 /** What goes by numbers of the MIDI document only. The Qu and CQ are made from this too. */
 export const MIX = desk(3);
 const PLUS = desk(6), SQ = {
-  ...MIX, ...AUDIO, ROUTING: [...MIX.ROUTING, ...PAGES], SNAPSHOTS: { ...MIX.SNAPSHOTS, names: 300, note: 'Scenes are saved, renamed and deleted at the desk.' },
+  ...MIX, ...AUDIO, ROUTING: [...MIX.ROUTING, ...PAGES], SNAPSHOTS: { ...MIX.SNAPSHOTS, names: 300, edit: 256, note: 'Not tried on a real desk yet, so back up your show before you save, rename or delete here. Each of these also moves the desk’s own scene list to that scene, and its Go key then loads that one. Scenes 257 to 300 can only be loaded.' },
   hasName: () => true, hasColour: () => true, labelFixed: (s) => s.type === 'dca', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Light blue', 'White'],
   RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? INPUT : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
   ampOf: (s, [n]) => (hasAmp(n) ? n : -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', lin(0, 60, 'dB')], hasPhantom: hasAmp, hasPad: hasAmp, trimOf: () => TRIM,

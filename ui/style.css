@@ -439,6 +439,7 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .panels:has(.talk) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .panels:has(.talk) p { flex-basis: 100%; }
 .show { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: .6rem; align-items: start; }
+.show > .two { display: grid; gap: .6rem; }
 .show > :only-child { grid-column: 1 / -1; }
 .show.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .show .bits { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
