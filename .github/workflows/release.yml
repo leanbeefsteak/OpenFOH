@@ -21,10 +21,11 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked
       - run: python third_party_licenses.py THIRD-PARTY-LICENSES.txt
+      # A pre-release until it has worked on a real desk.
       # The release already exists if this is a re-run or the tag was made on GitHub's "New release" page.
       - run: |
           files="target/release/openfoh.exe THIRD-PARTY-LICENSES.txt"
-          gh release create "$GITHUB_REF_NAME" $files --generate-notes ||
+          gh release create "$GITHUB_REF_NAME" $files --prerelease --notes-file .github/release-notes.md ||
           gh release upload "$GITHUB_REF_NAME" $files --clobber
         env:
           GH_TOKEN: ${{ github.token }}

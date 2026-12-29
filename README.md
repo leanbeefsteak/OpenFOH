@@ -12,11 +12,12 @@ It is made by an audio engineering student, and most of the code was written wit
 
 ## Use it
 
-1. Put the laptop on the same network as the mixer and run `openfoh`. Your browser opens.
-2. Under **Connect**, tap **Add a mixer**, pick the brand and model, then choose it from the list or type its IP address (on the X32: Setup, Network; X AIR Edit shows an X Air's, and on its own Wi-Fi it is normally 192.168.1.1). It stays in your list of mixers for next time.
-3. On a phone or tablet, open the address shown under **Phones and tablets**. If Windows Firewall asks, allow private networks.
+1. Download `openfoh.exe` for Windows from the [releases](https://github.com/leanbeefsteak/OpenFOH/releases), or [build it](#build-and-test). Windows may warn about an unknown publisher, because the file isn't signed.
+2. Put the laptop on the same network as the mixer and run it. Your browser opens.
+3. Under **Connect**, tap **Add a mixer**, pick the brand and model, then choose it from the list or type its IP address (on the X32: Setup, Network; X AIR Edit shows an X Air's, and on its own Wi-Fi it is normally 192.168.1.1). It stays in your list of mixers for next time.
+4. On a phone or tablet, open the address shown under **Phones and tablets**. If Windows Firewall asks, allow private networks.
 
-To skip step 2, start it with the address: `openfoh 192.168.1.50`. That only works for the X32, M32, X Air, M Air and WING. The others have to be picked in the menu. If another program uses port 8032, pick another one: `openfoh --port 8040`. A DiGiCo sends its answers to UDP port 7000 of the laptop; `--udp-port` picks another.
+To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only works for the X32, M32, X Air, M Air and WING. The others have to be picked in the menu. If another program uses port 8032, pick another one: `openfoh --port 8040`. A DiGiCo sends its answers to UDP port 7000 of the laptop; `--udp-port` picks another.
 
 ## What it does
 
