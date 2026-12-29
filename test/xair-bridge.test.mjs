@@ -35,7 +35,7 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
     server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
   });
 
-  const WATCH = [FADER, ON, '/ch/02/mix/on', '/ch/02/grp/mute', '/config/mute/1', '/bus/1/mix/fader', '/bus/2/mix/fader', '/config/buslink/1-2', '/bus/1/geq/31.5', '/ch/01/config/name', '/fx/1/type', '/fx/1/par/01', NAME, '/-snap/index'];
+  const WATCH = [FADER, ON, '/ch/02/mix/on', '/ch/02/grp/mute', '/config/mute/1', '/-prefs/hardmute', '/bus/1/mix/fader', '/bus/2/mix/fader', '/config/buslink/1-2', '/bus/1/geq/31.5', '/ch/01/config/name', '/fx/1/type', '/fx/1/par/01', NAME, '/-snap/index'];
   const open = async () => {
     const p = { v: {}, sets: {}, status: undefined, stamp: 0, show: undefined };
     const ws = new WebSocket('ws://127.0.0.1:8042/ws');
@@ -94,6 +94,19 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
     await until(() => page.v['/ch/02/mix/on'] === 0 && real('/ch/02/mix/on') === 0, 'the muted channel');
     page.press('/config/mute/1', 0);
     await until(() => page.v['/ch/02/mix/on'] === 1, 'the channel back on');
+  });
+  await t.test('with hard mute on, a mute group leaves the channels alone, and the page is told why they are silent', async () => {
+    mixer.change('/-prefs/hardmute', 1);
+    await until(() => page.v['/-prefs/hardmute'] === 1, 'the setting');
+    page.press('/-prefs/hardmute', 0); // not ours to change
+    page.press('/config/mute/1', 1);
+    await until(() => real('/config/mute/1') === 1 && other.v['/config/mute/1'] === 1, 'the group');
+    await sleep(1500);
+    assert.deepEqual([real('/-prefs/hardmute'), real('/ch/02/mix/on'), page.v['/ch/02/mix/on']], [1, 1, 1]);
+    page.press('/config/mute/1', 0);
+    await until(() => real('/config/mute/1') === 0, 'the group off');
+    mixer.change('/-prefs/hardmute', 0);
+    await sleep(100);
   });
   await t.test('a whole number is written in the type the mixer uses, for every effect', async () => {
     await sleep(1600); // linking buses makes the server read everything again

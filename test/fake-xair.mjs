@@ -79,7 +79,7 @@ function settings(model) {
   for (const n of count(18)) put(`/routing/usb/${n2(n)}`, { src: i(n - 1, 37), pos: i(0, 10) });
   for (const n of count(64)) d[`/-snap/${n2(n)}/name`] = s('', 31);
   put('/-snap', { index: i(1, 64), name: s('', 31) });
-  put('/-prefs', { name: s(`${model}-test`, 24) });
+  put('/-prefs', { name: s(`${model}-test`, 24), hardmute: sw() });
   return d;
 }
 
@@ -115,7 +115,7 @@ export function fakeXair({ model = 'XR18', host = '127.0.0.1', port = 10024, ech
       for (const k of Object.keys(desk)) if (k.startsWith(base) && partner(k)) me.change(partner(k), desk[k].v);
     }
     if (fx) for (const p of count(types(fx[1]))) tellAll(value(`/fx/${fx[1]}/par/${n2(p)}`));
-    if (mute) for (const k of Object.keys(desk)) if (k.endsWith('/grp/mute') && desk[k].v & (1 << (mute[1] - 1))) me.change(k.replace('grp/mute', 'mix/on'), 1 - desk[a].v);
+    if (mute && !desk['/-prefs/hardmute'].v) for (const k of Object.keys(desk)) if (k.endsWith('/grp/mute') && desk[k].v & (1 << (mute[1] - 1))) me.change(k.replace('grp/mute', 'mix/on'), 1 - desk[a].v);
     if (a.startsWith('/-stat/solosw/')) { const any = +count(54).some((n) => desk[`/-stat/solosw/${n2(n)}`].v); if (desk['/-stat/solo'].v !== any) me.change('/-stat/solo', any); }
   }
   const kept = (a) => !/^\/-(snap|stat|prefs)/.test(a);

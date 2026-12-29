@@ -44,6 +44,53 @@ test('a mixer with only faders, mutes and names shows only those', () => {
   assert.doesNotMatch(page.text(), /Search again/); // it can't be searched for
 });
 
+test('a strip that something else silences says so, and its button stays its own mute', async () => {
+  const online = (family, model) => { page.goOffline(''); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model, family, found: [] } }); page.go({ ...HOME, mutes: true, layer: Object.keys(S.LAYERS)[0] }); page.draw(); };
+  const button = () => page.main.querySelectorAll('.strip').find((e) => e.attrs['aria-label'] === S.CH[0].short).querySelector('.mute');
+  const shows = (why, pressed = 'false') => { const b = button(); assert.deepEqual([b.querySelector('small').textContent, b.classList.contains('hushed'), b.attrs['aria-pressed']], [why, !!why, pressed]); assert.equal(b.attrs['aria-label'], `Mute ${S.CH[0].short}${why && `. ${S.HARDMUTE && why.startsWith('DCA') ? `${why} is off. Sends before the fader may still be heard.` : `Silenced by ${why}`}`}`); };
+  const ON = '/ch/01/mix/on', DCAS = '/ch/01/grp/dca', GROUPS = '/ch/01/grp/mute';
+  for (const [family, model, dca, hard] of [['xair', 'XR18', '/dca/2/on', true], ['x32', 'X32', '/dca/2/on', true], ['sq', 'SQ', '/dca/2/on'], ['quold', 'Qu-16', '/dca/2/on'], ['yamaha', 'CL5', '/dca/02/on']]) {
+    online(family, model);
+    page.tell({ v: { [ON]: 1 } });
+    shows(''); // nothing else known yet
+    page.tell({ v: { [dca]: 1 } });
+    assert.ok(!page.subs.has(DCAS), `${model} asks before it matters`);
+    page.tell({ v: { [dca]: 0 } });
+    assert.ok(page.subs.has(DCAS), model);
+    shows('');
+    page.tell({ v: { [DCAS]: 0b01 } }); shows('');
+    page.tell({ v: { [DCAS]: 0b10 } }); shows('DCA 2');
+    page.socket().sent.length = 0;
+    button().onclick(); // still the strip's own mute, and that is all it changes
+    assert.deepEqual([page.vals.get(ON), page.vals.get(dca)], [0, 0]);
+    shows('', 'true');
+    button().onclick(); shows('DCA 2');
+    page.tell({ v: { [dca]: 1 } }); shows('');
+    if (family === 'yamaha') { assert.ok(!page.subs.has('/config/mute/2') || !page.subs.has(GROUPS)); continue; } // the desk doesn't say who is in one
+    page.tell({ v: { '/config/mute/2': 1, [GROUPS]: 0b10, ...(hard && { '/-prefs/hardmute': 0 }) } });
+    shows(hard ? '' : 'Group 2'); // without hard mute the group pressed the strip's own mute, and someone opened it again
+    page.tell({ v: { '/-prefs/hardmute': 1 } }); shows('Group 2');
+    page.tell({ v: { '/config/mute/2': 0 } }); shows('');
+  }
+  online('wing', 'WING');
+  page.tell({ v: { [ON]: 1, '/ch/01/mix/silent': 1 } }); shows('DCA/Grp');
+  page.tell({ v: { [ON]: 0 } }); shows('', 'true');
+  page.tell({ v: { [ON]: 1 } }); shows(''); // the desk's own answer may be old
+  await sleep(2100); shows('DCA/Grp');
+  page.tell({ v: { [ON]: 1, '/ch/01/mix/silent': 0 } }); shows('');
+  // The button mutes a send while the faders are sends, and no DCA has a say in that.
+  online('x32', 'X32');
+  page.tell({ v: { '/dca/2/on': 0, [DCAS]: 0b10, [ON]: 1 } });
+  page.go({ bus: 1 }); page.draw();
+  page.tell({ v: { '/ch/01/mix/01/on': 1 } });
+  shows('');
+  for (const model of ['X32', 'XR18']) {
+    page.goOffline(model); page.go({ ...HOME, layer: Object.keys(S.LAYERS)[0] }); page.draw();
+    page.set('/config/mute/2', 1); page.set(GROUPS, 0b10);
+    shows('Group 2');
+  }
+});
+
 test('changing to a mixer without the open page goes back to the mix', () => {
   page.goOffline('X32');
   page.go({ page: 'Routing' });

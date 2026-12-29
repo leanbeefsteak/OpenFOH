@@ -199,8 +199,8 @@ function start(a, get) {
   if (part === 'eq' && p.length === 6) return { type: 2, f: sub / (eqBands({ type: kind }) + 1), g: 0.5, q: EQ.q.from(2) }[last];
   if (id === 'routing' && /^\d+-\d+$/.test(last)) return Math.floor(parseInt(last) / 8); // routing blocks follow each other
   const gate = part === 'gate';
-  return {
-    name: '', source: { ch: n, auxin: 32 + n }[kind], on: +(part === 'mix' || part === 'eq' || kind === 'dca'), st: 1, type: part === 'mix' ? 4 : 0,
+  return { // hardmute is on, because offline a mute group doesn't press the strips' own mutes
+    name: '', source: { ch: n, auxin: 32 + n }[kind], hardmute: 1, on: +(part === 'mix' || part === 'eq' || kind === 'dca'), st: 1, type: part === 'mix' ? 4 : 0,
     fader: kind === 'dca' ? 0.75 : 0, pan: 0.5, gain: 0, trim: 0.5, sourcetrim: 0.5, dimatt: 0.5, mode: gate ? 3 : 0, thr: gate ? 0 : 1, range: 1, ratio: 5,
     attack: 0.1, hold: 0.5, release: 0.5, mix: 1, f: 0.5, pos: kind === 'outputs' ? 8 : 0,
   }[last] ?? 0;
@@ -225,7 +225,7 @@ export const X32 = {
   mainsOf: (s) => (['ch', 'auxin', 'fxrtn', 'bus'].includes(s.type)
     ? [{ to: MAIN, level: 'mix/fader', on: 'mix/st', pan: 'mix/pan', lamp: 'LR' }, { to: MONO, level: 'mix/mlevel', on: 'mix/mono', lamp: 'M/C' }] : null),
   hasPan: (s) => !['dca', 'mtx'].includes(s.type) && s.id !== 'mono', hasName: () => true, hasColour: () => true,
-  groupsOf: (s) => ({ mute: s.type === 'dca' ? 0 : 6, dca: ['dca', 'mtx'].includes(s.type) ? 0 : 8 }),
+  groupsOf: (s) => ({ mute: s.type === 'dca' ? 0 : 6, dca: ['dca', 'mtx'].includes(s.type) ? 0 : 8 }), HARDMUTE: '/-prefs/hardmute',
 
   ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SAFES, SNIPPET, EFFECTS, KINDS,
   effectsFor: (slot) => (slot <= 4 ? FX14 : FX58), // slots 1–4 and 5–8 number their effects differently

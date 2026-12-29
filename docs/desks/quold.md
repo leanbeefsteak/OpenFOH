@@ -43,6 +43,7 @@ The header is the one of the state messages, with the MIDI channel at its end.
 - **Guess:** the state also holds the mutes, although they are notes and the document only speaks of NRPN messages. If it doesn't, mute buttons stay grey until each mute has been used once at the desk.
 - **Guess:** the desk doesn't repeat our own changes to us. OpenFOH works either way.
 - **Unknown:** whether a changed name, a stereo link or a mute by a mute group or DCA is reported.
+- A channel's own mute and a mute by a group or DCA are two things: the desk's Mute key flashes briefly for only a group or DCA, and long when its own is on as well ([Qu-32 manual](https://www.manualsdir.com/manuals/645605/allenheath-qu-32.html?page=33)). So the page writes `DCA 1` or `Group 2` on the Mute button of a channel that is open itself, worked out from the groups it is in.
 - **Guess:** 1.5 seconds after a scene everything can be read. Whether the desk sends the scene's values by itself is unknown.
 - **Guess:** a name has 8 characters. A name that was sent is read back, so the page shows what the desk made of it.
 

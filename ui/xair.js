@@ -87,7 +87,7 @@ function tablesFor(model) {
     },
     mainsOf: (s) => (input(s) || s.type === 'bus' ? [{ to: MAIN, level: 'mix/fader', on: 'mix/lr', pan: 'mix/pan', lamp: 'LR' }] : null),
     hasPan: (s) => !['dca', 'fxsend'].includes(s.type), hasName: () => true, hasColour: () => true,
-    groupsOf: (s) => (['dca', 'main'].includes(s.type) ? { mute: 0, dca: 0 } : { mute: 4, dca: 4 }),
+    groupsOf: (s) => (['dca', 'main'].includes(s.type) ? { mute: 0, dca: 0 } : { mute: 4, dca: 4 }), HARDMUTE: '/-prefs/hardmute',
 
     ROUTING: [
       { title: 'Main and phones', rows: [['Main outputs', '01'], ['Phones', '02']].map(([label, n]) => [`/routing/main/${n}/src`, label, pick('Main LR', 'Monitor', small ? [] : PAIRS.map((p) => `USB ${p}`))]) },

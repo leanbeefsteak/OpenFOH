@@ -165,7 +165,7 @@ function start(a, get) {
   if (at) return from(...at);
   if (part === 'gate' && last === 'mode') return 1;
   if (sub === 'filter') return { f: EQ.f.from(1002.4), q: EQ.q.from(2) }[last] ?? 0;
-  return { name: '', color: 7, link: 1, source, on: +((part === 'mix' && p.length === 5) || kind === 'dca'), fader: kind === 'dca' ? 0.75 : 0, pan: 0.5, trim: 0.5, tilt: 0.5, hpslope: 3, lpslope: 1, ratio: 7, mix: 1, auto: 1, det: 1, env: 1 }[last] ?? 0;
+  return { name: '', color: 7, link: 1, source, silent: 0, on: +((part === 'mix' && p.length === 5) || kind === 'dca'), fader: kind === 'dca' ? 0.75 : 0, pan: 0.5, trim: 0.5, tilt: 0.5, hpslope: 3, lpslope: 1, ratio: 7, mix: 1, auto: 1, det: 1, env: 1 }[last] ?? 0;
 }
 
 const made = {};
@@ -177,7 +177,7 @@ function tablesFor(full) {
   return {
     NAMES: 16, SOLOS: solos, MUTES: 8, RACKS: 16, TALKS: 'AB', CH, AUX, BUS, MTX, DCA, MAIN: MAINS[0], ALL: [...CH, ...AUX, ...BUS, ...MAINS, ...MTX, ...DCA],
     LAYERS: { 'Ch 1–16': CH.slice(0, 16), 'Ch 17–32': CH.slice(16, 32), 'Ch 33–40, aux': [...CH.slice(32), ...AUX], Buses: BUS, 'Main/Mtx': [...MAINS, ...MTX], DCA },
-    hasName: () => true, hasColour: () => true, hasPan: (s) => s.type !== 'dca',
+    hasName: () => true, hasColour: () => true, hasPan: (s) => s.type !== 'dca', silentAt: (s) => (s.type === 'dca' ? undefined : `${s.base}/mix/silent`),
 
     inputOf: (s) => (input(s) ? INPUT : output(s) ? { source: [], pre: INPUT.pre } : undefined),
     // Only when it is certain that the main input is what plays. How the desk's automatic and global switches choose isn't documented.

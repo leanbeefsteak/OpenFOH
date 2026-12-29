@@ -132,6 +132,18 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     await until(() => near(other.v[FADER], 0.75) && Math.abs(real('/ch/1/fdr')) < 0.05, 'from the page');
   });
 
+  await t.test('a strip that a DCA or mute group silences is noticed, whoever pressed it', async () => {
+    const SILENT = '/ch/03/mix/silent', OWN = '/ch/03/mix/on', shows = (v) => until(() => page.v[SILENT] === v && other.v[SILENT] === v && page.v[OWN] === 1, `${v}`);
+    for (const a of ['/dca/2/mute', '/mgrp/5/mute', '/ch/3/mute']) mixer.change(a, 0); // earlier tests left some on
+    Object.assign(mixer.members, { '/dca/2': ['/ch/3'], '/mgrp/5': ['/ch/3'] });
+    for (const p of [page, other]) await p.see([SILENT, OWN, '/dca/02/on', '/config/mute/5']);
+    await shows(0);
+    mixer.change('/dca/2/mute', 1); await shows(1);
+    mixer.change('/dca/2/mute', 0); await shows(0);
+    page.press('/config/mute/5', 1); await shows(1); // the desk doesn't tell us what our own moves did
+    page.press('/config/mute/5', 0); await shows(0);
+  });
+
   await t.test('a dragged fader never jumps back', async () => {
     page.watch = [FADER, ON, NAME, COLOUR];
     await sleep(500);

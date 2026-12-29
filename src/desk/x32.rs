@@ -53,13 +53,17 @@ impl Desk for X32 {
         a == "/-stat/rtasource" || cue_setting(a).is_some() || plain_address(a) && OK.iter().any(|p| a.starts_with(p)) && a != "/-show/showfile/show/name"
     }
     fn readable(&self, a: &str) -> bool {
-        self.writable(a) || plain_address(a) && (a.starts_with("/-ha/") || a.starts_with("/-show/showfile/"))
+        self.writable(a) || a == "/-prefs/hardmute" || plain_address(a) && (a.starts_with("/-ha/") || a.starts_with("/-show/showfile/"))
     }
     fn longest_name(&self) -> usize {
         12
     }
     /// Routing decides which mic preamp feeds a channel. An old answer could switch 48 V on for the wrong socket.
+    /// And a mute group may press the Mute of every strip in it.
     fn also_changes(&self, changed: &str, other: &str) -> bool {
+        if changed.starts_with("/config/mute/") {
+            return other.ends_with("/mix/on");
+        }
         (changed.ends_with("/config/source") || changed.starts_with("/config/routing/") || changed.starts_with("/config/userrout/in/")) && other.starts_with("/-ha/")
     }
     fn order(&self, v: &Value) -> Option<Order> {
@@ -175,7 +179,7 @@ mod tests {
         for a in ["/ch/01/mix/fader", "/config/routing/OUT/1-4", "/-stat/solosw/01", "/-stat/rtasource", "/-stat/talk/A", "/-show/showfile/show/inputs", "/-show/showfile/cue/012/scene", "/-show/showfile/cue/499/bit"] {
             assert!(X32.writable(a), "{a}");
         }
-        assert!(X32.readable("/-show/showfile/scene/001/name") && X32.readable("/-ha/00/index") && !X32.readable("/-ha/*") && !X32.readable("/-show/prepos/current"));
+        assert!(X32.readable("/-show/showfile/scene/001/name") && X32.readable("/-ha/00/index") && X32.readable("/-prefs/hardmute") && !X32.readable("/-prefs/ip/addr/0") && !X32.readable("/-ha/*") && !X32.readable("/-show/prepos/current"));
     }
 
     #[test]
@@ -228,5 +232,6 @@ mod tests {
             assert!(X32.also_changes(a, "/-ha/00/index") && !X32.also_changes(a, "/ch/01/mix/on"), "{a}");
         }
         assert!(!X32.also_changes("/ch/01/mix/fader", "/-ha/00/index"));
+        assert!(X32.also_changes("/config/mute/1", "/ch/01/mix/on") && !X32.also_changes("/config/mute/1", "/ch/01/mix/fader") && !X32.also_changes("/config/mute/1", "/-ha/00/index"));
     }
 }

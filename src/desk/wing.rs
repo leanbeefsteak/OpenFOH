@@ -151,6 +151,8 @@ fn table() -> Table {
             }
             at("mix/fader", "fdr", Level);
             at("mix/on", "mute", NotMuted);
+            put(format!("{p}/mix/silent"), format!("{d}/$mute"), Switch, None, true); // also 1 or 2 when a DCA or mute group silences it
+            let mut at = |page: &str, desk: &str, kind: Kind| put(format!("{p}/{page}"), format!("{d}/{desk}"), kind, None, false);
             at("mix/pan", "pan", lin(-100.0, 100.0));
             if input {
                 at("config/name", "$name", Shown(Box::new(Text(16))));
@@ -670,8 +672,11 @@ impl Desk for Wing {
     fn longest_name(&self) -> usize {
         16
     }
-    /// Another source brings another name and colour along.
+    /// Another source brings another name and colour along, and a mute can silence more than its own strip.
     fn also_changes(&self, changed: &str, other: &str) -> bool {
+        if let Some(strip) = other.strip_suffix("/mix/silent") {
+            return changed.starts_with("/config/mute/") || changed.starts_with("/dca/") && changed.ends_with("/on") || changed.strip_suffix("/mix/on") == Some(strip);
+        }
         let base = |a: &str, names: [&str; 2]| names.iter().find_map(|n| a.strip_suffix(n).map(String::from));
         base(changed, ["/config/source", "/config/link"]).is_some_and(|b| base(other, ["/config/name", "/config/color"]) == Some(b))
     }
@@ -857,6 +862,10 @@ mod tests {
         hear(&mut w, "/ch/1/clink", vec![osc::text("0")]);
         assert_eq!(hear(&mut w, "/ch/1/name", vec![osc::text("Shown")]), value("/ch/01/config/name", Val::Text("Shown".into())));
         assert_eq!(sent(&w, "/ch/01/config/name", name()), [msg("/ch/1/name", osc::text("Vox"))]);
+        assert!(w.readable("/ch/01/mix/silent") && !w.writable("/ch/01/mix/silent"));
+        assert_eq!(hear(&mut w, "/ch/1/$mute", vec![osc::text("2"), OscType::Float(1.0), OscType::Int(2)]), value("/ch/01/mix/silent", Val::Int(1)));
+        assert!(["/config/mute/1", "/dca/01/on", "/ch/01/mix/on"].iter().all(|a| w.also_changes(a, "/ch/01/mix/silent")));
+        assert!(!w.also_changes("/ch/02/mix/on", "/ch/01/mix/silent") && !w.also_changes("/dca/01/fader", "/ch/01/mix/silent"));
         assert!(w.also_changes("/ch/01/config/link", "/ch/01/config/name") && !w.also_changes("/ch/01/config/link", "/ch/02/config/name") && !w.also_changes("/ch/01/mix/on", "/ch/01/mix/on"));
     }
 

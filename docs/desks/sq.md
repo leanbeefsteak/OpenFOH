@@ -89,7 +89,7 @@ i counts inputs 1–48, then groups 1–12, then FX returns 1–8, from 0. All *
 - What the desk answers for mixes that aren't set up is **unknown**. If it doesn't answer, they stay empty and can't be moved.
 - 48 inputs, 12 mixes, 8 FX returns, 4 FX sends, 3 stereo matrices, 8 DCAs and 8 mute groups are the same on the SQ-5, 6 and 7. The number of soft keys differs (**confirmed**, M 2.2).
 - **Matrices 4 to 6** came with firmware 1.6 and exist on every SQ+ (N). On the SQ they have a mute and a fader here and nothing else, because N gives no sends or balance for them. A desk that doesn't have them doesn't answer, so their strips stay grey.
-- What a "mute" shows while a mute group or DCA mutes the channel is **unknown**. OpenFOH reads the strips again after such a mute, but the strip may still look open although nothing is heard.
+- What a "mute" shows while a mute group or DCA mutes the channel is **unknown**. OpenFOH reads the strips again after such a mute. If the strip still says it is open, the page works it out from the groups it is in, and writes `DCA 1` or `Group 2` on its Mute button. That needs the connection of SQ-MixPad, which tells who is in which group.
 
 ## Connecting without changing anything
 

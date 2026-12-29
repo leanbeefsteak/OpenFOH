@@ -45,6 +45,7 @@ Everything below is **confirmed by [Doc]** unless it says otherwise. Things mark
 
 - **Every strip:** `fdr`, `mute` 0/1, `pan` lin −100:100, `$solo` 0/1, `name` (16 characters), `col` 1 to 12.
 - **Names on channels and aux:** with `clink` 1 the desk shows the name and colour of the connected source, and `$name` and `$col` say what is shown. That changes to those two are reported: **guess**, so they are read again when the source or `clink` changes. A name typed here sends `clink 0`, the new name and the colour that was shown, so that nothing visible gets lost. The icon then is the strip's own as well.
+- **Silenced by a DCA or mute group:** `$mute` 0 to 2, read only, is the mute as it works out in the end. A strip's own mute gives 1 in [Doc]'s example. If it isn't 0 while `mute` is 0, something else silences the strip, and the page writes `DCA/Grp` on its Mute button. That 2 means this is a **guess** that nothing depends on. Whether the desk tells us about `$mute` after our own moves isn't written, so it is read again after every mute. `/cfg/dcamgrp` decides whether a DCA's mute mutes its channels. With that off `$mute` may stay 0, and then the page shows nothing (**guess**).
 - **Colours:** 1 grey blue, 2 medium blue, 3 dark blue, 4 turquoise, 5 green, 6 olive, 7 yellow, 8 orange, 9 red, 10 coral, 11 pink, 12 mauve. Newer firmware has up to 18 [MCP].
 - **Input** `in/set/`: `inv` 0/1, `trim` lin −18:18, `srcauto`, `altsrc`, `dlymode` M/FT/MS/SMP, `dly` (0.5 to 500 in ms), `dlyon`. Buses, mains and matrices have the same delay in `dly/on`, `mode`, `dly`. The page shows every delay in ms (343 m/s, 1.125 ft/ms and 48 kHz are our own conversion). Setting one also sets the unit to ms, in the same message. `in/conn/`: `grp`, `in`, `altgrp`, `altin`.
 - **Filter** `flt/`: `lc` 0/1, `lcf` log 20:2000, `lcs` 6/12/18/24, `hc`, `hcf` log 50:20000, `hcs` 6/12.
@@ -68,7 +69,6 @@ Things that take two settings go out as one message, so the desk never has half 
 - **Meters.** They need a TCP connection to port 2222 that asks for them, and then come over UDP to a port of your choice.
 - **Scenes.** `/$ctl/lib/$actionidx` and `$action GO` load a scene of the show that is open on the desk. There is no way to save or delete one, and the full list of names needs the description of the node (`?`), whose layout isn't given.
 - **Which DCA or mute group a strip is in.** It is kept in `tags`. `#D1` to `#D16` are for the DCAs, but how several tags are separated and what mute groups use isn't written.
-- **Mutes from a DCA or mute group.** `$mute` 0 to 2 shows them. The page has no place for it.
 - **Sends** from channels to matrices and from bus to bus, and `pre`, `plink`, `pon`.
 - Controls of the other EQ, gate, compressor and filter models, aux compressors, process order, the EQ before the sends, EQ mix and tilt, width, balance, icons, and the Rack's `main/5..8`.
 - System, network, surface and preference settings (`/$syscfg`, `/$ctl` …) are never read or written, except that the scene number is read.

@@ -44,7 +44,7 @@ impl Desk for XAir {
         plain_address(a) && OK.iter().any(|p| a.starts_with(p))
     }
     fn readable(&self, a: &str) -> bool {
-        self.writable(a) || a == "/-snap/index" || snapshot_name(a)
+        self.writable(a) || a == "/-prefs/hardmute" || a == "/-snap/index" || snapshot_name(a)
     }
     fn longest_name(&self) -> usize {
         16
@@ -98,7 +98,7 @@ mod tests {
         for a in ["/ch/01/mix/fader", "/-stat/solosw/01", "/rtn/aux/mix/fader", "/bus/1/geq/31.5", "/lr/mix/on", "/routing/main/01/src", "/-stat/rta/source"] {
             assert!(XAir.writable(a), "{a}");
         }
-        assert!(XAir.readable("/-snap/07/name") && XAir.readable("/-snap/index"));
+        assert!(XAir.readable("/-prefs/hardmute") && !XAir.readable("/-prefs/lan/mode") && XAir.readable("/-snap/07/name") && XAir.readable("/-snap/index"));
         for bad in ["/-snap/load", "/-snap/save", "/-snap/delete", "/-snap/7/name", "/-snap/xx/name", "/-action/initall"] {
             assert!(!XAir.readable(bad), "{bad}");
         }

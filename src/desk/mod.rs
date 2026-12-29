@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn nothing_dangerous_can_be_written_on_any_desk() {
         for bad in ["/-show/showfile/cue/012/numb", "/-show/showfile/cue/12/scene", "/-show/showfile/cue/*/scene", "/-show/showfile/cue/012/scene/x", "/-show/showfile/snippet/001/channels", "/-show/showfile/scene/001/safes", "/rename", "/add",
-            "/load", "/save", "/-action/goscene", "/-show/showfile/show/name", "/-show/showfile/scene/001/name", "/delete", "/shutdown", "/-prefs/ip/addr/0", "/-prefs/rta/source", "/-stat/rtasourcex", "/-ha/00/index", "/", "/ch/*/mix/on", "/ch/01 x"] {
+            "/load", "/save", "/-action/goscene", "/-show/showfile/show/name", "/-show/showfile/scene/001/name", "/delete", "/shutdown", "/-prefs/ip/addr/0", "/-prefs/hardmute", "/-prefs/rta/source", "/-stat/rtasourcex", "/-ha/00/index", "/", "/ch/*/mix/on", "/ch/01 x"] {
             assert!(all().all(|d| !d.writable(bad)), "{bad}");
         }
         for bad in ["/-snap/07/name", "/-snap/index", "/-snap/name", "/-snap/load", "/-snap/save", "/-snap/delete", "/-action/initall", "/-prefs/lan/mode", "/-snapstore/01/scope"] {

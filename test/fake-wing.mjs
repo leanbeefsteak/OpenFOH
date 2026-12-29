@@ -127,7 +127,7 @@ function settings(size) {
 export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '127.0.0.1', port = 2223, whoAt = '/?' } = {}) {
   const desk = settings(model === 'ngc-full' ? 8 : 24), udp = dgram.createSocket('udp4');
   let listener; // one for the whole desk: the last to ask has it
-  const me = { desk, port, unknown: new Set(), wrote: [], silent: false, lose: 0, subscriptions: 0 };
+  const me = { desk, port, unknown: new Set(), wrote: [], silent: false, lose: 0, subscriptions: 0, members: {} }; // members: { '/dca/1': ['/ch/1'] }, as how the desk writes this down isn't known
   const send = (msg, to) => me.silent || udp.send(msg, to.port, to.address);
   /** What a strip shows: its own name, or that of the source it follows. */
   const shown = (a) => {
@@ -175,12 +175,20 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
     for (const m of Object.values(models)) for (const k of Object.keys(m)) delete desk[`${base}/${k}`];
     for (const [k, o] of Object.entries(structuredClone(models[desk[a].v] ?? {}))) desk[`${base}/${k}`] = o;
   }
-  const put = (a, v) => { const o = desk[a], was = o.v; o.v = v; if (a.endsWith('/mdl') && was !== v) load(a); };
+  const put = (a, v) => { const o = desk[a], was = o.v; o.v = v; if (a.endsWith('/mdl') && was !== v) load(a); if (a.endsWith('/mute')) hush(a); };
+  /** $mute of the strips that a mute silences: 1 by their own, 2 by a DCA or mute group. Returns what changed. */
+  const hush = (a) => { const by = a.slice(0, -5); return [by, ...(me.members[by] ?? [])].filter((b) => desk[`${b}/$mute`]).filter((b) => {
+    const is = desk[`${b}/$mute`], was = is.v;
+    is.v = desk[`${b}/mute`].v ? 1 : Object.entries(me.members).some(([k, l]) => l.includes(b) && desk[`${k}/mute`].v) ? 2 : 0;
+    return is.v !== was;
+  }).map((b) => `${b}/$mute`); };
   /** Someone at the desk changes something. */
   me.change = (a, v) => {
+    const seen = Object.fromEntries(Object.keys(desk).filter((k) => k.endsWith('/$mute')).map((k) => [k, desk[k].v]));
     put(a, fit(desk[a], v));
     tell(a);
-    const twin = a.replace(/\/(fdr|mute)$/, '/$$$1');
+    for (const k in seen) if (desk[k].v !== seen[k]) tell(k);
+    const twin = a.replace(/\/fdr$/, '/$$fdr');
     if (twin !== a && desk[twin]) { desk[twin].v = desk[a].v; tell(twin); }
   };
   me.shown = shown;

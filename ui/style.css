@@ -113,6 +113,9 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .mute { background: var(--mute-off); border-color: #7a1a20; }
 .solo { background: var(--solo-off); border-color: #6d6110; }
 .mute:disabled, .solo:disabled { opacity: .6; }
+.mute small { display: block; font-size: .65rem; line-height: 1; text-transform: none; white-space: nowrap; }
+.mute small:empty { display: none; }
+.mute.hushed { border: 2px dashed #ff8a8f; color: #fff; opacity: 1; }
 .mute[aria-pressed=true] { background: var(--mute); border-color: var(--mute); color: #fff; font-weight: 700; opacity: 1; }
 .solo[aria-pressed=true] { background: var(--solo); border-color: var(--solo); color: #111; font-weight: 700; }
 .lane { flex: 1; min-height: 90px; display: flex; gap: 2px; }

@@ -98,6 +98,8 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 
 **Scenes** are loaded with `ssrecall_ex scene_a 5` on the DM3 (0 to 99) and `ssrecallt_ex scene_a "4.00"` on the others (1.00 to 499.99), each with a list A and B. The commands are **confirmed** (Y3, Y7) for OSC. That RCP takes the same words is a **guess**. If not, the desk answers with an error and nothing happens.
 
+**Muted by a DCA.** A DCA that is off mutes its channels (Yamaha's CL5 manual). Where the desk tells who is in it (DM5, DM7, CL, QL), the page then writes `DCA 1` on the Mute button of a channel that is otherwise open. That the channel's own switch stays on is a **guess**. Who is in a mute group isn't told, so those can't be shown.
+
 **Solo.** If the desk is set so that a new cue ends the last one, it changes other switches by itself. That it tells us about those is a **guess**. If not, a Solo lamp can stay lit on the page. It only concerns what is heard in the monitors.
 
 **Colours.** DM3: Blue, Orange, Yellow, Purple, Cyan, Magenta, Red, Green, Off (CH, CM). Others: Blue, Orange, Yellow, Purple, SkyBlue, Pink, Red, Green, LightGreen, White, Off, and the desk itself says `OFF` (seen on a DM7, CH). The page has the X32's eight, so the nearest one is shown. On the DM3, choosing white does nothing.

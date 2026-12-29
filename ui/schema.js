@@ -82,6 +82,9 @@ export let sendOf;
 export let mainsOf;
 /** How many mute groups and DCAs a strip can join. */
 export let groupsOf;
+/** What else can silence a strip: silentAt is the address where a mixer says so itself. Without one the page works it out from the groups.
+ *  HARDMUTE: the setting without which a mute group presses the strips' own mutes, and then those already show it. */
+export let silentAt, HARDMUTE;
 
 /** Pages of settings: { title, rows, note, unit, per }, or with kind, count, base and extra one list of outputs with a source each. */
 export let ROUTING;
@@ -105,7 +108,7 @@ const NOTHING = {
   meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, rtaAt: empty, rtaName: () => 'another source', linkOf: none,
   inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, hasPad: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
   filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, EQBYPASS: false, EQSWITCH: true,
-  TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }),
+  TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
   ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
   parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, TEMPO: undefined,
 };
@@ -119,7 +122,7 @@ export function use(family, model = '') {
   ({
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed,
     meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, rtaAt, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
-    filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf,
+    filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
     ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
   } = { ...NOTHING, ...tables });
   return true;

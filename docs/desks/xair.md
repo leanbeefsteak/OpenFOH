@@ -68,7 +68,7 @@ All have 6 buses, 4 FX sends, 4 FX returns, 4 effect racks, 4 DCAs, 4 mute group
 - Names have up to 16 characters. **Reported** (S).
 - **Gains on the XR12 and XR16:** `/headamp/01` to `04` or `08` are the inputs with 48 V, and `17` to `24` the ones after them, −12 to 20 dB without 48 V. **Seen in the app**. On the 18-channel models 17 is the aux input and the rest do nothing.
 - **Key source** of gate and compressor: 0 self, 1 to 16 channels, 17 to 22 buses.
-- **A mute group** (`/config/mute/1` to `4`) presses the mute of every strip in it, so all those `mix/on` change and are reported. **But not when hard mute is on** (`/-prefs/hardmute`): then the mixer silences them inside and `mix/on` stays as it was. A program that only looks at `mix/on` shows such a channel as open. To be right it has to look at the group and the strip's `grp/mute` too. Both from S, which marks part of the second as assumed. OpenFOH doesn't look at hard mute yet.
+- **A mute group** (`/config/mute/1` to `4`) presses the mute of every strip in it, so all those `mix/on` change and are reported. **But not when hard mute is on** (`/-prefs/hardmute`): then the mixer silences them inside and `mix/on` stays as it was. A program that only looks at `mix/on` shows such a channel as open. To be right it has to look at the group and the strip's `grp/mute` too. S says both, and assumes that `mix/on` stays as it was. Behringer's [XR16 and X18 manual](https://www.adorama.com/col/productManuals/BEXR16.pdf) says the same from the user's side: with hard mutes on, a channel muted with its own button stays muted when its group is switched off. **A DCA that is off** takes its channels down like a fader at the bottom and leaves `mix/on` alone (**guess**). Sends before the fader may still be heard: the manual says that DCAs normally only control levels, and mute channels when DCA groups are switched on in the mute system (`/-prefs/dcamute`). OpenFOH writes `DCA 1` or `Group 2` on the Mute button of a channel that is otherwise open, and for a DCA the tooltip warns about those sends.
 
 ### Routing numbers
 
@@ -144,7 +144,7 @@ All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 
 1. Its name and model appear, and a fader, a mute and a name follow in both directions.
 2. **With nothing plugged in**, mic gain and 48 V of each socket next to X AIR Edit. On the XR12 and XR16 also the gain of every line input.
-3. A mute group, with hard mute off and then on: does the channel's mute change here? Then a linked pair of channels and one of buses.
+3. A mute group, with hard mute off and then on: does the channel's mute change here? A DCA, with `dcamute` off and on: does it, and is a send before the fader still heard? Then a linked pair of channels and one of buses.
 4. Save a snapshot in a spare number, load it and delete it.
 5. Meters and spectrum on the right strips, and whether they keep running for minutes.
 6. On an XR12: do channels 13 to 16 answer?

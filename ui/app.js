@@ -362,6 +362,20 @@ function preamp(s, f) {
 }
 const phantomAsk = (s) => ({ danger: true, confirmOn: `Turn on 48 V phantom power for ${s.short}? Mute the channel first to avoid a loud pop.` });
 
+/** Calls f with what cuts a strip besides its own mute, like "DCA 1", or with ''. */
+function silencer(s, f) {
+  const at = S.silentAt(s), { dca, mute } = S.groupsOf(s), bits = { dca: `${s.base}/grp/dca`, mute: `${s.base}/grp/mute` }, asked = new Set();
+  if (at) return bind(at, (v) => f(v ? 'DCA/Grp' : ''));
+  const causes = [...upTo(dca).map((i) => [`${S.DCA[i - 1].base}/on`, 0, 'dca', i, S.DCA[i - 1].short]), ...upTo(mute).map((i) => [`/config/mute/${i}`, 1, 'mute', i, `Group ${i}`])];
+  const draw = () => f(causes.find(([a, silent, kind, i]) => vals.get(a) === silent && vals.get(bits[kind]) & (1 << (i - 1)) && (kind === 'dca' || !S.HARDMUTE || vals.get(S.HARDMUTE)))?.[4] ?? '');
+  for (const [a, silent, kind] of causes) bind(a, (v) => {
+    // Which strips are in a DCA can take many questions, so only ask while one is off.
+    if (v === silent && !asked.has(kind)) { asked.add(kind); bind(bits[kind], draw); }
+    draw();
+  });
+  if (mute && S.HARDMUTE) bind(S.HARDMUTE, draw);
+}
+
 /** Input, processing switches and the three small graphs above a strip's name. */
 function stripTop(s) {
   const b = s.base, el = h('div', { class: 'top' });
@@ -395,8 +409,27 @@ function strip(s, bus = 0) {
   const mix = s.type === 'dca' ? s.base : `${s.base}/mix`;
   const send = bus && S.sendOf(s, S.TARGETS.find((t) => S.sendNo(t) === bus));
   const lvl = send ? send.level : `${mix}/fader`, on = send ? send.on : `${mix}/on`;
-  const mute = h('button', { class: 'mute', disabled: true, 'aria-label': `Mute ${s.short}`, onclick: () => set(on, vals.get(on) ? 0 : 1) }, 'Mute');
-  if (on) bind(on, (v) => { mute.disabled = !view.mutes; press(mute, !v); }); else mute.style.visibility = 'hidden'; // the X Air's sends can't be muted one by one
+  const mute = h('button', { class: 'mute', disabled: true, 'aria-label': `Mute ${s.short}`, onclick: () => set(on, vals.get(on) ? 0 : 1) }, 'Mute'), by = h('small');
+  mute.append(by);
+  let why = '', was, wait;
+  // The button stays the strip's own mute. It only says so when something else keeps an open strip silent.
+  const hush = () => {
+    const now = vals.get(on) && !wait ? why : '';
+    by.textContent = now;
+    mute.classList.toggle('hushed', !!now);
+    // On an X32 or X Air a DCA can leave the sends before the fader open. Nobody may take that microphone for dead.
+    mute.title = !now ? '' : S.HARDMUTE && !now.startsWith('Group') ? `${now} is off. Sends before the fader may still be heard.` : `Silenced by ${now}`;
+    mute.setAttribute('aria-label', `Mute ${s.short}${now && `. ${mute.title}`}`);
+  };
+  if (on && !bus) silencer(s, (x) => { why = x; hush(); });
+  if (on) bind(on, (v) => {
+    mute.disabled = !view.mutes;
+    press(mute, !v);
+    // A mixer that sums up all mutes counts this one too, and we only hear a moment later that it's gone.
+    if (v && was === 0 && S.silentAt(s)) { clearTimeout(wait); wait = setTimeout(() => { wait = 0; hush(); }, 2000); }
+    was = v;
+    hush();
+  }); else mute.style.visibility = 'hidden'; // the X Air's sends can't be muted one by one
   const sw = `/-stat/solosw/${S.nn(s.solo)}`;
   const solo = S.SOLOS && s.solo && h('button', { class: 'solo', disabled: true, 'aria-label': `Solo ${s.short}`, onclick: () => set(sw, vals.get(sw) ? 0 : 1) }, 'Solo');
   if (solo) bind(sw, (v) => { solo.disabled = false; press(solo, v); });
