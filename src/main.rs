@@ -1,5 +1,7 @@
-//! Faderway: a bridge between one X32/M32 mixer (OSC over UDP) and any number of browsers (WebSocket).
-//! The server knows no mixer parameters by name. The browser asks for addresses, the server fetches and caches them.
+//! OpenFOH: a bridge between one mixer and any number of browsers (WebSocket).
+//! The browser asks for addresses, the server fetches and caches them. What differs per mixer family is in desk/.
+
+mod desk;
 
 use axum::{
     Router,
@@ -12,75 +14,43 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use rosc::{OscMessage, OscPacket, OscType};
+use desk::{Desk, Event, Order, Port, Then, Val, pair_of};
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4},
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
-use tokio::{net::UdpSocket, sync::broadcast};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpStream, UdpSocket},
+    sync::{broadcast, mpsc},
+    time::{timeout, timeout_at},
+};
 
-const MIXER_PORT: u16 = 10023;
-const HTTP_PORT: u16 = 8032;
+const HTTP_PORT: u16 = 8032; // --port 8040 picks another
+const UDP_PORT: u16 = 7000;
 const OFFLINE_AFTER: Duration = Duration::from_secs(5);
 /// Meters arrive every 50 ms and ping replies every PING_EVERY, so this much silence means changes may have been lost.
 const DROPOUT: Duration = Duration::from_secs(1);
 const PING_EVERY: Duration = Duration::from_millis(400);
+/// Subscriptions run out after 10 s. Renewing every 4 s survives one lost packet.
+const RENEW_EVERY: Duration = Duration::from_secs(4);
+/// TCP keeps what it couldn't deliver and delivers it later, so after this much silence the connection is cut and made again.
+const TCP_SILENCE: Duration = Duration::from_secs(2);
 const RETRY_AFTER: Duration = Duration::from_millis(400);
 const MAX_TRIES: u8 = 5;
 /// After a change we read the value back, because UDP may have lost it and the mixer never echoes our own changes.
 const VERIFY_AFTER: Duration = Duration::from_millis(300);
 /// Moves delayed longer than this (a phone coming back into Wi-Fi range) are dropped instead of surprising the audience.
 const MAX_MOVE_DELAY_MS: i64 = 1000;
-const READS_PER_TICK: usize = 15;
+/// How long the mixer gets to finish a big change of its own (a scene, a stereo link) before everything is read again.
+const SETTLE: Duration = Duration::from_millis(1500);
 const MAX_QUEUE: usize = 20_000;
-
-#[derive(Clone, Debug, PartialEq)]
-enum Val {
-    Int(i32),
-    Float(f32),
-    Text(String),
-}
-
-impl Val {
-    fn from_osc(t: OscType) -> Option<Val> {
-        match t {
-            OscType::Int(i) => Some(Val::Int(i)),
-            OscType::Float(f) => Some(Val::Float(f)),
-            OscType::String(s) => Some(Val::Text(s)),
-            _ => None,
-        }
-    }
-    fn to_osc(&self) -> OscType {
-        match self {
-            Val::Int(i) => OscType::Int(*i),
-            Val::Float(f) => OscType::Float(*f),
-            Val::Text(s) => OscType::String(s.clone()),
-        }
-    }
-    fn to_json(&self) -> Value {
-        match self {
-            Val::Int(i) => json!(i),
-            Val::Float(f) => json!(f),
-            Val::Text(s) => json!(s),
-        }
-    }
-    /// Accept a browser value only if it has the type the mixer itself reported for that address.
-    fn same_type(&self, v: &Value) -> Option<Val> {
-        match self {
-            Val::Int(_) => Some(Val::Int(i32::try_from(v.as_i64()?).ok()?)),
-            Val::Float(_) => Some(Val::Float((v.as_f64()? as f32).clamp(0.0, 1.0))),
-            Val::Text(_) => Some(Val::Text(
-                v.as_str()?.chars().filter(|c| (' '..='~').contains(c)).take(12).collect(),
-            )),
-        }
-    }
-}
 
 #[derive(Clone)]
 enum Out {
@@ -92,20 +62,47 @@ enum Out {
 
 struct Mixer {
     ip: Option<Ipv4Addr>,
+    desk: Box<dyn Desk>,
     name: String,
     model: String,
     online: bool,
     last_heard: Instant,
+    renew_at: Instant,
     cache: HashMap<String, Val>,
     queue: VecDeque<String>,
     queued: HashSet<String>,
     pending: HashMap<String, (Instant, u8)>,
     verify: HashMap<String, Instant>,
+    /// What the mixer said about a setting while a browser was moving it, for desks that can't be asked again.
+    held: HashMap<String, Val>,
+    /// Everything has to be asked for at once, for desks that work that way.
+    read_all: bool,
+    /// Counts connections, so that nothing from an old one is taken for the new one.
+    session: u64,
+    new_first: bool,
+    /// What a mixer calls itself that answered but isn't supported.
+    stranger: String,
+    /// The way to a TCP desk.
+    link: Option<mpsc::UnboundedSender<Vec<u8>>>,
     found: BTreeMap<Ipv4Addr, (String, String)>,
     resync_at: Option<Instant>,
+    /// Some mixers send a scene's values by themselves, so an empty cache doesn't stop moves made on the old ones. This does, until everything is read again.
+    loading: bool,
+    /// Until then the desk's list (cues) is in motion: nothing about it is read, shown or changed.
+    list_at: Option<Instant>,
+}
+
+/// Where messages for the mixer go.
+#[derive(Clone)]
+enum To {
+    Udp(SocketAddrV4),
+    Tcp(mpsc::UnboundedSender<Vec<u8>>),
 }
 
 struct App {
+    http: u16,
+    /// Where answers to UDP questions arrive.
+    udp: u16,
     mixer: Mutex<Mixer>,
     socket: UdpSocket,
     out: broadcast::Sender<Out>,
@@ -114,7 +111,7 @@ struct App {
 
 impl Mixer {
     fn enqueue(&mut self, addr: &str) {
-        if self.queue.len() < MAX_QUEUE && !self.pending.contains_key(addr) && self.queued.insert(addr.to_string()) {
+        if self.queue.len() < MAX_QUEUE && self.desk.read(addr).is_some() && !self.pending.contains_key(addr) && self.queued.insert(addr.to_string()) {
             self.queue.push_back(addr.to_string());
         }
     }
@@ -124,28 +121,47 @@ impl Mixer {
         self.queued.clear();
         self.pending.clear();
         self.verify.clear();
+        self.held.clear();
         self.resync_at = None;
+        self.loading = false;
+        self.list_at = None;
     }
-    /// A different effect in a slot gives every parameter of that slot a new meaning.
-    fn forget_effect(&mut self, addr: &str) {
-        if let Some(slot) = addr.strip_suffix("/type").filter(|a| a.starts_with("/fx/")) {
-            let par = format!("{slot}/par/");
-            self.cache.retain(|a, _| !a.starts_with(&par));
-            self.verify.retain(|a, _| !a.starts_with(&par));
+    /// Is this part of a list whose items are moving right now?
+    fn is_moving(&self, addr: &str) -> bool {
+        self.list_at.is_some() && self.desk.list().is_some_and(|l| addr.starts_with(l))
+    }
+    fn forget_list(&mut self, list: &str) {
+        self.cache.retain(|a, _| !a.starts_with(list));
+        self.queue.retain(|a| !a.starts_with(list));
+        self.queued.retain(|a| !a.starts_with(list));
+        self.pending.retain(|a, _| !a.starts_with(list));
+        self.verify.retain(|a, _| !a.starts_with(list));
+        self.held.retain(|a, _| !a.starts_with(list));
+    }
+    fn holds(&self, addr: &str, want: &Value) -> bool {
+        self.cache.get(addr).is_some_and(|v| v.to_json() == *want)
+    }
+    /// What else changes on the mixer when this setting does: some settings are read again, and some no longer mean the same.
+    fn follow(&mut self, changed: &str) {
+        if let Some(old) = self.desk.replaces(changed) {
+            self.cache.retain(|a, _| !a.starts_with(&old));
+            self.verify.retain(|a, _| !a.starts_with(&old));
+            self.held.retain(|a, _| !a.starts_with(&old));
+        }
+        let at = Instant::now() + VERIFY_AFTER;
+        self.verify.extend(self.cache.keys().filter(|a| self.desk.also_changes(changed, a)).map(|a| (a.clone(), at)));
+    }
+    fn to(&self) -> Option<To> {
+        match self.desk.port() {
+            Port::Udp(port) => self.ip.map(|ip| To::Udp(SocketAddrV4::new(ip, port))),
+            Port::Tcp(_) => self.link.clone().map(To::Tcp),
         }
     }
-    /// Routing decides which mic preamp feeds a channel. An old answer could switch 48 V on for the wrong socket.
-    fn recheck_preamps(&mut self, changed: &str) {
-        if changed.ends_with("/config/source")
-            || changed.starts_with("/config/routing/")
-            || changed.starts_with("/config/userrout/in/")
-        {
-            let at = Instant::now() + VERIFY_AFTER;
-            let known: Vec<_> = self.cache.keys().filter(|a| a.starts_with("/-ha/")).cloned().collect();
-            self.verify.extend(known.into_iter().map(|a| (a, at)));
-        }
+    /// A move sent now might arrive much later, when the connection comes back to life.
+    fn is_stuck(&self) -> bool {
+        self.link.is_some() && self.last_heard.elapsed() > DROPOUT
     }
-    fn status(&self) -> String {
+    fn status(&self, http: u16, udp: u16) -> String {
         let found: Vec<_> =
             self.found.iter().map(|(ip, (n, m))| json!({"ip": ip.to_string(), "name": n, "model": m})).collect();
         let reach = self.ip.and_then(local_ip_towards).or_else(|| local_ip_towards(Ipv4Addr::new(192, 168, 0, 1)));
@@ -154,8 +170,11 @@ impl Mixer {
             "ip": self.ip.map(|i| i.to_string()),
             "name": self.name,
             "model": self.model,
+            "family": self.desk.family(),
             "found": found,
-            "url": reach.map(|i| format!("http://{i}:{HTTP_PORT}")),
+            "stranger": self.stranger,
+            "udp": udp,
+            "url": reach.map(|i| format!("http://{i}:{http}")),
         }})
         .to_string()
     }
@@ -168,10 +187,32 @@ impl App {
     fn tell(&self, o: Out) {
         let _ = self.out.send(o); // an error only means no browser is open
     }
-    async fn send(&self, to: Ipv4Addr, addr: &str, args: Vec<OscType>) {
-        let msg = OscPacket::Message(OscMessage { addr: addr.into(), args });
-        if let Ok(buf) = rosc::encoder::encode(&msg) {
-            let _ = self.socket.send_to(&buf, (to, MIXER_PORT)).await; // loss is handled by retry and verify
+    async fn send(&self, to: &To, messages: Vec<Vec<u8>>) {
+        for bytes in messages {
+            // Loss is handled by retry and verify, or for TCP by connecting again.
+            match to {
+                To::Udp(at) => drop(self.socket.send_to(&bytes, *at).await),
+                To::Tcp(link) => drop(link.send(bytes)),
+            }
+        }
+    }
+    fn tell_status(&self, m: &Mixer) {
+        self.tell(Out::Text(m.status(self.http, self.udp)));
+    }
+    /// The browsers forget everything and ask again.
+    fn start_again(&self, m: &mut Mixer) {
+        m.forget();
+        m.read_all = true;
+        self.tell(Out::Text(json!({"reset": true}).to_string()));
+    }
+    fn lost(&self, m: &mut Mixer) {
+        if m.online {
+            m.online = false;
+            m.forget();
+            if let Some(d) = desk::named(m.desk.family()) {
+                m.desk = d; // what it remembers may have changed by the time the mixer is back
+            }
+            self.tell_status(m);
         }
     }
 }
@@ -179,33 +220,8 @@ impl App {
 /// Which local address other devices on that network can reach us at. Sends nothing.
 fn local_ip_towards(ip: Ipv4Addr) -> Option<IpAddr> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    s.connect((ip, MIXER_PORT)).ok()?;
+    s.connect((ip, HTTP_PORT)).ok()?;
     Some(s.local_addr().ok()?.ip())
-}
-
-fn readable(a: &str) -> bool {
-    a.starts_with("/-ha/") || writable(a)
-}
-
-/// Only mix parameters. Leaves out scene load/delete, console preferences, the recorder and shutdown.
-fn writable(a: &str) -> bool {
-    const OK: [&str; 11] = [
-        "/ch/", "/auxin/", "/fxrtn/", "/bus/", "/mtx/", "/main/", "/dca/", "/fx/", "/config/", "/outputs/", "/headamp/",
-    ];
-    a.len() < 48
-        && a.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-')
-        && (OK.iter().any(|p| a.starts_with(p)) || a.starts_with("/-stat/solosw/"))
-}
-
-/// The other half of a possible stereo pair: /ch/03/x <-> /ch/04/x.
-fn pair_of(a: &str) -> Option<String> {
-    let mut p: Vec<String> = a.split('/').map(String::from).collect();
-    if !matches!(p.get(1)?.as_str(), "ch" | "auxin" | "fxrtn" | "bus" | "mtx") {
-        return None;
-    }
-    let n = p.get(2)?.parse::<u8>().ok().filter(|n| (1..99).contains(n))?;
-    p[2] = format!("{:02}", if n % 2 == 1 { n + 1 } else { n - 1 });
-    Some(p.join("/"))
 }
 
 async fn receive(app: Arc<App>) {
@@ -216,67 +232,104 @@ async fn receive(app: Arc<App>) {
             tokio::time::sleep(Duration::from_millis(5)).await;
             continue;
         };
-        let Ok((_, OscPacket::Message(msg))) = rosc::decoder::decode_udp(&buf[..n]) else { continue };
-        let from = *from.ip();
+        let (from, port) = (*from.ip(), Port::Udp(from.port()));
         let mut m = app.lock();
-        if msg.addr == "/xinfo" {
-            let text = |i: usize| match msg.args.get(i) {
-                Some(OscType::String(s)) => s.clone(),
-                _ => String::new(),
-            };
-            let who = (text(1), text(2));
-            let new = m.found.insert(from, who.clone()).as_ref() != Some(&who);
-            if m.ip == Some(from) {
-                (m.name, m.model) = who;
-            }
-            if new {
-                app.tell(Out::Text(m.status()));
-            }
-        }
-        if m.ip != Some(from) {
+        let mine = m.ip == Some(from);
+        let own = mine && (port == m.desk.port() || m.desk.any_source());
+        if mine && m.online && !own {
             continue;
         }
-        if m.online && m.last_heard.elapsed() > DROPOUT {
-            m.resync_at = Some(Instant::now());
-        }
-        m.last_heard = Instant::now();
-        if !m.online {
-            m.online = true;
-            m.forget();
-            app.tell(Out::Text(m.status()));
-            app.tell(Out::Text(json!({"reset": true}).to_string()));
-        }
-        if msg.addr.starts_with("/meters/") {
-            if let (Some(OscType::Blob(b)), Ok(id)) = (msg.args.into_iter().next(), msg.addr[8..].parse::<u8>())
-                && b.len() > 4
-            {
-                // Browser format: 4 bytes (meter set number, then padding), then little-endian floats.
-                let mut v = vec![id, 0, 0, 0];
-                v.extend_from_slice(&b[4..]);
-                app.tell(Out::Meters(v.into()));
+        let events = if own {
+            m.desk.decode(&buf[..n])
+        } else {
+            let Some(mut d) = desk::all().find(|d| d.port() == port) else { continue };
+            let events = d.decode(&buf[..n]);
+            if mine && m.link.is_none() && events.as_deref().is_some_and(knows_itself) {
+                m.desk = d; // the port that answers says which family this is
             }
-            continue;
+            events
+        };
+        let Some(events) = events else { continue };
+        for e in &events {
+            if let Event::Who { name, model } = e {
+                let who = (name.clone(), model.clone());
+                let new = m.found.insert(from, who.clone()).as_ref() != Some(&who);
+                if mine && (own || port == m.desk.port()) {
+                    (m.name, m.model) = who;
+                }
+                if new {
+                    app.tell_status(&m);
+                }
+            }
         }
-        if msg.addr == "/-show/prepos/current" {
-            m.resync_at = Some(Instant::now() + Duration::from_secs(1)); // probably a scene recall
+        if mine && (own || port == m.desk.port()) {
+            hear(&app, &mut m, events);
         }
-        if msg.args.len() != 1 || !readable(&msg.addr) {
-            continue;
+    }
+}
+
+fn knows_itself(events: &[Event]) -> bool {
+    events.iter().any(|e| matches!(e, Event::Who { .. }))
+}
+
+/// Something came from the mixer we are connected to, or connecting to.
+fn hear(app: &App, m: &mut Mixer, events: Vec<Event>) {
+    if let Some(Event::Stranger(name)) = events.first() && m.stranger != *name {
+        m.stranger.clone_from(name);
+        app.tell_status(m);
+    }
+    // Only Who, the answer to a probe, says for certain that this is the mixer. Without that nothing else makes sense.
+    if !m.online && !knows_itself(&events) {
+        return;
+    }
+    if m.online && m.last_heard.elapsed() > DROPOUT {
+        m.resync_at = Some(Instant::now());
+    }
+    m.last_heard = Instant::now();
+    if let Some(who) = events.iter().find_map(|e| if let Event::Who { name, model } = e { Some((name.clone(), model.clone())) } else { None }) {
+        (m.name, m.model) = who;
+    }
+    if !m.online {
+        m.online = true;
+        m.renew_at = Instant::now();
+        app.tell_status(m);
+        app.start_again(m);
+    }
+    for e in events {
+        match e {
+            Event::Who { .. } | Event::Stranger(_) => {}
+            Event::Meters(bytes) => app.tell(Out::Meters(bytes.into())),
+            Event::Done(what, ok) => app.tell(Out::Text(json!({"show": {"done": what, "ok": ok}}).to_string())),
+            Event::Reload { hold } => {
+                m.resync_at = Some(Instant::now() + SETTLE);
+                m.loading |= hold;
+            }
+            Event::Value(addr, val) if m.desk.readable(&addr) => learn(app, m, addr, val),
+            Event::Value(..) => {}
         }
-        let Some(val) = msg.args.into_iter().next().and_then(Val::from_osc) else { continue };
-        let asked = m.pending.remove(&msg.addr).is_some();
-        if m.verify.contains_key(&msg.addr) {
-            continue; // a browser is moving this right now and it will be read back, so an older value must not pull it
+    }
+}
+
+fn learn(app: &App, m: &mut Mixer, addr: String, val: Val) {
+    let asked = m.pending.remove(&addr).is_some();
+    if m.is_moving(&addr) {
+        return;
+    }
+    if m.verify.contains_key(&addr) {
+        if m.desk.read(&addr).is_none() {
+            m.held.insert(addr, val);
         }
-        let changed = m.cache.get(&msg.addr) != Some(&val);
-        if changed {
-            m.forget_effect(&msg.addr);
-            m.recheck_preamps(&msg.addr);
-            m.cache.insert(msg.addr.clone(), val.clone());
+        return; // a browser is moving this right now and it will be read back, so an older value must not pull it
+    }
+    let changed = m.cache.get(&addr) != Some(&val);
+    if changed {
+        m.follow(&addr);
+        if m.cache.insert(addr.clone(), val.clone()).is_some() && m.desk.is_link(&addr) {
+            m.resync_at = Some(Instant::now() + SETTLE);
         }
-        if asked || changed {
-            app.tell(Out::Val(0, msg.addr, val));
-        }
+    }
+    if asked || changed {
+        app.tell(Out::Val(0, addr, val));
     }
 }
 
@@ -284,26 +337,38 @@ async fn tick(app: Arc<App>) {
     let mut every = tokio::time::interval(Duration::from_millis(10));
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Real time, not tick counts: Windows stretches a 10 ms tick to about 16.
-    let (mut next_ping, mut next_renewal) = (Instant::now(), Instant::now());
+    let mut next_ping = Instant::now();
     loop {
         every.tick().await;
         let now = Instant::now();
         let mut reads = vec![];
-        let (ip, online) = {
+        let (to, probe, more) = {
             let mut m = app.lock();
+            let batch = m.desk.reads_per_tick();
+            // New questions get their share, or a mixer that ignores some would hold up all others. With one at a time they take turns.
+            m.new_first ^= batch > 0;
+            let new = if m.queue.is_empty() { 0 } else { (batch + usize::from(m.new_first)) / 2 };
             if m.online && now - m.last_heard > OFFLINE_AFTER {
-                m.online = false;
-                m.forget();
-                app.tell(Out::Text(m.status()));
+                app.lost(&mut m);
             }
             if m.online {
                 if m.resync_at.is_some_and(|t| t <= now) {
-                    m.forget();
-                    app.tell(Out::Text(json!({"reset": true}).to_string()));
+                    app.start_again(&mut m);
+                }
+                if m.list_at.is_some_and(|t| t <= now) {
+                    m.list_at = None;
+                    if let Some(list) = m.desk.list() {
+                        m.forget_list(list);
+                        app.tell(Out::Text(json!({"forget": list}).to_string()));
+                    }
                 }
                 let due: Vec<String> = m.verify.iter().filter(|(_, t)| **t <= now).map(|(a, _)| a.clone()).collect();
                 for a in due {
                     m.verify.remove(&a);
+                    if let Some(val) = m.held.remove(&a) {
+                        learn(&app, &mut m, a, val);
+                        continue;
+                    }
                     m.enqueue(&a);
                     if let Some(p) = pair_of(&a).filter(|p| m.cache.contains_key(p)) {
                         m.enqueue(&p); // a linked partner may have moved too
@@ -314,7 +379,7 @@ async fn tick(app: Arc<App>) {
                     .iter()
                     .filter(|(_, (t, _))| now - *t > RETRY_AFTER)
                     .map(|(a, (_, tries))| (a.clone(), *tries))
-                    .take(READS_PER_TICK)
+                    .take(batch - new)
                     .collect();
                 for (a, tries) in late {
                     if tries >= MAX_TRIES {
@@ -324,37 +389,43 @@ async fn tick(app: Arc<App>) {
                         reads.push(a);
                     }
                 }
-                while reads.len() < READS_PER_TICK {
+                while reads.len() < batch {
                     let Some(a) = m.queue.pop_front() else { break };
                     m.queued.remove(&a);
                     m.pending.insert(a.clone(), (now, 1));
                     reads.push(a);
                 }
             }
-            (m.ip, m.online)
+            let mut more = vec![];
+            if m.online && now >= m.renew_at {
+                m.renew_at = now + RENEW_EVERY;
+                more = m.desk.keep_alive();
+            }
+            if m.online && std::mem::take(&mut m.read_all) {
+                more.extend(m.desk.read_all());
+            }
+            more.extend(reads.iter().filter_map(|a| m.desk.read(a)));
+            let probe = (now >= next_ping && (m.online || m.link.is_some())).then(|| m.desk.probe());
+            (m.to().zip(m.ip), probe, more)
         };
-        if let Some(ip) = ip {
+        if let Some((to, ip)) = to {
             if now >= next_ping {
                 next_ping = now + PING_EVERY;
-                app.send(ip, "/xinfo", vec![]).await;
+                match probe {
+                    Some(probe) => app.send(&to, probe).await,
+                    None => probe_all(&app, ip).await,
+                }
             }
-            // Subscriptions run out after 10 s. Renewing every 4 s survives one lost packet.
-            if online && now >= next_renewal {
-                next_renewal = now + Duration::from_secs(4);
-                subscribe(&app, ip).await;
-            }
-            for a in reads {
-                app.send(ip, &a, vec![]).await;
-            }
+            app.send(&to, more).await;
         }
     }
 }
 
-async fn subscribe(app: &App, ip: Ipv4Addr) {
-    app.send(ip, "/xremote", vec![]).await;
-    for set in 1..=3 {
-        let args = vec![OscType::String(format!("/meters/{set}")), OscType::Int(0), OscType::Int(0), OscType::Int(1)];
-        app.send(ip, "/meters", args).await;
+/// Until a mixer answers, any family could be at that address.
+async fn probe_all(app: &App, ip: Ipv4Addr) {
+    let probes: Vec<_> = desk::all().filter_map(|d| if let Port::Udp(p) = d.port() { Some((p, d.probe())) } else { None }).collect();
+    for (port, probe) in probes {
+        app.send(&To::Udp(SocketAddrV4::new(ip, port)), probe).await;
     }
 }
 
@@ -381,7 +452,7 @@ async fn browser(app: Arc<App>, mut ws: WebSocket) {
     let mut stamp = tokio::time::interval(Duration::from_millis(200));
     stamp.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut rx = app.out.subscribe();
-    let hello = app.lock().status();
+    let hello = app.lock().status(app.http, app.udp);
     if ws.send(Message::Text(hello.into())).await.is_err() {
         return;
     }
@@ -434,52 +505,147 @@ fn vals_msg(vals: Map<String, Value>) -> Message {
     Message::Text(json!({"v": vals}).to_string().into())
 }
 
+/// Asks the mixer whether `a` still has this value, because the desk may move the items of its list without telling us.
+/// If not, or if no answer comes, the list is read again and the caller must not act.
+async fn unmoved(app: &App, a: &str, want: &Value) -> bool {
+    let ask = {
+        let mut m = app.lock();
+        let ask = m.to().filter(|_| m.online && m.list_at.is_none() && m.holds(a, want)).zip(m.desk.read(a));
+        m.cache.remove(a);
+        ask
+    };
+    if let Some((to, question)) = ask {
+        for i in 0..50 {
+            if i % 15 == 0 {
+                app.send(&to, vec![question.clone()]).await; // the question or its answer can get lost
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let m = app.lock();
+            if m.cache.contains_key(a) {
+                if m.holds(a, want) {
+                    return true;
+                }
+                break;
+            }
+        }
+    }
+    let mut m = app.lock();
+    m.list_at.get_or_insert(Instant::now()); // an item being added or deleted keeps its longer wait
+    if let Some(list) = m.desk.list() {
+        app.tell(Out::Text(json!({"forget": list, "stale": true}).to_string()));
+    }
+    false
+}
+
 /// Handle one browser message. Returns the values that are already known.
-async fn command(app: &App, id: u64, v: &Value, now: i64) -> Map<String, Value> {
+async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Value> {
     let mut known = Map::new();
     let late = v["t"].as_i64().is_some_and(|sent| now.saturating_sub(sent) > MAX_MOVE_DELAY_MS);
     if let Some(list) = v["get"].as_array() {
         let mut m = app.lock();
-        for a in list.iter().filter_map(Value::as_str).filter(|a| readable(a)) {
+        for a in list.iter().filter_map(Value::as_str) {
+            if !m.desk.readable(a) {
+                continue;
+            }
             match m.cache.get(a) {
                 Some(val) => {
                     known.insert(a.into(), val.to_json());
                 }
-                None if m.online => m.enqueue(a),
-                None => {} // coming online tells every browser to ask again
+                None if m.online && !m.is_moving(a) => m.enqueue(a),
+                None => {} // every browser is told to ask again once we're online or the list has settled
             }
         }
     }
     if let Some(list) = v["set"].as_array() {
         for item in list {
-            let Some(a) = item[0].as_str().filter(|a| writable(a)) else { continue };
-            let (ip, val) = {
+            let Some(a) = item[0].as_str() else { continue };
+            let which = {
+                let m = app.lock();
+                if !m.desk.writable(a) {
+                    continue;
+                }
+                m.desk.list_item(a).map(|n| (m.cache.get(&n).map_or(Value::Null, Val::to_json), n))
+            };
+            if let Some((seen, n)) = which
+                && !late
+                && !unmoved(app, &n, &seen).await
+            {
+                continue;
+            }
+            let (to, bytes) = {
                 let mut m = app.lock();
-                let (Some(ip), true) = (m.ip, m.online) else { break };
-                if late {
+                let (Some(to), true) = (m.to(), m.online) else { break };
+                if !m.desk.writable(a) {
+                    break; // another kind of mixer since we looked
+                }
+                if late || m.is_stuck() {
                     if let Some(val) = m.cache.get(a) {
                         known.insert(a.into(), val.to_json()); // show the browser where the control really is
                     }
                     continue;
                 }
-                let Some(val) = m.cache.get(a).and_then(|old| old.same_type(&item[1])) else { continue };
-                m.forget_effect(a);
-                m.recheck_preamps(a);
+                if m.loading {
+                    continue; // the reset that ends the loading puts the control right
+                }
+                let Some(val) = m.cache.get(a).and_then(|old| old.same_type(&item[1], m.desk.longest_name())) else { continue };
+                m.follow(a);
                 m.cache.insert(a.into(), val.clone());
                 m.verify.insert(a.into(), Instant::now() + VERIFY_AFTER);
-                app.tell(Out::Val(id, a.into(), val.clone()));
-                (ip, val)
+                m.held.remove(a); // said before this move, so no longer true
+                if m.desk.is_link(a) {
+                    m.resync_at = Some(Instant::now() + SETTLE);
+                }
+                let bytes = m.desk.write(a, &val);
+                app.tell(Out::Val(id, a.into(), val));
+                (to, bytes)
             };
-            app.send(ip, a, vec![val.to_osc()]).await;
+            app.send(&to, bytes).await;
+        }
+    }
+    let (order, family) = {
+        let m = app.lock();
+        (m.desk.order(v).filter(|_| !late), m.desk.family())
+    };
+    if let Some(Order { send, only_if, then }) = order {
+        let go = match &only_if {
+            Some((a, want)) => unmoved(app, a, want).await,
+            None => true,
+        };
+        let to = {
+            let mut m = app.lock();
+            let to = m.to().filter(|_| go && m.online && !m.is_stuck() && m.desk.family() == family);
+            let at = Instant::now() + SETTLE;
+            if to.is_some() {
+                match then {
+                    Then::Reload { hold } => {
+                        m.forget(); // refuses moves made on the old values until everything is read again
+                        m.resync_at = Some(at);
+                        m.loading = hold;
+                    }
+                    Then::ReadAgain(list) => m.verify.extend(list.into_iter().map(|a| (a, at))),
+                    Then::ListMoves => {
+                        m.list_at = Some(at);
+                        if let Some(list) = m.desk.list() {
+                            m.forget_list(list);
+                            app.tell(Out::Text(json!({"forget": list}).to_string()));
+                        }
+                    }
+                }
+            }
+            to
+        };
+        // Never repeated on its own: a second load would undo whatever was mixed since the first.
+        if let Some(to) = to {
+            app.send(&to, send).await;
         }
     }
     if let Some(ip) = v["connect"].as_str().and_then(|s| s.trim().parse::<Ipv4Addr>().ok()) {
-        connect(app, ip).await;
+        connect(app, ip, v["family"].as_str()).await;
     }
     if v["scan"] == true {
         // shortcut: only searches the network Windows treats as the main one; a VPN can hide a mixer, so typing the IP
         // always works. List every network adapter if that proves annoying.
-        app.send(Ipv4Addr::BROADCAST, "/xinfo", vec![]).await;
+        probe_all(app, Ipv4Addr::BROADCAST).await;
     }
     if v["resync"] == true {
         app.lock().resync_at = Some(Instant::now());
@@ -487,18 +653,74 @@ async fn command(app: &App, id: u64, v: &Value, now: i64) -> Map<String, Value> 
     known
 }
 
-async fn connect(app: &App, ip: Ipv4Addr) {
+/// A desk on TCP is only reached if its family is given. Otherwise every family on UDP is asked, whatever was picked.
+async fn connect(app: &Arc<App>, ip: Ipv4Addr, family: Option<&str>) {
     {
         let mut m = app.lock();
         m.forget();
         m.ip = Some(ip);
         m.online = false;
+        m.stranger.clear();
+        m.desk = family.and_then(desk::named).unwrap_or_else(desk::first);
+        m.session += 1;
+        m.link = None; // ends the old connection
         (m.name, m.model) = m.found.get(&ip).cloned().unwrap_or_default();
-        app.tell(Out::Text(m.status()));
+        app.tell_status(&m);
+        if let Port::Tcp(port) = m.desk.port() {
+            let (link, messages) = mpsc::unbounded_channel();
+            m.link = Some(link);
+            tokio::spawn(stream(app.clone(), m.session, SocketAddrV4::new(ip, port), messages));
+            return;
+        }
     }
     // The reply is what marks us online. Connecting only ever reads.
-    app.send(ip, "/xinfo", vec![]).await;
-    subscribe(app, ip).await;
+    probe_all(app, ip).await;
+}
+
+/// Keeps a TCP connection to one desk, until another mixer is chosen.
+async fn stream(app: Arc<App>, session: u64, at: SocketAddrV4, mut messages: mpsc::UnboundedReceiver<Vec<u8>>) {
+    let mut buf = [0u8; 4096];
+    loop {
+        let link = timeout(TCP_SILENCE, TcpStream::connect(at)).await;
+        {
+            let mut m = app.lock();
+            if m.session != session {
+                return;
+            }
+            if let Some(d) = desk::named(m.desk.family()) {
+                m.desk = d; // half a message from the last connection must not be joined to this one
+            }
+        }
+        while messages.try_recv().is_ok() {} // nothing meant for the last connection goes out on this one
+        if let Ok(Ok(mut link)) = link {
+            let _ = link.set_nodelay(true);
+            let mut heard = tokio::time::Instant::now();
+            loop {
+                tokio::select! {
+                    got = messages.recv() => {
+                        let Some(bytes) = got else { return };
+                        if !matches!(timeout(TCP_SILENCE, link.write_all(&bytes)).await, Ok(Ok(()))) { break }
+                    }
+                    got = timeout_at(heard + TCP_SILENCE, link.read(&mut buf)) => {
+                        let Ok(Ok(n @ 1..)) = got else { break };
+                        heard = tokio::time::Instant::now();
+                        let mut m = app.lock();
+                        if m.session != session { return }
+                        if let Some(events) = m.desk.decode(&buf[..n]) { hear(&app, &mut m, events); }
+                    }
+                }
+            }
+            let _ = link.set_zero_linger(); // throw away moves that were never delivered
+        }
+        {
+            let mut m = app.lock();
+            if m.session != session {
+                return;
+            }
+            app.lost(&mut m);
+        }
+        tokio::time::sleep(DROPOUT).await;
+    }
 }
 
 fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
@@ -508,41 +730,67 @@ fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let socket = UdpSocket::bind("0.0.0.0:0").await?;
+    let http = args.iter().skip_while(|a| *a != "--port").nth(1).and_then(|p| p.parse().ok()).unwrap_or(HTTP_PORT);
+    // Some desks only send to a port that is typed in on the desk, so ours stays the same if it can. The others answer to any port.
+    let udp: u16 = args.iter().skip_while(|a| *a != "--udp-port").nth(1).and_then(|p| p.parse().ok()).unwrap_or(UDP_PORT);
+    let socket = match UdpSocket::bind(("0.0.0.0", udp)).await {
+        Ok(s) => s,
+        Err(_) => UdpSocket::bind("0.0.0.0:0").await?,
+    };
     socket.set_broadcast(true)?;
     let app = Arc::new(App {
+        http,
+        udp: socket.local_addr()?.port(),
         mixer: Mutex::new(Mixer {
             ip: None,
+            desk: desk::first(),
             name: String::new(),
             model: String::new(),
             online: false,
             last_heard: Instant::now(),
+            renew_at: Instant::now(),
             cache: HashMap::new(),
             queue: VecDeque::new(),
             queued: HashSet::new(),
             pending: HashMap::new(),
             verify: HashMap::new(),
+            held: HashMap::new(),
+            read_all: false,
+            session: 0,
+            new_first: false,
+            stranger: String::new(),
+            link: None,
             found: BTreeMap::new(),
             resync_at: None,
+            loading: false,
+            list_at: None,
         }),
         socket,
         out: broadcast::channel(8192).0,
         next_id: AtomicU64::new(1), // 0 means the mixer itself
     });
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", HTTP_PORT))
-        .await
-        .map_err(|e| format!("Can't open port {HTTP_PORT}. Is Faderway already running? ({e})"))?;
+    let listener = match tokio::net::TcpListener::bind(("0.0.0.0", http)).await {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("Can't open port {http}. OpenFOH is probably already running: try http://localhost:{http} in your browser.\n({e})");
+            if !args.iter().any(|a| a == "--no-open") {
+                eprintln!("\nPress Enter to close this window.");
+                let _ = std::io::stdin().read_line(&mut String::new()); // a double-clicked window would vanish with the message
+            }
+            std::process::exit(1);
+        }
+    };
 
     tokio::spawn(receive(app.clone()));
     tokio::spawn(tick(app.clone()));
     if let Some(ip) = args.iter().find_map(|a| a.parse().ok()) {
-        connect(&app, ip).await;
+        connect(&app, ip, None).await;
     }
 
-    let here = format!("http://localhost:{HTTP_PORT}");
-    println!("Faderway is running. Leave this window open.\n\n  On this computer:  {here}");
+    let here = format!("http://localhost:{http}");
+    println!("OpenFOH is running. Leave this window open.\n\n  On this computer:  {here}");
     if let Some(ip) = local_ip_towards(Ipv4Addr::new(192, 168, 0, 1)) {
-        println!("  Phone or tablet:   http://{ip}:{HTTP_PORT}  (same Wi-Fi)");
+        println!("  Phone or tablet:   http://{ip}:{http}  (same Wi-Fi)");
     }
     println!("\nAnyone on this network can open that page and control the mixer, so use a private network.");
     if !args.iter().any(|a| a == "--no-open") {
@@ -554,6 +802,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/", get(|| async { page("text/html; charset=utf-8", include_str!("../ui/index.html")) }))
         .route("/app.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/app.js")) }))
         .route("/schema.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/schema.js")) }))
+        .route("/specs.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/specs.js")) }))
+        .route("/effects.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/effects.js")) }))
+        .route("/x32.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/x32.js")) }))
+        .route("/xair.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/xair.js")) }))
+        .route("/sq.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/sq.js")) }))
+        .route("/qu.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/qu.js")) }))
+        .route("/cq.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/cq.js")) }))
+        .route("/dlive.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/dlive.js")) }))
+        .route("/quold.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/quold.js")) }))
+        .route("/wing.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/wing.js")) }))
+        .route("/yamaha.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/yamaha.js")) }))
+        .route("/digico.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/digico.js")) }))
+        .route("/tiny.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/tiny.js")) }))
+        .route("/panels.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/panels.js")) }))
+        .route("/consoles.js", get(|| async { page("text/javascript; charset=utf-8", include_str!("../ui/consoles.js")) }))
         .route("/style.css", get(|| async { page("text/css; charset=utf-8", include_str!("../ui/style.css")) }))
         .route("/ws", get(upgrade))
         .with_state(app);
@@ -566,39 +829,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_mix_parameters_can_be_written() {
-        assert!(writable("/ch/01/mix/fader") && writable("/config/routing/OUT/1-4") && writable("/-stat/solosw/01"));
-        for bad in ["/load", "/delete", "/shutdown", "/-prefs/ip/addr/0", "/-ha/00/index", "/", "/ch/*/mix/on", "/ch/01 x"] {
-            assert!(!writable(bad), "{bad}");
-        }
-        assert!(readable("/-ha/00/index"));
-    }
-
-    #[test]
-    fn browser_values_must_match_the_mixers_type() {
-        let f = Val::Float(0.0);
-        assert_eq!(f.same_type(&json!(1)), Some(Val::Float(1.0))); // JavaScript writes 1.0 as 1
-        assert_eq!(f.same_type(&json!(7.5)), Some(Val::Float(1.0)));
-        assert_eq!(f.same_type(&json!("1")), None);
-        assert_eq!(Val::Int(0).same_type(&json!(0.5)), None);
-        assert_eq!(Val::Int(0).same_type(&json!(5_000_000_000i64)), None);
-        assert_eq!(Val::Text(String::new()).same_type(&json!("Käse\nlong name here")), Some(Val::Text("Kselong name".into())));
-    }
-
-    #[test]
     fn other_websites_are_refused() {
         assert!(origin_ok(Some("192.168.1.9:8032"), Some("http://192.168.1.9:8032")));
         assert!(origin_ok(Some("localhost:8032"), Some("http://localhost:8032")));
         assert!(!origin_ok(Some("localhost:8032"), Some("https://evil.example")));
         assert!(!origin_ok(Some("evil.example:8032"), Some("http://evil.example:8032"))); // DNS rebinding
         assert!(!origin_ok(None, None));
-    }
-
-    #[test]
-    fn stereo_partner() {
-        assert_eq!(pair_of("/ch/01/mix/fader").as_deref(), Some("/ch/02/mix/fader"));
-        assert_eq!(pair_of("/bus/16/eq/1/g").as_deref(), Some("/bus/15/eq/1/g"));
-        assert_eq!(pair_of("/main/st/mix/fader"), None);
-        assert_eq!(pair_of("/ch/00/x").as_deref(), None);
     }
 }

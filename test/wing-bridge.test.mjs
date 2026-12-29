@@ -1,0 +1,377 @@
+// cargo build --release, then: node --test test/wing-bridge.test.mjs
+// Starts OpenFOH against pretend WINGs, and checks that every setting arrives where it should and that every open page follows.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as S from '../ui/schema.js';
+import { fakeWing } from './fake-wing.mjs';
+import { sleep, until } from './wait.mjs';
+
+const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', COLOUR = '/ch/01/config/color', PORT = 8050, IP = '127.0.0.20', FULL = '127.0.0.21';
+const near = (a, b, by = 0.006) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= by : a === b);
+
+/** Every setting the screens can show or change on these strips, with the control it gets. */
+function settingsOf(list) {
+  const out = [], add = (base, rows) => rows.forEach(([a, , spec]) => out.push([base ? `${base}/${a}` : a, spec]));
+  for (const s of list) {
+    const dca = s.type === 'dca', { source = [], pre = [] } = S.inputOf(s) ?? {};
+    add(s.base, [['config/name', '', S.text], ['config/color', '', S.pick(Array(8).fill(''))], [dca ? 'fader' : 'mix/fader', '', S.level], [dca ? 'on' : 'mix/on', '', S.toggle()], ...source, ...pre]);
+    if (S.hasPan(s)) add(s.base, [['mix/pan', '', S.pan]]);
+    add(s.base, [...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s)]);
+    if (S.eqBands(s)) add(s.base, [['eq/on', '', S.toggle()]]);
+    for (let i = 1; i <= S.eqBands(s); i++) add(s.base, [[`eq/${i}/type`, '', S.eqTypes(s)], [`eq/${i}/f`, '', S.EQ.f], [`eq/${i}/g`, '', S.EQ.g], [`eq/${i}/q`, '', S.EQ.q]]);
+    for (const m of S.mainsOf(s) ?? []) add(s.base, [[m.level, '', S.level], [m.on, '', S.toggle()]]);
+    for (const t of S.targetsOf(s) ?? []) { const o = S.sendOf(s, t); add('', [[o.level, '', S.level], [o.on, '', S.toggle()], o.tap, ...(o.pan ? [[o.pan[0], '', S.pan]] : [])]); }
+    add('', [[`/-stat/solosw/${S.nn(s.solo)}`, '', S.toggle()]]);
+  }
+  return out;
+}
+const common = () => [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SOLO, ...S.TALKBACK, ...[...S.TALKS].flatMap((x) => [[`/-stat/talk/${x}`, '', S.toggle()], ...S.TALK.map(([a, l, spec]) => [`/config/talk/${x}/${a}`, l, spec]), [`/config/talk/${x}/destmap`, '', { kind: 'bits' }]]),
+  ...S.range(S.MUTES, (n) => [`/config/mute/${n}`, '', S.toggle()]), ...S.range(168, (n) => [[`${S.ampPath(n - 1)}/gain`, ...S.gainOf(0)], [`${S.ampPath(n - 1)}/phantom`, '', S.toggle()]]).flat()].map(([a, , spec]) => [a, spec]);
+
+test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
+  S.use('wing', 'WING Compact');
+  const mixer = fakeWing({ host: IP }), full = fakeWing({ host: FULL, model: 'ngc-full', name: 'Main, left', whoAt: '/*' });
+  mixer.desk['/ch/20/clink'].v = 0; // this one shows its own name
+  await Promise.all([mixer.ready, full.ready]);
+  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const server = spawn(exe, ['--no-open', '--port', `${PORT}`]);
+  t.after(() => { server.kill(); mixer.stop(); full.stop(); });
+  await new Promise((ready, fail) => {
+    server.on('error', fail);
+    server.on('exit', () => fail(new Error('OpenFOH did not start. Is another one running?')));
+    server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
+  });
+  const open = async () => {
+    const p = { v: {}, status: {}, stamp: 0, resets: 0, watch: [FADER, ON, NAME, COLOUR], heard: [] }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    ws.onmessage = ({ data }) => {
+      const m = JSON.parse(data);
+      if (m.t !== undefined) p.stamp = m.t;
+      if (m.status) p.status = m.status;
+      if (m.reset) p.resets++;
+      if (m.reset || m.status?.online) { p.v = {}; p.send({ get: p.watch }); }
+      if (m.v) { Object.assign(p.v, m.v); p.heard.push(m.v); }
+    };
+    p.send = (o) => ws.send(JSON.stringify(o));
+    p.press = (a, v) => { p.send({ set: [[a, v]], t: p.stamp }); p.v[a] = v; };
+    p.see = async (list, what = list[0], ms = 8000) => { p.watch = [...new Set([...p.watch, ...list])]; p.send({ get: list.filter((a) => p.v[a] === undefined) }); /* as the page does: a late answer with a value it has would undo a move */ await until(() => list.every((a) => p.v[a] !== undefined), `${what}: ${list.filter((a) => p.v[a] === undefined).slice(0, 5)}`, ms).catch((e) => { throw new Error(`${e.message} ${list.filter((a) => p.v[a] === undefined).slice(0, 8)}`); }); };
+    await new Promise((done) => { ws.onopen = done; });
+    t.after(() => ws.close());
+    return p;
+  };
+  const page = await open(), other = await open(), real = (a) => mixer.desk[a].v;
+
+  await t.test('connecting only reads', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    page.send({ connect: IP, family: 'wing' });
+    await until(() => page.status.online && page.v[NAME] !== undefined, 'connected');
+    assert.deepEqual([page.status.family, page.status.model, page.status.name], ['wing', 'WING Compact', 'WING one']);
+    assert.deepEqual([page.v[FADER], page.v[ON], page.v[NAME], page.v[COLOUR]], [0, 1, 'Mic 1', 2]); // borrowed from the source, as the desk shows it
+    assert.deepEqual([mixer.wrote, [...mixer.unknown]], [[], []]);
+  });
+
+  await t.test('every setting on every screen is answered, and offline mode starts at the same values', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const all = [...settingsOf(S.ALL), ...common()], values = new Map(), get = (a) => values.get(a) ?? S.start(a, get);
+    assert.ok(all.length > 9000, `${all.length}`);
+    for (let i = 0; i < all.length; i += 700) await page.see(all.slice(i, i + 700).map(([a]) => a), all[i][0]);
+    assert.deepEqual([...mixer.unknown], []);
+    for (const [i, [a, spec]] of all.entries()) {
+      if (i % 200 === 0) await sleep(1); // the pretend desk runs in here too, and a second of silence counts as a dropout
+      const v = page.v[a];
+      assert.ok(spec.kind === 'text' ? typeof v === 'string' : spec.kind === 'num' ? v >= 0 && v <= 1 : Number.isInteger(v) && v >= 0 && (spec.kind === 'bits' || v < (spec.names?.length ?? 2)), `${a} = ${v}`);
+      if (!/config\/(name|color)|headamp|ch\/20\/config\/link/.test(a)) assert.ok(near(v, get(a)), `${a}: the desk starts at ${v}, offline at ${get(a)}`);
+    }
+    assert.deepEqual(mixer.wrote, []);
+  });
+
+  await t.test('every control changes the desk, and is where it was put when it is read back', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const strips = ['ch1', 'ch40', 'aux8', 'bus16', 'main4', 'mtx8', 'dca16'].map((id) => S.ALL.find((s) => s.id === id));
+    const special = /\/(model|tool|mode|alt|link)$|config\/(name|color)$/; // these change other settings too, so they have their own tests
+    const all = [...settingsOf(strips), ...common()].filter(([a]) => !special.test(a) || a.startsWith('/config/talk'));
+    await sleep(500); // the pretend desk is silent while the lists above are made. If that takes over a second, the server reads everything again, as after any dropout
+    await page.see(all.map(([a]) => a), 'all', 15000);
+    const other_ = (spec, v) => (spec.kind === 'num' ? (v < 0.5 ? 0.7 : 0.2) : spec.kind === 'enum' ? (v + 1) % (spec.names.length - (spec.names.at(-1) === 'Something else')) : spec.kind === 'bits' ? 0b1000000001 : 1 - v);
+    const wrong = [];
+    for (let i = 0; i < all.length; i += 60) {
+      const part = all.slice(i, i + 60).filter(([a]) => !/eq\/\d\/type$/.test(a)).map(([a, spec]) => [a, other_(spec, page.v[a]), spec]), before = mixer.wrote.length;
+      for (const [a, v] of part) page.press(a, v);
+      await sleep(550);
+      for (const [a, v, spec] of part) {
+        // The outer EQ bands stop at 2 kHz and 50 Hz.
+        const want = /eq\/1\/f$/.test(a) ? Math.min(v, S.EQ.f.from(2000)) : v;
+        if (!near(page.v[a], want, 0.02) || !near(other.v[a] ?? page.v[a], page.v[a], 0.001)) wrong.push(`${a} (${spec.kind}): ${v} became ${page.v[a]}`);
+      }
+      assert.ok(mixer.wrote.length >= before + part.length, `${part[0][0]}: ${mixer.wrote.length - before} of ${part.length} arrived`);
+    }
+    assert.deepEqual([wrong, [...mixer.unknown]], [[], []]);
+    // Some places by name, from the document.
+    assert.deepEqual([real('/ch/40/in/conn/grp'), real('/aux/8/send/16/on'), real('/main/4/send/MX8/pre'), real('/dca/16/mute'), real('/io/in/C/48/vph'), real('/cfg/talk/B/B10'), real('/cfg/talk/B/B2'), real('/fx/1/mdl')], ['LCL', 1, 1, 1, 1, 1, 0, 'NONE']);
+    assert.deepEqual([real('/io/out/LCL/3/grp'), real('/io/out/LCL/3/in'), real('/io/out/A/48/grp'), real('/io/out/A/48/in')], ['BUS', 4, 'LCL', 1]);
+    assert.ok(Math.abs(real('/ch/1/fdr') + 2) < 0.1 && Math.abs(real('/ch/1/gate/thr') + 64) < 0.6 && Math.abs(real('/ch/1/in/set/dly') - 350) < 1);
+    assert.equal(real('/ch/1/in/set/dlymode'), 'MS');
+  });
+
+  await t.test('EQ types only exist where the desk has them', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const pressAll = async (list) => { for (const [a, v] of list) { page.press(a, v); await sleep(450); } };
+    await page.see(['/ch/01/eq/1/type', '/ch/01/eq/2/type', '/bus/16/eq/8/type'], 'types');
+    await pressAll([['/ch/01/eq/1/type', 0], ['/bus/16/eq/8/type', 14]]);
+    assert.deepEqual([real('/ch/1/eq/leq'), real('/bus/16/eq/heq')], ['PEQ', 'LR48']);
+    await pressAll([['/ch/01/eq/2/type', 1], ['/ch/01/eq/1/type', 2]]); // a middle band is always a bell, and the lowest can't be a high shelf
+    assert.deepEqual([page.v['/ch/01/eq/2/type'], page.v['/ch/01/eq/1/type'], [...mixer.unknown]], [0, 0, []]);
+  });
+
+  await t.test('a change at the desk shows on both pages, and ours on the other one', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    mixer.change('/ch/1/fdr', -10); mixer.change('/ch/1/mute', 1);
+    await until(() => [page, other].every((p) => near(p.v[FADER], 0.5) && p.v[ON] === 0), 'from the desk');
+    page.press(FADER, 0.75);
+    await until(() => near(other.v[FADER], 0.75) && Math.abs(real('/ch/1/fdr')) < 0.05, 'from the page');
+  });
+
+  await t.test('a dragged fader never jumps back', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    await sleep(500);
+    page.heard = [];
+    for (let i = 0; i <= 40; i++) { page.press(FADER, 0.3 + i / 100); await sleep(20); }
+    await sleep(700);
+    const back = page.heard.map((v) => v[FADER]).filter((v) => v !== undefined);
+    assert.ok(back.every((v) => near(v, 0.7, 0.002)), `${back}`);
+    assert.ok(near(other.v[FADER], 0.7, 0.002) && Math.abs(real('/ch/1/fdr') + 2) < 0.05);
+  });
+
+  await t.test('typing a name keeps the colour that was shown, and the source’s name comes back with it', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const [name, colour] = ['/ch/05/config/name', '/ch/05/config/color'];
+    await page.see([name, colour, '/ch/05/config/link', '/ch/05/config/source']);
+    assert.deepEqual([page.v[name], page.v[colour]], ['Mic 5', 2]);
+    page.press(name, 'Lead vocal');
+    await until(() => real('/ch/5/clink') === 0, 'its own name');
+    await sleep(500);
+    assert.deepEqual([mixer.shown('/ch/5/$name'), mixer.shown('/ch/5/$col'), page.v[name], page.v[colour]], ['Lead vocal', 5, 'Lead vocal', 2]);
+    page.press(colour, 1);
+    await until(() => real('/ch/5/col') === 9, 'red');
+    page.press('/ch/05/config/link', 1);
+    await until(() => page.v[name] === 'Mic 5' && page.v[colour] === 2, 'the source again');
+    page.press('/ch/05/config/source', 6);
+    await until(() => page.v[name] === 'Mic 6', 'another source’s name');
+    mixer.change('/ch/5/in/conn/in', 7);
+    await until(() => page.v[name] === 'Mic 7' && page.v['/ch/05/config/source'] === 7, 'changed at the desk');
+    page.press('/ch/05/config/color', 0); // the desk has no "off"
+    await until(() => page.v[colour] === 2, 'springs back');
+    // Every colour that can be chosen comes back as itself.
+    for (const c of [1, 2, 3, 4, 5, 6, 7]) { page.press('/dca/01/config/color', c); await page.see(['/dca/01/config/color']); page.press('/dca/01/config/color', c); await sleep(450); assert.equal(page.v['/dca/01/config/color'], c); }
+  });
+
+  await t.test('a name changed at the desk is followed, also after one was typed here', async () => {
+    await page.see(['/ch/20/config/name', '/ch/21/config/name', '/ch/21/config/link']);
+    mixer.change('/ch/20/name', 'Snare');
+    await until(() => page.v['/ch/20/config/name'] === 'Snare', 'its own name');
+    page.press('/ch/21/config/name', 'Tom');
+    await until(() => page.v['/ch/21/config/link'] === 0, 'no longer the source’s name');
+    await sleep(500);
+    mixer.change('/ch/21/name', 'Floor tom');
+    await until(() => page.v['/ch/21/config/name'] === 'Floor tom', 'renamed at the desk');
+  });
+
+  await t.test('48 V goes to the preamp that feeds the channel, also when nobody told us that it was changed', async () => {
+    const strip = S.CH[21], at = S.ampAt(strip), amp = () => S.ampOf(strip, at.map((a) => page.v[a]));
+    await page.see(at);
+    mixer.change('/io/altsw', 0); page.press('/ch/22/config/source', 24 + 8 + 5); page.press('/ch/22/config/alt', 0);
+    await until(() => real('/ch/22/in/conn/grp') === 'A' && page.v['/config/alt'] === 0, 'AES50 A 5');
+    await sleep(500); // read back
+    assert.equal(amp(), 28);
+    await page.see([`${S.ampPath(amp())}/phantom`]);
+    mixer.desk['/io/in/A/5/vph'].v = 0;
+    const resets = page.resets;
+    page.send({ resync: true });
+    await until(() => page.resets > resets && page.v['/headamp/028/phantom'] === 0, 'read again');
+    assert.equal(amp(), 28);
+    page.press(`${S.ampPath(amp())}/phantom`, 1);
+    await until(() => real('/io/in/A/5/vph') === 1, '48 V');
+    mixer.steal();
+    mixer.change('/ch/22/in/conn/grp', 'B'); mixer.change('/ch/22/in/conn/in', 7);
+    await until(() => amp() === 24 + 48 + 6, 'the new source', 5500);
+    mixer.steal();
+    mixer.change('/ch/22/in/set/altsrc', 1);
+    await until(() => amp() === -1 && page.v['/ch/22/config/alt'] === 1, 'the alternative input plays', 5500);
+    page.press('/ch/22/config/alt', 0);
+    await until(() => real('/ch/22/in/set/altsrc') === 0, 'the main input again');
+    mixer.steal();
+    mixer.change('/io/altsw', 1);
+    await until(() => amp() === -1, 'all on the alternative inputs', 5500);
+    mixer.change('/io/altsw', 0);
+  });
+
+  await t.test('another scene is noticed, even if every message about it got lost', async () => {
+    await page.see(['/ch/09/mix/fader']);
+    mixer.steal();
+    mixer.change('/ch/9/fdr', -10); mixer.desk['/$ctl/lib/$actidx'].v = 4;
+    await until(() => near(page.v['/ch/09/mix/fader'], 0.5), 'the new level', 8000);
+  });
+
+  await t.test('models and tools can be chosen', async () => {
+    const list = [['/ch/23/dyn/mode', 1, '/ch/23/dyn/mdl', 'EXP'], ['/bus/05/dyn/model', 9, '/bus/5/dyn/mdl', '76LA'], ['/ch/24/preamp/tool', 3, '/ch/24/flt/mdl', 'AP2']];
+    await page.see(list.map(([a]) => a));
+    for (const [a, v] of list) page.press(a, v);
+    await until(() => list.every(([, , a, v]) => real(a) === v), 'on the desk');
+    await sleep(2300);
+    await until(() => list.every(([a, v]) => page.v[a] === v), 'on the page');
+    assert.equal(page.v['/ch/23/dyn/mode'], 1);
+    mixer.unknown.clear();
+  });
+
+  await t.test('with solo in place, nobody is muted by a solo from here', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const solo = '/-stat/solosw/03';
+    await page.see([solo]);
+    mixer.change('/cfg/solo/mode', 'SIP');
+    await sleep(200);
+    page.press(solo, 1);
+    await until(() => page.v[solo] === 0, 'springs back');
+    assert.equal(real('/ch/3/$solo'), 0);
+    mixer.change('/cfg/solo/mode', 'STUDIO');
+    await sleep(200);
+    page.press(solo, 1);
+    await until(() => real('/ch/3/$solo') === 1, 'solo');
+  });
+
+  await t.test('another model has other controls, and nothing of the old one is left', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const [thr, mode, model] = ['/ch/02/gate/thr', '/ch/02/gate/mode', '/ch/02/gate/model'], dyn = '/ch/02/dyn/thr';
+    await page.see([thr, mode, model, dyn]);
+    page.press(mode, 4);
+    await until(() => real('/ch/2/gate/mdl') === 'DUCK' && page.v[model] === 1 && page.v[thr] !== undefined, 'a ducker');
+    page.press(mode, 0);
+    await until(() => real('/ch/2/gate/mdl') === 'GATE' && real('/ch/2/gate/ratio') === '1:2' && page.v[model] === 0 && page.v[mode] === 0, 'a gate again');
+    page.press(model, 6);
+    await until(() => real('/ch/2/gate/mdl') === 'WAVE' && page.v[model] === 6 && page.v[thr] === undefined, 'the wave designer');
+    const wrote = mixer.wrote.length;
+    page.press(thr, 0.3); // a page can't do this, but another program could
+    await sleep(2600);
+    assert.equal(mixer.wrote.length, wrote);
+    mixer.change('/ch/2/dyn/mdl', 'LA');
+    await until(() => page.v['/ch/02/dyn/thr'] === undefined || page.v[dyn] === undefined, 'forgotten');
+    mixer.change('/ch/2/gate/mdl', 'GATE'); mixer.change('/ch/2/dyn/mdl', 'COMP');
+    await until(() => page.v[thr] !== undefined && page.v[dyn] !== undefined, 'known again');
+    // Loading a scene changes many at once.
+    const resets = page.resets;
+    for (let n = 1; n <= 40; n++) for (const [k, m] of [['gate', 'LA'], ['dyn', 'LA'], ['eq', 'SOUL']]) mixer.change(`/ch/${n}/${k}/mdl`, m);
+    await sleep(2500);
+    assert.ok(page.resets > resets && page.resets <= resets + 2, `${page.resets - resets} resets`);
+    for (let n = 1; n <= 40; n++) for (const [k, m] of [['gate', 'GATE'], ['dyn', 'COMP'], ['eq', 'STD']]) mixer.change(`/ch/${n}/${k}/mdl`, m);
+    await until(() => page.v[thr] !== undefined, 'back');
+    assert.deepEqual([...mixer.unknown].filter((a) => !/\/ch\/2\/(gate|dyn)\//.test(a)), []); // asked before the new model was known
+    mixer.unknown.clear();
+  });
+
+  await t.test('effects show the controls of the loaded model', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const par = (n, i) => `/fx/${n}/par/${S.nn(i)}`, type = (n) => `/fx/${n}/type`, code = (c) => S.effectsFor(1).indexOf(`w-${c}`);
+    const wrong = [];
+    await page.see([type(1), par(1, 1)]);
+    for (const c of ['HALL', 'CHAMBER', 'ST-DL', 'GEQ', 'DEQ3']) {
+      page.press(type(1), code(c));
+      await until(() => real('/fx/1/mdl') === c, c);
+      const list = S.EFFECTS[`w-${c}`][1].map(([name, spec], i) => [par(1, i + 1), spec, name]).filter(([, , name]) => c === 'DEQ3' ? /Mix|Band 1 (thr|rat|mode)/.test(name) : c === 'CHAMBER' ? /Mix|Pre|Size|level/.test(name) : c === 'ST-DL' ? /Mix|Time|Mode|Factor|Offset|Feedback/.test(name) : true);
+      await sleep(2300); // everything is read again 1.5 s after the new model showed itself
+      await page.see(list.map(([a]) => a), c);
+      for (const [a, spec, name] of list) {
+        const to = spec.kind === 'num' ? 0.4 : spec.kind === 'enum' ? spec.names.length - 1 : 1;
+        page.press(a, to);
+        await sleep(20);
+        list.find((x) => x[0] === a).push(to);
+        if (page.v[a] === undefined) wrong.push(`${c} ${name}`);
+      }
+      await sleep(600);
+      for (const [a, , name, to] of list) if (!near(page.v[a], to, 0.02)) wrong.push(`${c} ${name}: ${to} became ${page.v[a]}`);
+    }
+    assert.deepEqual(wrong, []);
+    page.press(type(1), 0);
+    await until(() => real('/fx/1/mdl') === 'NONE', 'nothing');
+    mixer.unknown.clear();
+  });
+
+  await t.test('settings that aren’t allowed, wrong types and late moves never reach the desk', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    await sleep(800);
+    const wrote = mixer.wrote.length;
+    mixer.unknown.clear();
+    page.send({ set: [['/$ctl/OSC/ronly', 1], ['/$syscfg/tcplock', 1], ['/ch/1/fdr', 1], ['/ch/*/mix/on', 0], ['/ch/41/mix/on', 0], ['/config/alt', 1], ['/config/solo/mode', 2], ['/ch/01/config/autoalt', 1], [ON, 'x'], [ON, -1], [ON, 5], [FADER, '1'], ['/fx/1/mdl', 'HALL'], ['/shutdown', 1]], t: page.stamp });
+    page.send({ set: [[ON, 1 - page.v[ON]]], t: page.stamp - 1500 });
+    page.send({ snap: ['load', 1], t: page.stamp }); page.send({ recall: ['scene', 1], t: page.stamp });
+    await sleep(900);
+    assert.deepEqual([mixer.wrote.slice(wrote), [...mixer.unknown]], [[], []]);
+    await until(() => page.v[ON] === 1 - real('/ch/1/mute'), 'the page is right');
+  });
+
+  await t.test('a desk that is locked against OSC puts the controls back', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    mixer.desk['/$ctl/OSC/ronly'].v = 1;
+    page.press(FADER, 0.9);
+    await until(() => near(page.v[FADER], 0.7, 0.002), 'springs back');
+    mixer.desk['/$ctl/OSC/ronly'].v = 0;
+  });
+
+  await t.test('it takes the only subscription back', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    mixer.steal();
+    mixer.change('/ch/1/fdr', -20); // nobody is told
+    await sleep(4600);
+    mixer.change('/ch/1/fdr', -30);
+    await until(() => [page, other].every((p) => near(p.v[FADER], 0.25)), 'heard again');
+    await sleep(11000); // longer than it lasts
+    mixer.change('/ch/1/fdr', -10);
+    await until(() => [page, other].every((p) => near(p.v[FADER], 0.5)), 'still heard');
+  });
+
+  await t.test('a dropout loses nothing, and what was moved in it is not sent afterwards', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    mixer.silent = true;
+    await sleep(1300);
+    mixer.change('/ch/1/fdr', -5); mixer.desk['/ch/1/gate/mdl'].v = 'GATE';
+    mixer.silent = false;
+    await until(() => [page, other].every((p) => near(p.v[FADER], 0.625)), 'read again');
+    mixer.silent = true;
+    await until(() => !page.status.online, 'gone', 8000);
+    const wrote = mixer.wrote.length;
+    page.press(FADER, 0.1);
+    mixer.change('/ch/1/mute', 0);
+    mixer.silent = false;
+    await until(() => page.status.online && page.v[ON] === 1 && near(page.v[FADER], 0.625), 'back', 8000);
+    await sleep(500);
+    assert.equal(mixer.wrote.length, wrote);
+  });
+
+  await t.test('with one message in five lost, the page still ends up right', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    mixer.lose = 0.2;
+    page.send({ resync: true });
+    await sleep(300);
+    const list = settingsOf([S.CH[6], S.BUS[2]]).map(([a]) => a);
+    page.watch = [FADER];
+    page.send({ get: list });
+    await until(() => list.filter((a) => page.v[a] === undefined).length < list.length / 50, 'nearly all').catch((e) => { throw new Error(`${e.message} ${list.filter((a) => page.v[a] === undefined)}`); }); // five tries each
+    for (let i = 0; i < 20; i++) { page.press('/ch/07/mix/fader', i / 20); await sleep(100); }
+    mixer.lose = 0;
+    await sleep(2500);
+    page.v = {};
+    await page.see(['/ch/07/mix/fader', ...list]);
+    const v = page.v['/ch/07/mix/fader'], db = real('/ch/7/fdr');
+    assert.ok(near(v, S.level.from(db), 0.002), `${v} is not ${db} dB`);
+  });
+
+  await t.test('the full size desk introduces itself at another address and has 8 preamps', async () => {
+    page.watch = other.watch = [FADER, ON, NAME, '/headamp/007/gain', '/headamp/008/gain', '/headamp/024/gain'];
+    page.send({ connect: FULL, family: 'wing' });
+    await until(() => page.status.online && page.status.ip === FULL && page.v['/headamp/024/gain'] !== undefined && page.v['/headamp/007/gain'] !== undefined, 'the other one');
+    assert.deepEqual([page.status.model, page.status.name, page.v['/headamp/008/gain']], ['WING', 'Main, left', undefined]);
+    const wrote = mixer.wrote.length;
+    page.press(FADER, 0.75);
+    await until(() => Math.abs(full.desk['/ch/1/fdr'].v) < 0.05, 'a move');
+    assert.equal(mixer.wrote.length, wrote);
+  });
+});

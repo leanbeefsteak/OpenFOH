@@ -1,0 +1,104 @@
+// What the Yamaha DM3, DM5, DM7, CL, QL and TF have. Sources, and which facts are guesses: docs/desks/yamaha.md. Not yet tried on a real mixer.
+// The other half is src/desk/yamaha.rs, and the pretend mixer is test/fake-yamaha.mjs.
+import { nn, range, lin, log, pick, toggle, level } from './specs.js';
+
+const made = {};
+export const tables = (model) => (made[model] ??= tablesFor(model));
+
+const cl = (inputs, mixes) => ({ inputs, stereos: 8, mixes, matrices: 8, dcas: 16, mutes: 8 }), tf = (inputs) => ({ inputs, stereos: 2, returns: 2, mixes: 20, matrices: 4, dcas: 8, mutes: 6, monitors: 0 });
+/** By the names that yamaha.rs gives them, whatever the desk writes. A desk that is none of these, nor a DM, is refused there. */
+const CLQL = { CL1: cl(48, 24), CL3: cl(64, 24), CL5: cl(72, 24), QL1: cl(32, 16), QL5: cl(64, 16) }, TF = { TF1: tf(32), TF3: tf(40), TF5: tf(40), 'TF-RACK': tf(32) };
+
+function tablesFor(model) {
+  // "DM7 Compact" or "DM7C".
+  const [, series = '7', more = ''] = /DM(\d)(.*)/i.exec(model) ?? [], compact = /C/i.test(more), dm3 = series === '3';
+  const clql = !!CLQL[model], tf = !!TF[model], big = !dm3 && !clql && !tf; // big: DM5 and DM7
+  const { inputs, stereos = 0, returns = 0, mixes, matrices, dcas, mutes = 12, monitors = 1 } = CLQL[model] ?? TF[model] ?? (dm3 ? { inputs: 16, stereos: 1, returns: 2, mixes: 6, matrices: 2, dcas: 0, mutes: 6 }
+    : series === '5' ? { inputs: compact ? 48 : 60, mixes: 24, matrices: 12, dcas: 12 } : { inputs: compact ? 72 : 120, mixes: 48, matrices: 12, dcas: 24, monitors: 2 });
+
+  // ---- Strips. The order decides the solo numbers, as in yamaha.rs ----
+  let solos = 0;
+  /** `first`: matrices count on from 101 here, because the page tells send targets apart by their number. */
+  const strips = (type, n, short, first = 1) => range(n, (i) => ({ id: `${type}${i}`, type, n: first + i - 1, base: `/${type}/${nn(i)}`, short: typeof short === 'string' ? `${short} ${i}` : short[i - 1], solo: tf ? undefined : ++solos }));
+  const CH = strips('ch', inputs, 'Ch'), AUX = strips('auxin', stereos, stereos > 1 ? 'Stereo in' : ['Stereo in']), FXR = strips('fxrtn', returns, 'FX return'), BUS = strips('bus', mixes, tf ? 'Aux' : 'Mix'), MTX = strips('mtx', matrices, 'Matrix', 101);
+  /** The TF calls it SUB, but its parameters say Mono. There inputs have a send to it, so it needs a number of its own too. */
+  const [MAIN, ...others] = strips('main', big ? 2 : 1, big ? ['Main A', 'Main B'] : ['Main']), MONO = strips('mono', +(clql || tf), [tf ? 'Sub/Mono' : 'Mono'], 201);
+  const MAINS = [MAIN, ...others, ...MONO], DCA = strips('dca', dcas, 'DCA');
+  const ALL = [...CH, ...AUX, ...FXR, ...BUS, ...MTX, ...MAINS, ...DCA];
+  /** Only something to send to. How the desk numbers the effects' own faders is unclear, so opening one shows a fader that stays grey. n: sendNo adds 6, and that mustn't be the number of a mix. */
+  const FXS = range(returns, (i) => ({ id: `fxsend${i}`, type: 'fxsend', n: mixes - 6 + i, base: `/fxsend/${nn(i)}`, short: `FX ${i}` }));
+  const TARGETS = tf ? [...BUS, ...FXS, ...MONO] : [...BUS, ...MTX, ...FXS], NOFX = TARGETS.filter((t) => t.type !== 'fxsend');
+  const single = (s) => ['ch', 'bus', 'mono'].includes(s.type), input = (s) => ['ch', 'auxin', 'fxrtn'].includes(s.type);
+  const layers = (list, name, per) => Object.fromEntries(range(Math.ceil(list.length / per), (i) => { const l = list.slice((i - 1) * per, i * per); return [`${name} ${list.indexOf(l[0]) + 1}–${list.indexOf(l.at(-1)) + 1}`, l]; }));
+
+  // ---- Inputs and filters ----
+  const slope = (n) => pick(range(n, (i) => `${i * 6} dB/oct`));
+  const FILTERS = [
+    ['preamp/hpon', 'Low cut', toggle()], ['preamp/hpf', 'Frequency', { ...log(20, 2000, 'Hz'), step: 0.02 }], ['preamp/hpslope', 'Slope', slope(4)],
+    ['preamp/lpon', 'High cut', toggle()], ['preamp/lpf', 'High cut frequency', { ...log(20, 20000, 'Hz'), step: 0.02 }], ['preamp/lpslope', 'High cut slope', slope(2)],
+  ];
+
+  const [low, high] = series === '5' ? [0, 64] : [-6, 66], GAIN = ['Mic gain', { ...lin(low, high, 'dB'), step: 1 / (high - low) }];
+
+  const hasAmp = (s) => (big && s.type === 'ch') || (clql && ['ch', 'auxin'].includes(s.type));
+  const processed = (s) => big && ['ch', 'bus', 'mtx'].includes(s.type), eqBands = (s) => (processed(s) ? (s.type === 'ch' ? 4 : 8) : 0);
+  const EQ = { f: log(20, 20000, 'Hz'), g: lin(-18, 18, 'dB'), q: log(0.1, 16) }, LOW = pick('Bell', 'Low shelf'), HIGH = pick('Bell', 'High shelf');
+
+  // ---- Listening ----
+  const monitor = (i, name) => [
+    [`/config/monitor/${i}/on`, name, toggle()], [`/config/monitor/${i}/level`, `${name} level`, level], [`/config/monitor/${i}/interrupt`, 'Solo takes over', toggle()],
+    ...(dm3 ? [['/config/monitor/1/mono', 'Mono', toggle()], ['/config/monitor/1/main1', 'Hear main', toggle()], ...range(6, (n) => [`/config/monitor/1/mix${n}`, `Hear mix ${n}`, toggle()]),
+      ...range(2, (n) => [`/config/monitor/1/mtx${n}`, `Hear matrix ${n}`, toggle()]), ['/config/monitor/1/rec1', 'Hear recorder', toggle()], ['/config/monitor/1/usb1', 'Hear USB', toggle()]]
+      : [[`/config/monitor/${i}/dimmer`, 'Dimmer', toggle()], ...(big ? [[`/config/monitor/${i}/phones`, 'Phones follow level', toggle()]] : [])]),
+  ];
+
+  const scenes = big ? { min: 1, max: 499.99, step: 0.01 } : { min: +!dm3, max: dm3 ? 99 : clql ? 300 : 100, step: 1 };
+  const sceneNote = big ? ' Numbers can have two decimals, such as 4.50.' : dm3 ? '' : ' Scene 0 can only be loaded at the desk, because it can hold the factory settings and reset the whole mix.';
+
+  return {
+    NAMES: tf ? 64 : 8, SOLOS: solos, MUTES: mutes,
+    SNAPSHOTS: { load: { ...scenes, ...(!clql && { lists: ['A', 'B'] }) }, note: `The names of the scenes aren’t shown here.${sceneNote}` },
+    CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, ALL, TARGETS,
+    LAYERS: dm3 ? { 'Ch 1–16': CH, 'Stereo/FX': [...AUX, ...FXR], 'Mix/Mtx': [...BUS, ...MTX], Main: MAINS }
+      : { ...layers(CH, 'Ch', 24), ...(stereos && { [returns ? 'Stereo/FX' : 'Stereo in']: [...AUX, ...FXR] }), ...layers(BUS, tf ? 'Aux' : 'Mix', 24), Matrix: MTX, Main: MAINS, DCA },
+    LEVELS: [...(clql ? [] : [['Channels', CH], ['Stereo in', AUX], ['FX returns', FXR]]), [tf ? 'Auxes' : 'Mixes', BUS], ['Matrices', MTX], ...(clql ? [] : [['Main', MAINS]])].filter(([, l]) => l.length),
+    meterOf: (s) => {
+      const set = (clql ? { bus: 4, mtx: 5 } : { ch: 1, auxin: 2, fxrtn: 3, bus: 4, mtx: 5, main: 6, mono: 7 })[s.type], i = s.base.split('/')[2] - 1;
+      return set && ([1, 4, 5, 7].includes(set) ? [set, i] : [set, i * 2, i * 2 + 1]); // stereo strips have two
+    },
+    hasName: (s) => s.type !== 'fxsend', hasColour: (s) => s.type !== 'fxsend', hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
+
+    // All but the DM3 and TF have a gain per channel, whichever socket it plays, and don't say anything about 48 V.
+    inputOf: (s) => (hasAmp(s) ? { source: [], pre: big ? [['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')]] : [] } : undefined),
+    ampOf: (s) => (hasAmp(s) ? s.solo : -1), ampPath: (n) => `${ALL[n - 1].base}/preamp`, gainOf: () => GAIN, sourceName: () => 'Input',
+    // The DM3 numbers its preamps by socket and doesn't say which channel plays which socket. So they are on a page of their own.
+    ROUTING: dm3 ? [{ title: 'Mic preamps', unit: 'Input', per: 2, note: 'These are the desk’s own input sockets, whichever channel plays them.', rows: range(16, (i) => [
+      [`/headamp/${nn(i)}/gain`, 'Mic gain', { ...lin(0, 64, 'dB'), step: 1 / 64 }], [`/headamp/${nn(i)}/phantom`, '48 V phantom', toggle(), { danger: true, confirmOn: `Turn on 48 V phantom power for input socket ${i}? Mute its channel first to avoid a loud pop.` }]]).flat() }] : [],
+    filterFor: (s) => (processed(s) ? FILTERS : []),
+    // Only the first and last band can be something else than a bell.
+    EQ, EQBYPASS: true, eqBands, eqTypes: (s, i) => (i === 1 ? LOW : i === eqBands(s) ? HIGH : undefined), eqShape: (type, i) => (type ? (i === 1 ? 1 : 4) : 2),
+
+    targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, fxrtn: NOFX, bus: MTX, main: MTX, mono: MTX })[s.type],
+    sendOf: (s, t) => {
+      const at = `${s.base}/${{ bus: 'mix', mtx: 'mtx', fxsend: 'fx', mono: 'mono' }[t.type]}/${t.base.split('/')[2]}`;
+      return { level: `${at}/level`, on: `${at}/on`, pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
+    },
+    // The CL, QL and TF don't say what goes to the mains, only the pan, which is on the strip.
+    mainsOf: (s) => ((big || dm3) && (input(s) || s.type === 'bus') ? MAINS.map((to, i) => ({ to, level: 'mix/fader', on: `mix/st${i + 1}`, pan: single(s) ? 'mix/pan' : null, lamp: dm3 ? 'ST' : 'AB'[i] })) : null),
+    groupsOf: (s) => ({ mute: 0, dca: (big && ['ch', 'bus', 'mtx'].includes(s.type)) || (clql && s.type !== 'dca') ? dcas : 0 }),
+
+    MONITOR: range(monitors, (i) => monitor(i, monitors > 1 ? `Monitor ${i}` : 'Monitor')).flat(),
+    SOLO: dm3 ? [] : range(monitors, (i) => { const cue = monitors > 1 ? `Cue ${'AB'[i - 1]}` : 'Cue'; return [[`/config/cue/${i}/on`, `${cue} out`, toggle()], [`/config/cue/${i}/level`, `${cue} level`, level]]; }).flat(),
+
+    start(a) {
+      // Yamaha doesn't list where the bands start. These only spread them out for offline mode.
+      const band = /^\/(\w+)\/\d+\/eq\/(\d)\/\w+$/.exec(a), hz = band?.[1] === 'ch' ? [125, 1000, 4000, 10000] : [63, 125, 250, 500, 1000, 2000, 4000, 10000];
+      if (band) return { f: EQ.f.from(hz[band[2] - 1]), g: 0.5, q: EQ.q.from(1.4) }[a.split('/').at(-1)] ?? 0;
+      const last = a.split('/').at(-1), out = /^\/(bus|mtx|dca|fxrtn)\//.test(a);
+      return {
+        name: '', color: 4, fader: out ? 0.75 : 0, pan: 0.5, level: a.startsWith('/config') ? 0.75 : 0, on: 1, st1: +!a.startsWith('/bus'), st2: +!a.startsWith('/bus'),
+        hpf: FILTERS[1][2].from(80), lpf: FILTERS[4][2].from(16000), hpslope: 1, lpslope: 1, interrupt: 1, main1: 1, gain: dm3 || clql ? 0 : GAIN[1].from(0),
+      }[last] ?? 0;
+    },
+  };
+}

@@ -1,0 +1,74 @@
+# Behringer WING, WING Compact and WING Rack
+
+Family `wing`. **Not tried on a real desk.** Checked only against a pretend mixer that was written from the document below.
+
+## Sources
+
+- **[Doc]** *WING Remote Protocols*, V3.0.6-27 for firmware 3.0.6, by Patrick-Gilles Maillot, "authorized by Behringer to publish and maintain this", on the maker's own server: https://cdn-media.empowertribe.com/f255e02a7d164692b3ac2aff862cfcad/WING%20Remote%20Protocols%20FW%203.0.6.pdf
+- **[MVA]** Notes from a real WING with firmware 3.1: https://github.com/jocsansa/MVA
+- **[MCP]** Notes from a newer firmware: https://github.com/cuotos/wing-mcp
+- **[Comp]** Bitfocus Companion's module, which lists WING, Compact and Rack for one and the same protocol: https://github.com/bitfocus/companion-module-behringer-wing
+- **[lib]** Notes on discovery: https://docs.rs/crate/libwing/latest/source/Discovery.md
+
+Everything below is **confirmed by [Doc]** unless it says otherwise. Things marked **guess** are not used for anything that could change the sound by surprise.
+
+## Transport
+
+- OSC over UDP, port 2223, one message per packet, no bundles, types `i`, `f`, `s`, `b`, at most 32 kB. The answer goes to the port that asked.
+- All models have the same addresses. Differences: preamps on the desk itself (8 on the full size WING, 24 on Compact and Rack), and `/ch/N/main/5` to `8` on the Rack, which feed its headphone outputs.
+- Who is there: `/?` gives `/? ,s "WING,192.168.1.71,PGM,ngc-full,NO_SERIAL,1.07.2-…"` (address, name, model, serial, firmware). On firmware 3.1 the same text came from the address `/*` [MVA], so both are accepted. Models seen: `ngc-full` and `wing` (full size), `wing-compact`, `wing-rack`, `wing-bk` [Comp, lib]. The WING is sold in grey and black [Doc], so `wing-bk` is taken to be the black full size one: **guess**, on the safe side, because it only hides local preamps 9 to 24.
+- Searching uses another port: `WING?` to UDP 2222 [lib, Doc]. Whether a broadcast of `/?` to 2223 is answered: **guess**. So a WING may have to be added by its address.
+- Asking: the address without a value. Answers:
+  - names and lists `,s` the text
+  - numbers with decimals `,sff` text, position from 0 to 1, value: `/ch/1/fdr ,sff "-3.0" 0.675 -3.0`
+  - whole numbers `,sfi` text, position, number. On firmware 3.1 the last one was the number minus its lowest value [MVA], so the text is used
+- `/ch/1/in/conn ,s "*"` gives everything saved under it as one text: `grp=LCL,in=1,altgrp=OFF,altin=1`.
+- Setting: `,f` with the real value (`/ch/2/fdr ,f -3.0` gives −3 dB in the document's own example), `,i`, or `,s` with the value as text. Several at once: `/ch/1 ,s "fdr=4,mute=1"`. −1 on a switch toggles it: never used here.
+- A setting sent over OSC is not reported back to the one who sent it. Errors come as `/* ,s "NODE NOT FOUND"` and the like.
+- Changes by others: `/*s` subscribes for 10 seconds, to messages with the same shape as answers. **There is one OSC subscription on the whole desk, and the last one to ask has it.** Another OSC program takes it from OpenFOH until OpenFOH asks again, at most 4 seconds later. What changed in between is not seen until it is read again. WING Edit and CoPilot use another protocol and don't count.
+- Every 4 seconds, spread out, these are read anyway, because a stale value could do harm: the input, the main/alt switches and `clink` of every channel and aux (48 V and names), `/io/altsw`, the solo mode, and `/$ctl/lib/$actidx`, the number of the loaded scene. When that number changes, everything is read again. Loading the same scene twice, or a snapshot that isn't in the open show, doesn't change it.
+- The desk can refuse OSC changes: `/$ctl/OSC/ronly`, on its Setup screen under Remote. Reading still works, and controls spring back.
+
+## Settings used
+
+`lin a:b` is an even scale, `log a:b` a logarithmic one. Faders and send levels run from −144 (off) to +10 dB, in 1024 steps. The document's positions (−3 dB = 0.675, 3 dB = 0.825) are the page's own scale.
+
+| Strips | Address | Notes |
+|---|---|---|
+| Channels 1–40 | `/ch/N` | |
+| Aux 1–8 | `/aux/N` | no gate or filter, another kind of compressor |
+| Buses 1–16 | `/bus/N` | 8 band EQ, compressor, delay |
+| Mains 1–4 | `/main/N` | as a bus |
+| Matrices 1–8 | `/mtx/N` | as a bus |
+| DCAs 1–16 | `/dca/N` | `fdr`, `mute`, `$solo`, `name` (8 characters), `col` |
+| Mute groups 1–8 | `/mgrp/N/mute` | |
+
+- **Every strip:** `fdr`, `mute` 0/1, `pan` lin −100:100, `$solo` 0/1, `name` (16 characters), `col` 1 to 12.
+- **Names on channels and aux:** with `clink` 1 the desk shows the name and colour of the connected source, and `$name` and `$col` say what is shown. That changes to those two are reported: **guess**, so they are read again when the source or `clink` changes. A name typed here sends `clink 0`, the new name and the colour that was shown, so that nothing visible gets lost. The icon then is the strip's own as well.
+- **Colours:** 1 grey blue, 2 medium blue, 3 dark blue, 4 turquoise, 5 green, 6 olive, 7 yellow, 8 orange, 9 red, 10 coral, 11 pink, 12 mauve. Newer firmware has up to 18 [MCP].
+- **Input** `in/set/`: `inv` 0/1, `trim` lin −18:18, `srcauto`, `altsrc`, `dlymode` M/FT/MS/SMP, `dly` (0.5 to 500 in ms), `dlyon`. Buses, mains and matrices have the same delay in `dly/on`, `mode`, `dly`. The page shows every delay in ms (343 m/s, 1.125 ft/ms and 48 kHz are our own conversion). Setting one also sets the unit to ms, in the same message. `in/conn/`: `grp`, `in`, `altgrp`, `altin`.
+- **Filter** `flt/`: `lc` 0/1, `lcf` log 20:2000, `lcs` 6/12/18/24, `hc`, `hcf` log 50:20000, `hcs` 6/12.
+- **Gate** `gate/`: `on`, `mdl`. For the models GATE and DUCK: `thr` lin −80:0, `range` lin 3:60, `att` lin 0:120, `hld` lin 1:200, `rel` 4:4000. GATE also has `acc` lin 0:100 and `ratio` 1:1.5, 1:2, 1:3, 1:4, gate. Key: `gatesc/type` OFF/LP12/HP12/BP, `f` log 20:20000, `q` log 0.44:10.
+- **EQ** `eq/`: `on`, `mdl`. For the model STD: `lg lf lq leq`, `1g 1f 1q` to `4…` (6 on buses, mains and matrices), `hg hf hq heq`. The middle bands have no type on the desk, so the page shows them as bells. Gain lin −15:15, frequency log 20:20000 (low band to 2000, high band from 50), Q log 0.44:10. Types of the low and high band: PEQ, SHV; also CUT on aux, buses, mains and matrices; and BW6 to LR48 on buses, mains and matrices.
+- **Compressor** `dyn/`: `on`, `mdl`. For the models COMP and EXP: `mix` lin 0:100, `gain` lin −6:12, `thr` lin −60:0, `ratio` 1.1 to 100, `knee` 0 to 5, `det` PEAK/RMS, `att` lin 0:120, `hld` lin 1:200, `rel` log 4:4000, `env` LIN/LOG, `auto`. Key: `dynsc/type`, `f`, `q`.
+- **Inserts:** `preins/on`, `preins/ins`, `postins/on`, `postins/ins` (NONE, FX1 to FX16), and on channels `postins/mode` FX/AUTO_X/AUTO_Y.
+- **To the mains:** channel, aux, bus: `main/1..4/on`, `lvl`. **To buses:** channel, aux: `send/1..16/on`, `lvl`, `mode` PRE/POST/GRP, `pan`. **To matrices:** bus, main: `send/MX1..MX8/on`, `lvl`, `pre`. Does a send's own `pan` do anything while `plink` is 1: **guess** (no).
+- **Preamps:** `/io/in/LCL/1..24` and `/io/in/A|B|C/1..48`: `g` lin −3:45.5, `vph` 0/1. A channel shows a preamp only if its `grp` is one of these, and `srcauto`, `altsrc` and `/io/altsw` are all 0. What the automatic and global switches do exactly isn't explained in [Doc].
+- **Solo:** `/cfg/solo/mode` LIVE, STUDIO or SIP. SIP is solo in place, which mutes the others for the audience, so with SIP or an unknown mode no solo is switched on from here.
+- **Listening:** `/cfg/mon/1..2` and `/cfg/solo`. **Talkback:** `/cfg/talk/A|B/$on`, `mode`, `mondim`, `busdim`, `B1..B16`, `MX1..MX8`, `M1..M4`.
+- **Routing:** `/io/out/<group>/<n>/grp` and `in`. Groups LCL and AUX 8, A, B and C 48, SC 32, USB 48, CRD and MOD 64, REC 4, AES 2. What 1 to 32 of the source group BUS stand for (left and right of 16 buses?): **guess**, so the page only shows the number.
+- **Effects:** `/fx/1..16/mdl`, `fxmix` lin 0:100, and the model's own controls by name (`/fx/1/125` in [Doc]'s example). The table is in `ui/wing.js` and the server reads the same table. Left out because [Doc] has a mistake or a gap in their range: `mult` of HALL, `g` of ENHANCE, `bandsel` of C5-CMB, `mid` of DELUXE, and the preset list and two buttons of VSS3. A value outside [Doc]'s range is not shown, and then it can't be changed either.
+
+A gate, EQ, compressor or filter model that isn't listed above keeps its own on/off switch, but its controls stay empty: their names mean something else. When another model is loaded, everything is read again.
+
+Things that take two settings go out as one message, so the desk never has half of it: source group and number, delay unit and time, all talkback destinations. Changing from the ducker to an expander sends the model first and then the ratio. That a model keeps its ratio when it comes back: **guess**, but the ratio is sent either way.
+
+## Documented, but not possible yet
+
+- **Meters.** They need a TCP connection to port 2222 that asks for them, and then come over UDP to a port of your choice.
+- **Scenes.** `/$ctl/lib/$actionidx` and `$action GO` load a scene of the show that is open on the desk. There is no way to save or delete one, and the full list of names needs the description of the node (`?`), whose layout isn't given.
+- **Which DCA or mute group a strip is in.** It is kept in `tags`. `#D1` to `#D16` are for the DCAs, but how several tags are separated and what mute groups use isn't written.
+- **Mutes from a DCA or mute group.** `$mute` 0 to 2 shows them. The page has no place for it.
+- **Sends** from channels to matrices and from bus to bus, and `pre`, `plink`, `pon`.
+- Controls of the other EQ, gate, compressor and filter models, aux compressors, process order, the EQ before the sends, EQ mix and tilt, width, balance, icons, and the Rack's `main/5..8`.
+- System, network, surface and preference settings (`/$syscfg`, `/$ctl` …) are never read or written, except that the scene number is read.

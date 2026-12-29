@@ -1,0 +1,118 @@
+// node --test test/yamaha.test.mjs
+// Compares what the screens use for the Yamahas with the pretend mixer, which was written from docs/desks/yamaha.md. Whether every setting reaches
+// the right place on the desk is checked in yamaha-bridge.test.mjs, because yamaha.rs decides that.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as S from '../ui/schema.js';
+import { parameters } from './fake-yamaha.mjs';
+
+const count = (desk, path) => Object.keys(desk).filter((k) => k.startsWith(`MIXER:Current/${path} `)).length;
+
+for (const [model, layers] of [['DM3', 4], ['DM5', 7], ['DM5 Compact', 6], ['DM7', 10], ['DM7C', 8]]) {
+  test(`${model}: it has the strips, sends, mute groups and DCAs of the desk`, () => {
+    assert.ok(S.use('yamaha', model));
+    const desk = parameters(model), dm3 = model === 'DM3';
+    const own = { InCh: S.CH.length, StInCh: S.AUX.length * 2, FxRtnCh: S.FXR.length * 2, Mix: S.BUS.length, Mtrx: S.MTX.length, St: S.ALL.filter((s) => s.type === 'main').length * 2, DCA: S.DCA.length };
+    for (const [kind, n] of Object.entries(own)) assert.equal(n, count(desk, `${kind}/Fader/Level`), kind);
+    assert.equal(S.TARGETS.length, (count(desk, 'InCh/ToMix/Level') + count(desk, 'InCh/ToMtrx/Level') + count(desk, 'InCh/ToFx/Level')) / S.CH.length);
+    assert.equal(S.groupsOf(S.CH[0]).dca, count(desk, 'InCh/DCA/Assign') / S.CH.length);
+    assert.equal(S.MUTES, count(desk, 'MuteGrpCtrl/On'));
+    for (const [s, kind] of [[S.CH[0], 'InCh'], [S.BUS[0], 'Mix'], [S.MTX[0], 'Mtrx']]) assert.equal(S.eqBands(s) * count(desk, `${kind}/Fader/On`), count(desk, `${kind}/PEQ/Band/Freq`));
+    assert.deepEqual(S.ALL.map((s) => s.solo), S.ALL.map((_, i) => i + 1));
+    assert.equal(S.SOLOS, S.ALL.length);
+    for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo)]) assert.equal(new Set(list).size, list.length);
+    assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
+    assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL)); // every strip can be reached
+    assert.deepEqual([S.RACKS, S.gateFor(S.CH[0]).length, S.compFor(S.CH[0]).length], [0, 0, 0]);
+  });
+
+  test(`${model}: each strip has its own place in the right meter set`, () => {
+    S.use('yamaha', model);
+    const desk = parameters(model), banks = { 1: 'InCh', 2: 'StInCh', 3: 'FxRtnCh', 4: 'Mix', 5: 'Mtrx', 6: 'St' }, used = new Set();
+    for (const s of S.ALL.filter((x) => x.type !== 'dca')) {
+      const [set, ...at] = S.meterOf(s);
+      for (const i of at) { assert.ok(i < count(desk, `${banks[set]}/Fader/On`), `${s.id}`); assert.ok(!used.has(`${set} ${i}`)); used.add(`${set} ${i}`); }
+    }
+    assert.equal(used.size, Object.values(banks).reduce((n, b) => n + count(desk, `${b}/Fader/On`), 0));
+  });
+}
+
+for (const [model, layers] of [['CL1', 7], ['CL3', 8], ['CL5', 8], ['QL1', 7], ['QL5', 8], ['TF1', 7], ['TF3', 7], ['TF5', 7], ['TF-RACK', 7]]) {
+  test(`${model}: strips, sends, groups and meters are those of the desk`, () => {
+    assert.ok(S.use('yamaha', model));
+    const desk = parameters(model), tf = model.startsWith('TF'), n = (path) => count(desk, path), of = (type) => S.ALL.filter((s) => s.type === type).length;
+    assert.deepEqual([of('ch'), of('auxin') * 2, of('fxrtn') * 2, of('bus'), of('mtx'), of('main') * 2 + of('mono'), of('dca')],
+      [n('InCh/Fader/Level'), n('StInCh/Fader/Level'), n('FxRtnCh/Fader/Level'), n('Mix/Fader/Level'), n('Mtrx/Fader/Level'), n('St/Fader/Level') + n('Mono/Fader/Level'), n('DCA/Fader/Level')]);
+    const sends = (kind, to) => to.reduce((sum, t) => sum + n(`${kind}/${t}/Level`), 0) / n(`${kind}/Fader/Level`);
+    for (const [type, kind] of [['ch', 'InCh'], ['auxin', 'StInCh'], ...(tf ? [['fxrtn', 'FxRtnCh'], ['mono', 'Mono']] : [['mono', 'St']]), ['bus', 'Mix'], ['main', 'St']]) assert.equal(S.targetsOf(S.ALL.find((s) => s.type === type)).length, sends(kind, ['ToMix', 'ToMtrx', 'ToFx', 'ToMono']), kind);
+    assert.ok(!S.targetsOf(S.MTX[0]) && !S.targetsOf(S.DCA[0]) && S.CH.every(S.canSend) && S.AUX.every(S.canSend));
+    for (const [type, kind] of [['ch', 'InCh'], ['auxin', 'StInCh'], ['bus', 'Mix'], ['mtx', 'Mtrx'], ['main', 'St'], ['mono', 'St']]) assert.equal(S.groupsOf(S.ALL.find((s) => s.type === type)).dca, n(`${kind}/DCA/Assign`) / n(`${kind}/Fader/Level`), kind);
+    assert.deepEqual([S.MUTES, S.SOLOS], [n('MuteMaster/On'), tf ? 0 : S.ALL.length]);
+    assert.ok(S.ALL.every((s, i) => s.solo === (tf ? undefined : i + 1)));
+    for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo), S.CH.slice(0, 1).flatMap((s) => S.TARGETS.map((t) => S.sendOf(s, t).level))]) assert.equal(new Set(list).size, list.length);
+    assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
+    assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL));
+    assert.equal(S.NAMES, desk['MIXER:Current/InCh/Label/Name 0 0'].longest);
+    // Nothing that these desks don't offer.
+    assert.ok(S.ALL.every((s) => !S.eqBands(s) && !S.filterFor(s).length && !S.gateFor(s).length && !S.compFor(s).length && !S.mainsOf(s) && !S.hasPhantom(S.ampOf(s, []))) && !S.ROUTING.length && !S.RACKS);
+    assert.deepEqual(S.ALL.filter((s) => S.ampOf(s, []) >= 0).map((s) => S.ampPath(S.ampOf(s, []))), tf ? [] : [...S.CH, ...S.AUX].map((s) => `${s.base}/preamp`));
+    assert.deepEqual([S.MONITOR.length > 0, S.SOLO.length > 0], [!tf, !tf]);
+    // Meters: every strip on the Meters page has one, and each its own place.
+    const banks = { 1: 'InCh', 2: 'StInCh', 3: 'FxRtnCh', 4: 'Mix', 5: 'Mtrx', 6: 'St', 7: 'Mono' }, metered = S.ALL.filter((s) => S.meterOf(s)), used = metered.flatMap((s) => { const [set, ...at] = S.meterOf(s); return at.map((i) => `${set} ${i}`); });
+    assert.deepEqual(new Set(S.LEVELS.flatMap(([, l]) => l)), new Set(metered));
+    assert.deepEqual(new Set(metered.map((s) => s.type)), new Set(tf ? ['ch', 'auxin', 'fxrtn', 'bus', 'mtx', 'main', 'mono'] : ['bus', 'mtx']));
+    assert.equal(new Set(used).size, used.length);
+    for (const u of used) { const [set, i] = u.split(' '); assert.ok(+i < n(`${banks[set]}/Fader/On`), u); }
+  });
+}
+
+test('48 V is only offered by the number of the input socket, and asks first', () => {
+  S.use('yamaha', 'DM3');
+  assert.ok(S.CH.every((s) => !S.inputOf(s) && !S.ampAt(s).length && S.ampOf(s, []) === -1));
+  const power = S.ROUTING[0].rows.filter(([a]) => a.endsWith('phantom'));
+  assert.equal(power.length, 16);
+  power.forEach(([a, , , { confirmOn }], i) => { assert.equal(a, `/headamp/${S.nn(i + 1)}/phantom`); assert.match(confirmOn, new RegExp(`socket ${i + 1}\\?`)); });
+  S.use('yamaha', 'DM7');
+  assert.ok(S.CH.every((s) => !S.ampAt(s).length && S.ampPath(S.ampOf(s, [])) === `${s.base}/preamp` && !S.hasPhantom(S.ampOf(s, []))) && !S.ROUTING.length);
+  assert.ok(S.BUS.every((s) => !S.inputOf(s) && S.ampOf(s, []) < 0));
+});
+
+test('only the outer EQ bands can be shelves, and copying takes the bypass along', () => {
+  S.use('yamaha', 'DM7');
+  const names = (s, i) => S.eqTypes(s, i)?.names, [ch, bus] = [S.CH[0], S.BUS[0]];
+  assert.deepEqual([1, 2, 3, 4].map((i) => names(ch, i)?.[1]), ['Low shelf', undefined, undefined, 'High shelf']);
+  assert.deepEqual([names(bus, 4), names(bus, 8)?.[1]], [undefined, 'High shelf']);
+  assert.deepEqual([S.eqShape(undefined, 2), S.eqShape(0, 1), S.eqShape(1, 1), S.eqShape(1, 8)], [2, 2, 1, 4]);
+  const eq = S.COPYABLE(ch).EQ.map(([a]) => a);
+  assert.ok(eq.includes('eq/3/bypass') && eq.includes('eq/4/type') && !eq.includes('eq/3/type'));
+  assert.ok(S.fits('EQ', ch, S.CH[5]) && !S.fits('EQ', ch, bus));
+});
+
+test('an effect return can’t be sent to an effect, because that can feed back', () => {
+  S.use('yamaha', 'DM3');
+  assert.ok(S.FXR.every((s) => !S.targetsOf(s).some((t) => t.type === 'fxsend')));
+  assert.ok(S.CH.every(S.canSend) && S.AUX.every(S.canSend));
+});
+
+test('offline mode starts at sensible values', () => {
+  for (const model of ['DM3', 'DM7']) {
+    S.use('yamaha', model);
+    const at = (s, a) => S.start(`${s.base}/${a}`);
+    assert.deepEqual([at(S.CH[0], 'mix/fader'), at(S.MAIN, 'mix/fader'), at(S.BUS[0], 'mix/fader'), at(S.CH[0], 'mix/on'), at(S.CH[0], 'mix/01/level'), at(S.CH[0], 'mix/st1'), at(S.BUS[0], 'mix/st1'), S.start('/-stat/solosw/01')], [0, 0, 0.75, 1, 0, 1, 0, 0]);
+    const [gain, power] = model === 'DM3' ? ['/headamp/01/gain', '/headamp/01/phantom'] : ['/ch/01/preamp/gain', '/ch/01/preamp/invert'];
+    assert.deepEqual([model === 'DM3' ? S.start(gain) * 64 : S.gainOf()[1].to(S.start(gain)), S.start(power)], [0, 0]);
+  }
+  for (const model of ['CL5', 'TF1']) {
+    S.use('yamaha', model);
+    const at = (s, a) => S.start(`${s.base}/${a}`);
+    assert.deepEqual([at(S.CH[0], 'mix/fader'), at(S.BUS[0], 'mix/fader'), at(S.DCA[0], 'fader'), at(S.CH[0], 'mix/on'), at(S.CH[0], 'mix/01/level'), S.start('/config/mute/1')], [0, 0.75, 0.75, 1, 0, 0]);
+    if (model === 'CL5') assert.equal(at(S.CH[0], 'preamp/gain'), 0);
+  }
+  S.use('yamaha', 'DM7');
+  assert.equal(S.show(S.filterFor(S.CH[0])[1][2], S.start('/ch/01/preamp/hpf')), '80.0 Hz');
+});
+
+test('one key press is at least one step on the desk', () => {
+  S.use('yamaha', 'DM3');
+  assert.ok(S.keyStep(S.ROUTING[0].rows[0][2]) * 64 >= 1 && S.keyStep(S.pan) * 126 >= 1);
+});

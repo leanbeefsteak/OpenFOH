@@ -1,7 +1,8 @@
 // End-to-end check against an X32 (or Maillot's X32 emulator). IT CHANGES SETTINGS: never point it at a desk in use.
-// Start the emulator and faderway, then: node test/e2e.mjs [mixer ip]
+// Start the emulator and OpenFOH, then: node test/e2e.mjs [mixer ip]
 import assert from 'node:assert/strict';
 import * as S from '../ui/schema.js';
+import * as X from '../ui/x32.js';
 const ip = process.argv[2] ?? '127.0.0.1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,17 +40,21 @@ for (const s of S.ALL) {
   add(B, [['grp/mute', '', S.pick('')]]);
   if (s.type !== 'mtx') add(B, [['grp/dca', '', S.pick('')]]);
   if (s.type !== 'mtx' && s.id !== 'mono') add(B, [['mix/pan', '', S.pan]]);
-  if (s.type === 'ch' || s.type === 'auxin') { add(B, [...S.SOURCE, ...S.PREAMP]); add('', [[`/-ha/${S.nn(s.type === 'ch' ? s.n - 1 : s.n + 31)}/index`, '', S.pick('')]]); }
-  if (s.type === 'ch') add(B, [...S.FILTER, ...S.GATE]);
-  if (S.compMeterOf(s)) add(B, [...S.compFor(s), ...S.INSERT]);
+  if (s.type === 'ch' || s.type === 'auxin') { add(B, [...X.SOURCE, ...X.PREAMP]); add('', [[`/-ha/${S.nn(s.type === 'ch' ? s.n - 1 : s.n + 31)}/index`, '', S.pick('')]]); }
+  if (s.type === 'ch') add(B, [...S.filterFor(s), ...S.gateFor(s)]);
+  if (S.compMeterOf(s)) add(B, [...S.compFor(s), ...X.INSERT]);
   add(B, [['eq/on', '', S.toggle()]]);
   for (let i = 1; i <= S.eqBands(s); i++) add(`${B}eq/${i}/`, [['type', '', S.eqTypes(s)], ['f', '', S.EQ.f], ['g', '', S.EQ.g], ['q', '', S.EQ.q]]);
   const targets = ['ch', 'auxin', 'fxrtn'].includes(s.type) ? 16 : s.type === 'mtx' ? 0 : 6;
-  for (let i = 1; i <= targets; i++) add(`${B}mix/${S.nn(i)}/`, [['on', '', S.toggle()], ['level', '', S.level], ...(i % 2 ? [['type', '', S.TAPS], ['pan', '', S.pan]] : [])]);
+  for (let i = 1; i <= targets; i++) add(`${B}mix/${S.nn(i)}/`, [['on', '', S.toggle()], ['level', '', S.level], ...(i % 2 ? [['type', '', X.TAPS], ['pan', '', S.pan]] : [])]);
   if (['ch', 'auxin', 'fxrtn', 'bus'].includes(s.type)) add(B, [['mix/st', '', S.toggle()], ['mix/mono', '', S.toggle()], ['mix/mlevel', '', S.level]]);
 }
 S.ROUTING.forEach((g) => add('', g.rows));
+add('', [...S.MONITOR, ...S.SOLO, ...S.TALKBACK, ...S.SAFES.map(([, a]) => [a, '', S.pick('')])]);
+for (const x of 'AB') { add(`/config/talk/${x}/`, [...S.TALK, ['destmap', '', S.pick('')]]); add('', [[`/-stat/talk/${x}`, '', S.toggle()]]); }
+for (const s of S.ALL) if (S.linkOf(s)) add('', [[S.linkOf(s), '', S.toggle()]]);
 for (let i = 1; i <= 6; i++) add('', [[`/config/mute/${i}`, '', S.toggle()]]);
+add('', [[X.RTA, '', S.pick('')]]);
 for (let i = 0; i < 128; i++) add(`/headamp/${String(i).padStart(3, '0')}/`, [['gain', '', S.lin(0, 1)], ['phantom', '', S.toggle()]]);
 const t0 = Date.now();
 a.send({ get: [...want.keys()] });
@@ -88,8 +93,17 @@ a.send({ set: [[F, 'loud'], ['/-prefs/name', 'x'], ['/ch/02/mix/on', 0.5], ['/sh
 await sleep(500); a.send({ resync: true }); await sleep(100);
 await a.get([F], 'after bad writes'); assert.equal(a.vals.get(F), 0.75);
 
+// Scene list. The emulator answers /load but changes nothing, so test/bridge.test.mjs covers what a load does.
+// It also puts "has data" in the wrong field when it saves, so only the name and note are checked here.
+const SLOT = '/-show/showfile/scene/042', FIELDS = [`${SLOT}/name`, `${SLOT}/notes`];
+await a.get([`${SLOT}/hasdata`, '/-show/showfile/snippet/000/hasdata', '/-show/showfile/cue/000/numb'], 'scene, snippet and cue lists');
+a.send({ save: [42, 'Test scene', 'a note'] });
+await a.until(() => a.vals.get(FIELDS[0]) === 'Test scene' && a.vals.get(FIELDS[1]) === 'a note', 'saved scene shows up');
+a.send({ save: [43, 'No note', ''] }); await sleep(1700);
+await a.get(['name', 'notes', 'hasdata'].map((k) => `/-show/showfile/scene/043/${k}`), 'a scene without a note');
+
 // Meters.
-await a.until(() => ['1:96', '2:49', '3:22'].every((m) => a.meters.has(m)), `meters, got ${[...a.meters]}`);
+await a.until(() => ['1:96', '2:49', '3:22', '9:32', '15:50'].every((m) => a.meters.has(m)), `meters, got ${[...a.meters]}`);
 
 // Each effect's parameter list against the mixer's own types. Several slots at once to save time.
 let bad = 0, checked = 0;
@@ -110,7 +124,8 @@ const walk = async (slot, codes) => {
 };
 // Known emulator 0.88 faults, checked against the PDF and the author's desk tools: its slot 5-8 type table has two extra
 // entries, and it gives ENH2 18 parameters where the PDF and its own scene reader have 16. Slots 1-4 hold every effect.
-const all = S.effectsFor(1).filter((c) => c !== 'ENH2');
+// It also gives FAC1M a second Active switch, where X32-Edit 4.4 has one for both sides.
+const all = S.effectsFor(1).filter((c) => !['ENH2', 'FAC1M'].includes(c));
 await Promise.all([1, 2, 3, 4].map((s, k) => walk(s, all.filter((_, i) => i % 4 === k))));
 console.log(`${checked} effects checked, ${bad} with differences`);
 console.log(missing.length || wrong.length || bad ? 'FINISHED WITH DIFFERENCES' : 'ALL OK');

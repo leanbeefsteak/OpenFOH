@@ -1,115 +1,151 @@
-// What the mixer's parameters are called and how they scale. Data only, taken from Patrick-Gilles Maillot's
-// "Unofficial X32/M32 OSC Remote Protocol". The mixer sends every continuous value as 0..1.
+// Everything app.js knows about the connected mixer. The tables themselves are in one file per family: x32.js, xair.js, tiny.js.
+// use() fills in every "let" below from that file. A family leaves out what its mixers don't have, and the page then hides it.
+// To add a family: write its file, and add it to FAMILIES and BRANDS here. See docs/ADDING-DESKS.md.
+import { lin, pick, range, toggle } from './specs.js';
+import { THIRDS } from './effects.js';
+import * as x32 from './x32.js';
+import * as xair from './xair.js';
+import * as sq from './sq.js';
+import * as qu from './qu.js';
+import * as cq from './cq.js';
+import * as dlive from './dlive.js';
+import * as quold from './quold.js';
+import * as yamaha from './yamaha.js';
+import * as wing from './wing.js';
+import * as digico from './digico.js';
+import * as tiny from './tiny.js';
 
-const range = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1));
-export const nn = (i) => String(i).padStart(2, '0');
+export * from './specs.js';
+export { lookOf, THIRDS } from './effects.js';
 
-export const lin = (a, b, unit = '') => ({ kind: 'num', unit, to: (v) => a + (b - a) * v, from: (x) => (x - a) / (b - a) });
-export const log = (a, b, unit = '') => ({
-  kind: 'num', unit, to: (v) => a * (b / a) ** v, from: (x) => Math.log(x / a) / Math.log(b / a),
-});
-export const level = {
-  kind: 'num', unit: 'dB', step: 0.005,
-  to: (v) => (v <= 0 ? -Infinity : v >= 0.5 ? v * 40 - 30 : v >= 0.25 ? v * 80 - 50 : v >= 0.0625 ? v * 160 - 70 : v * 480 - 90),
-  from: (d) => (d >= -10 ? (d + 30) / 40 : d >= -30 ? (d + 50) / 80 : d >= -60 ? (d + 70) / 160 : Math.max(0, (d + 90) / 480)),
+/** The same names as in src/desk/. Each file has tables(model), which must give the same object again for the same model. */
+const FAMILIES = {
+  x32,
+  xair,
+  sq,
+  qu,
+  cq,
+  dlive,
+  quold,
+  yamaha,
+  wing,
+  digico,
+  tiny,
 };
-export const pan = {
-  kind: 'num', centre: true, to: (v) => v * 200 - 100, from: (x) => (x + 100) / 200,
-  text: (v) => { const p = Math.round(v * 200 - 100); return p === 0 ? 'C' : p < 0 ? `L${-p}` : `R${p}`; },
-};
-export const pick = (...names) => ({ kind: 'enum', names: names.flat() });
-export const toggle = (on = 'On', off = on) => ({ kind: 'toggle', on, off });
-export const text = { kind: 'text' };
-/** How far one arrow key press moves. The mixer rounds to its own steps, so anything under half a step would spring back. */
-export const keyStep = (spec) => spec.step ?? 0.01;
+export let FAMILY = '';
 
-export function show(spec, v) {
-  if (v === undefined) return '–';
-  if (spec.text) return spec.text(v);
-  const x = spec.to(v);
-  if (x === -Infinity) return '−∞ dB';
-  const a = Math.abs(x);
-  if (spec.unit === 'Hz' && a >= 1000) return `${(x / 1000).toFixed(a >= 10000 ? 1 : 2)} kHz`;
-  const s = x.toFixed(a >= 100 ? 0 : a >= 10 || spec.unit === 'dB' ? 1 : 2).replace(/^-(?=0\.?0*$)/, '').replace('-', '−');
-  return spec.unit ? `${s} ${spec.unit}` : s;
+// ---- What a family's tables hold. Always needed: CH, MAIN, ALL, LAYERS, NAMES and start ----
+/** Strips are { id, type, n, base, short, solo }. solo is the number of its solo switch, if it has one. Channels have type "ch", DCAs "dca". */
+export let CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL;
+/** Longest strip name, and how many solo switches, mute groups and effect slots there are. TALKS: the talkback buttons, one letter each. */
+export let NAMES, SOLOS, MUTES, RACKS, TALKS;
+/** The layers beside the faders { name: strips }, and the groups on the Meters page [[name, strips]]. */
+export let LAYERS, LEVELS;
+/** Is there a name or a colour to show and change? Has it a pan? */
+export let hasName, hasColour, hasPan;
+
+/** Where a strip's level sits in the mixer's meter sets: [set, index, index of the right side]. The other two are gain reduction. */
+export let meterOf, gateMeterOf, compMeterOf;
+/** Meter of an effect slot (slot, end, side): end 0 is what goes in, 2 is what comes out. Left, or right with side 1. */
+export let fxMeter;
+/** The meter set with the spectrum analyser, and one that holds gain reduction as dB. */
+export let SPECTRUM, REDUCTIONS;
+/** What to write where to point the analyser at a strip (strip, after EQ): the first address says which strip it listens to. And that strip's name. */
+export let rtaAt, rtaName;
+
+/** The switch that links this strip with its neighbour as a stereo pair. */
+export let linkOf;
+/** What a strip's input has: { source: settings, pre: settings }. */
+export let inputOf;
+/** The addresses that decide which preamp feeds a strip (none if it is always the same one), and the preamp's number worked out from their values, or below 0 without one.
+ *  If that isn't certain, say there is none: 48 V must never reach the wrong socket. */
+export let ampAt, ampOf;
+/** By preamp number: the start of its addresses, its gain as [label, spec], and whether it has 48 V. trimOf: a setting to show instead when there is no preamp. */
+export let ampPath, gainOf, hasPhantom, trimOf;
+/** What to read for the name of a strip's source, and that name. */
+export let sourceAt, sourceName;
+/** Settings per strip, or an empty list. Low cut (preamp/…) and delay (delay/…), gate, compressor, insert. INSERTNOTE is shown below the insert. */
+export let filterFor, gateFor, compFor, insertFor, INSERTNOTE;
+/** How the gate and compressor pages group their controls, and the compressor's ratios as numbers. */
+export let DYN_GROUPS, RATIOS;
+/** The EQ: { f, g, q } specs, types (of a strip and band, or nothing if that can't change) and number of bands per strip, the number bandGain() uses for a type (and band),
+ *  which strips can switch to a 31-band graphic one, and whether each band has a bypass. */
+export let EQ, eqTypes, eqBands, eqShape, hasGeq, EQBYPASS, EQSWITCH;
+
+/** Strips that the faders can be switched to send to, and what one strip can send to. */
+export let TARGETS, targetsOf;
+/** One send: { level, on, tap: [address, label, spec], pan: [address, label], group }. All but level are optional. */
+export let sendOf;
+/** How a strip reaches the mains: [{ to, level, on, pan, lamp }]. */
+export let mainsOf;
+/** How many mute groups and DCAs a strip can join. */
+export let groupsOf;
+
+/** Pages of settings: { title, rows, note, unit, per }, or with kind, count, base and extra one list of outputs with a source each. */
+export let ROUTING;
+export let MONITOR, SOLO, TALKBACK, TALK, TALKDEST;
+/** SHOWFILE: scenes, snippets and cues as on the X32. SNAPSHOTS: a plain numbered list instead: { count, note }. Or, for a desk that can only load
+ *  and doesn't say what it has: { load: { min, max, step, lists }, note }, with silent: true if it doesn't answer. */
+export let SHOWFILE, SAFES, SNIPPET, SNAPSHOTS;
+/** Effects by code, the chooser's categories, the codes a slot can hold in the mixer's order, and where a slot gets its sound: "sources", "insert" or "switch". */
+export let EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE;
+/** Offline mode: the starting value of any address. get(address) gives the current value of another one. */
+export let start;
+
+const no = () => false, none = () => undefined, empty = () => [];
+/** What a mixer is taken to have when its tables don't say: nothing. */
+const NOTHING = {
+  AUX: [], FXR: [], BUS: [], FXS: [], MTX: [], DCA: [], MONO: undefined, SOLOS: 0, MUTES: 0, RACKS: 0, TALKS: '', LEVELS: [], hasName: no, hasColour: no, hasPan: no,
+  meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, rtaAt: empty, rtaName: () => 'another source', linkOf: none,
+  inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
+  filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, EQBYPASS: false, EQSWITCH: true,
+  TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }),
+  ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
+};
+let now;
+/** Switches everything above to the connected mixer. True if that changed anything, and then the page must be drawn again. */
+export function use(family, model = '') {
+  const tables = FAMILIES[family].tables(model);
+  if (tables === now) return false;
+  now = tables;
+  FAMILY = family;
+  ({
+    CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan,
+    meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, rtaAt, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, trimOf, sourceAt, sourceName,
+    filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf,
+    ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, start,
+  } = { ...NOTHING, ...tables });
+  return true;
+}
+use('x32');
+
+// ---- Worked out from the tables, the same for every family ----
+/** 100 levels in dB. Number i sits i % along a logarithmic axis from 20 Hz to 20 kHz. */
+export const spectrum = (buf) => { const d = new DataView(buf, 4); return range(Math.min(100, d.byteLength >> 1), (i) => d.getInt16(i * 2 - 2, true) / 256); };
+/** Meters from the server. The first byte is the set. The second says how it is written: 0 for numbers where 1 is 0 dB, 1 for dB × 256. A spectrum is always dB × 256. */
+export function levels(buf) {
+  const [id, inDb] = new Uint8Array(buf);
+  if (id === SPECTRUM) return spectrum(buf);
+  if (!inDb) return new Float32Array(buf, 4);
+  const d = new DataView(buf, 4);
+  // Gain reduction: one source has it below 0 dB and none say it is above, so either way counts as reduction.
+  return Float32Array.from({ length: d.byteLength >> 1 }, (_, i) => { const db = d.getInt16(i * 2, true) / 256; return 10 ** ((id === REDUCTIONS ? -Math.abs(db) : db) / 20); });
 }
 
-// ---- Strips ----
-const strips = (type, n, short, solo) =>
-  range(n, (i) => ({ id: `${type}${i}`, type, n: i, base: `/${type}/${type === 'dca' ? i : nn(i)}`, short: short(i), solo: solo + i - 1 }));
-export const CH = strips('ch', 32, (i) => `Ch ${i}`, 1);
-export const AUX = strips('auxin', 8, (i) => (i < 7 ? `Aux ${i}` : `USB ${'LR'[i - 7]}`), 33);
-export const FXR = strips('fxrtn', 8, (i) => `FX ${Math.ceil(i / 2)}${'RL'[i % 2]}`, 41);
-export const BUS = strips('bus', 16, (i) => `Bus ${i}`, 49);
-export const MTX = strips('mtx', 6, (i) => `Mtx ${i}`, 65);
-export const DCA = strips('dca', 8, (i) => `DCA ${i}`, 73);
-export const MAIN = { id: 'main', type: 'main', n: 1, base: '/main/st', short: 'Main LR', solo: 71 };
-export const MONO = { id: 'mono', type: 'main', n: 2, base: '/main/m', short: 'Mono/C', solo: 72 };
-export const ALL = [...CH, ...AUX, ...FXR, ...BUS, ...MTX, ...DCA, MAIN, MONO];
-
-/** Where a strip's level sits in the mixer's meter sets: [set, index, index of the right side]. */
-export const meterOf = (s) => ({
-  ch: [1, s.n - 1], auxin: [3, 5 + s.n], fxrtn: [3, 13 + s.n], bus: [2, s.n - 1], mtx: [2, 15 + s.n],
-  main: s.n === 1 ? [2, 22, 23] : [2, 24],
-}[s.type]);
-export const gateMeterOf = (s) => (s.type === 'ch' ? [1, 31 + s.n] : null);
-export const compMeterOf = (s) =>
-  ({ ch: [1, 63 + s.n], bus: [2, 24 + s.n], mtx: [2, 40 + s.n], main: [2, 46 + s.n] }[s.type]);
-
-export const COLOURS = ['#a2a8ae', '#e5484d', '#46a758', '#f5d90a', '#4c7dff', '#d864d8', '#3fc6d6', '#eceae4'];
-
-// ---- Processing ----
-const SOURCES = ['Off', ...range(32, (i) => `In ${i}`), ...range(6, (i) => `Aux ${i}`), 'USB L', 'USB R',
-  ...range(8, (i) => `FX ${Math.ceil(i / 2)}${'RL'[i % 2]}`), ...range(16, (i) => `Bus ${i}`)];
-const KEYFILTER = pick('Low cut 6', 'Low cut 12', 'High cut 6', 'High cut 12', 'Q 1', 'Q 2', 'Q 3', 'Q 5', 'Q 10');
-const HZ = log(20, 20000, 'Hz');
-
-export const HEADAMP = { gain: ['Mic gain', lin(-12, 60, 'dB')], phantom: ['48 V phantom', toggle()] };
-/** Name of the physical socket behind a preamp number. */
-export const socket = (n) => (n < 32 ? `Local ${n + 1}` : n < 80 ? `A ${n - 31}` : `B ${n - 79}`);
-export const SOURCE = [['config/source', 'Input', pick(SOURCES)]];
-export const PREAMP = [
-  ['preamp/trim', 'Digital trim', lin(-18, 18, 'dB')], ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')],
-];
-export const FILTER = [
-  ['preamp/hpon', 'Low cut', toggle()], ['preamp/hpf', 'Low cut frequency', log(20, 400, 'Hz')],
-  ['preamp/hpslope', 'Low cut slope', pick('12 dB/oct', '18 dB/oct', '24 dB/oct')],
-  ['delay/on', 'Delay', toggle()], ['delay/time', 'Delay time', lin(0.3, 500, 'ms')],
-];
-export const GATE = [
-  ['gate/on', 'Gate', toggle()], ['gate/mode', 'Mode', pick('Expander 2:1', 'Expander 3:1', 'Expander 4:1', 'Gate', 'Ducker')],
-  ['gate/thr', 'Threshold', lin(-80, 0, 'dB')], ['gate/range', 'Range', { ...lin(3, 60, 'dB'), step: 1 / 57 }],
-  ['gate/attack', 'Attack', lin(0, 120, 'ms')], ['gate/hold', 'Hold', log(0.02, 2000, 'ms')],
-  ['gate/release', 'Release', log(5, 4000, 'ms')], ['gate/keysrc', 'Key source', pick(['Self', ...SOURCES.slice(1)])],
-  ['gate/filter/on', 'Key filter', toggle()], ['gate/filter/type', 'Key filter type', KEYFILTER], ['gate/filter/f', 'Key frequency', HZ],
-];
-const RATIOS = [1.1, 1.3, 1.5, 2, 2.5, 3, 4, 5, 7, 10, 20, 100];
-const COMP = [
-  ['dyn/on', 'Compressor', toggle()], ['dyn/mode', 'Mode', pick('Compressor', 'Expander')],
-  ['dyn/thr', 'Threshold', lin(-60, 0, 'dB')],
-  ['dyn/ratio', 'Ratio', pick(RATIOS.map((r) => `${r}:1`))],
-  ['dyn/knee', 'Knee', { ...lin(0, 5), step: 1 / 5 }], ['dyn/mgain', 'Make-up gain', { ...lin(0, 24, 'dB'), step: 1 / 48 }],
-  ['dyn/attack', 'Attack', lin(0, 120, 'ms')], ['dyn/hold', 'Hold', log(0.02, 2000, 'ms')], ['dyn/release', 'Release', log(5, 4000, 'ms')],
-  ['dyn/mix', 'Mix', { ...lin(0, 100, '%'), step: 1 / 20 }], ['dyn/auto', 'Auto time', toggle()],
-  ['dyn/det', 'Detector', pick('Peak', 'RMS')], ['dyn/env', 'Envelope', pick('Linear', 'Logarithmic')],
-  ['dyn/pos', 'Position', pick('Before EQ', 'After EQ')], ['dyn/keysrc', 'Key source', pick(['Self', ...SOURCES.slice(1)])],
-  ['dyn/filter/on', 'Key filter', toggle()], ['dyn/filter/type', 'Key filter type', KEYFILTER], ['dyn/filter/f', 'Key frequency', HZ],
-];
-export const compFor = (s) => (['mtx', 'main'].includes(s.type) ? COMP.filter(([a]) => a !== 'dyn/keysrc') : COMP);
+export const COLOURS = ['#dfe2e6', '#e5484d', '#46a758', '#f5d90a', '#4c7dff', '#d864d8', '#3fc6d6', '#eceae4'];
+export const HEADAMP = { gain: x32.MICGAIN, phantom: ['48 V phantom', toggle()] };
+/** The graphic EQ that the X Air's buses and main have built in. */
+export const EQMODE = ['eq/mode', 'EQ type', pick('6 bands', 'Graphic', 'True EQ')];
+export const GEQBANDS = THIRDS.map((f) => [`geq/${f}`, f, { ...lin(-15, 15, 'dB'), step: 1 / 60 }]);
 /** Output level in dB for input level x. Like the EQ curve these are a guide: the knee and mix settings are not drawn. */
 export function gateOut(mode, thr, range, x) {
   if (mode === 4) return x > thr ? x - range : x; // ducker
-  return x >= thr ? x : Math.max(x - range, mode === 3 ? -Infinity : thr + (x - thr) * (mode + 2));
+  return x >= thr ? x : Math.max(x - range, mode === 3 ? -Infinity : thr + (x - thr) * (mode === 5 ? 1.5 : mode + 2)); // 5 is the WING's 1:1.5
 }
 export function compOut(mode, thr, ratio, gain, x) {
   const r = RATIOS[ratio];
   return gain + (mode ? (x < thr ? thr + (x - thr) * r : x) : x > thr ? thr + (x - thr) / r : x);
 }
-export const INSERT = [
-  ['insert/on', 'Insert', toggle()], ['insert/pos', 'Position', pick('Before EQ', 'After EQ')],
-  ['insert/sel', 'Goes to', pick('Off', range(16, (i) => `FX ${Math.ceil(i / 2)}${'RL'[i % 2]}`), range(6, (i) => `Aux ${i}`))],
-];
-export const EQ = { f: HZ, g: lin(-15, 15, 'dB'), q: { ...log(10, 0.3), step: 1 / 71 } };
 /** Gain in dB at frequency f of one band. Textbook filter shapes, so the drawing is a guide and not a measurement. */
 export function bandGain(type, f0, g, q, f, band = 1) {
   if (type > 5) { // crossover slopes: 6, 12, 18 or 24 dB per octave
@@ -121,134 +157,71 @@ export function bandGain(type, f0, g, q, f, band = 1) {
   const A = 10 ** (g / 40), x = (f / f0 - f0 / f) * q;
   return 10 * Math.log10((x * x + A * A) / (x * x + 1 / (A * A)));
 }
-const EQTYPES = ['Low cut', 'Low shelf', 'Bell', 'Vintage bell', 'High shelf', 'High cut'];
-const XOVERS = ['Butterworth 6', 'Butterworth 12', 'Bessel 12', 'Linkwitz-Riley 12', 'Butterworth 18', 'Butterworth 24', 'Bessel 24', 'Linkwitz-Riley 24'];
-export const eqTypes = (s) => pick(['mtx', 'main'].includes(s.type) ? [...EQTYPES, ...XOVERS] : EQTYPES);
-export const eqBands = (s) => ({ ch: 4, auxin: 4, fxrtn: 4, bus: 6, mtx: 6, main: 6 }[s.type] ?? 0);
-export const TAPS = pick('Input', 'Before EQ', 'After EQ', 'Pre fader', 'Post fader', 'Subgroup');
-
-// ---- Routing ----
-const block = (p, size, starts) => starts.map((s) => `${p} ${s}–${s + size - 1}`);
-const every = (step, n, from = 1) => range(n, (i) => from + (i - 1) * step);
-const IN8 = [...block('Local', 8, every(8, 4)), ...block('AES50 A', 8, every(8, 6)), ...block('AES50 B', 8, every(8, 6)), ...block('Card', 8, every(8, 4))];
-const INPUTS = pick(IN8, block('User in', 8, every(8, 4)));
-const AUXIN = pick('Aux 1–6', ...['Local', 'AES50 A', 'AES50 B', 'Card', 'User in'].flatMap((p) => ['1–2', '1–4', '1–6'].map((r) => `${p} ${r}`)));
-const DIGITAL = pick(IN8, 'Out 1–8', 'Out 9–16', 'Ultranet 1–8', 'Ultranet 9–16', 'Aux out 1–6 / Monitor', 'Aux in 1–6 / Talkback',
-  block('User out', 8, every(8, 6)), block('User in', 8, every(8, 4)));
-const out4 = (o) => pick(block('Local', 4, every(8, 4, o)), block('AES50 A', 4, every(8, 6, o)), block('AES50 B', 4, every(8, 6, o)),
-  block('Card', 4, every(8, 4, o)), block('Out', 4, every(8, 2, o)), block('Ultranet', 4, every(8, 2, o)), 'Aux / Control room', 'Aux / Talkback',
-  block('User out', 4, every(8, 6, o)), block('User in', 4, every(8, 4, o)));
-const PHYSICAL = ['Off', ...range(32, (i) => `Local in ${i}`), ...range(48, (i) => `AES50 A ${i}`), ...range(48, (i) => `AES50 B ${i}`),
-  ...range(32, (i) => `Card ${i}`), ...range(6, (i) => `Aux in ${i}`), 'Talkback internal', 'Talkback external'];
-const USEROUT = pick(PHYSICAL, range(16, (i) => `Out ${i}`), range(16, (i) => `Ultranet ${i}`), range(6, (i) => `Aux out ${i}`), 'Monitor L', 'Monitor R');
-const OUTSRC = pick('Off', 'Main L', 'Main R', 'Mono/C', range(16, (i) => `Bus ${i}`), range(6, (i) => `Matrix ${i}`), range(32, (i) => `Direct ch ${i}`),
-  range(8, (i) => `Direct aux ${i}`), range(8, (i) => `Direct FX ${Math.ceil(i / 2)}${'RL'[i % 2]}`), 'Monitor L', 'Monitor R', 'Talkback');
-const OUTPOS = pick('Input', 'Input + mute', 'Before EQ', 'Before EQ + mute', 'After EQ', 'After EQ + mute', 'Pre fader', 'Pre fader + mute', 'Post fader');
-const blocks8 = (n) => range(n, (i) => `${i * 8 - 7}-${i * 8}`);
-const dash = (r) => r.replace('-', '–');
-const io = (path, spec, label) => blocks8(path[1]).map((r) => [`/config/routing/${path[0]}/${r}`, `${label} ${dash(r)}`, spec]);
-const outs = (kind, n, label) => ({
-  title: label,
-  rows: range(n, (i) => [
-    [`/outputs/${kind}/${nn(i)}/src`, `${i}`, OUTSRC], [`/outputs/${kind}/${nn(i)}/pos`, `${i} tap`, OUTPOS],
-  ]).flat(),
+/** The settings of one EQ band. */
+export const eqBand = (s, i) => [...(eqTypes(s, i) ? [['type', 'Type', eqTypes(s, i)]] : []), ['f', 'Frequency', EQ.f], ['q', EQ.q.label ?? 'Q', EQ.q], ['g', 'Gain', EQ.g], ...(EQBYPASS ? [['bypass', 'Band', toggle('Bypassed', 'In use')]] : [])];
+/** What can be copied between strips. Levels, mutes, preamps, inserts and groups stay out, because those belong to one input. */
+export const COPYABLE = (s) => ({
+  ...(gateFor(s).length ? { Gate: gateFor(s) } : {}),
+  ...(eqBands(s) ? { EQ: [...(EQSWITCH ? [['eq/on', 'EQ', toggle()]] : []), ...range(eqBands(s), (i) => eqBand(s, i).map(([p, label, spec]) => [`eq/${i}/${p}`, label, spec])).flat(), ...(hasGeq(s) ? [EQMODE, ...GEQBANDS] : [])] } : {}),
+  ...(compFor(s).length ? { Compressor: compFor(s) } : {}),
 });
-export const ROUTING = [
-  { title: 'Console inputs', note: 'Which sockets feed the channel inputs.', rows: [
-    ['/config/routing/routswitch', 'Active set', pick('Record', 'Playback')],
-    ...io(['IN', 4], INPUTS, 'Inputs'), ['/config/routing/IN/AUX', 'Aux inputs', AUXIN]] },
-  { title: 'Playback inputs', note: 'Used when the active set is Playback.', rows: [
-    ...io(['PLAY', 4], INPUTS, 'Inputs'), ['/config/routing/PLAY/AUX', 'Aux inputs', AUXIN]] },
-  { title: 'XLR output blocks', rows: [1, 5, 9, 13].map((s) => [`/config/routing/OUT/${s}-${s + 3}`, `XLR ${s}–${s + 3}`, out4(s % 8)]) },
-  outs('main', 16, 'Outputs 1–16'), outs('aux', 6, 'Aux outputs'), outs('p16', 16, 'Ultranet / P16'), outs('aes', 2, 'AES/EBU output'), outs('rec', 2, 'USB recorder'),
-  { title: 'AES50 A sends', rows: io(['AES50A', 6], DIGITAL, 'A') }, { title: 'AES50 B sends', rows: io(['AES50B', 6], DIGITAL, 'B') },
-  { title: 'Card sends', rows: io(['CARD', 4], DIGITAL, 'Card') },
-  { title: 'User inputs', note: 'Needs console firmware 4.0 or later.', rows: range(32, (i) => [`/config/userrout/in/${nn(i)}`, `${i}`, pick(PHYSICAL)]) },
-  { title: 'User outputs', note: 'Needs console firmware 4.0 or later.', rows: range(48, (i) => [`/config/userrout/out/${nn(i)}`, `${i}`, USEROUT]) },
+/** A part fits only a strip with exactly the same controls. Half an EQ would sound wrong without anyone noticing. */
+export function fits(part, from, to) {
+  const [a, b] = [COPYABLE(from)[part], COPYABLE(to)[part]];
+  return !!a && a.length === b?.length && a.every(([p, , x], i) => p === b[i][0] && x.names?.length === b[i][2].names?.length);
+}
+export const canSend = (s) => targetsOf(s) === TARGETS;
+/** Cue 10327 is shown as 103.2.7. */
+export const cueNumber = (n) => `${Math.floor(n / 100)}.${Math.floor(n / 10) % 10}.${n % 10}`;
+/** And back: "103.2.7", "103.2" or "103". Anything else gives 0. */
+export const cueFrom = (text) => { const [, a, b = 0, c = 0] = text.trim().match(/^(\d{1,3})(?:\.(\d))?(?:\.(\d))?$/) ?? [, 0]; return a < 500 ? a * 100 + b * 10 + +c : 0; };
+export const kindOf = (code) => Object.keys(KINDS).find((k) => KINDS[k].split(' ').includes(code));
+/** An effect's controls as [side, [[index, name, spec], …]]. The index is the mixer's address, so it survives the grouping. A first control that both sides share is on both. */
+export function sidesOf(code) {
+  const all = EFFECTS[code][1].map(([name, spec], i) => [i, name, spec]);
+  const shared = all[0][1].endsWith(' A') ? [] : all.slice(0, 1);
+  if (!all[shared.length][1].endsWith(' A')) return [['', all]];
+  const of = (x) => [...shared, ...all.filter(([, name]) => name.endsWith(` ${x}`)).map(([i, name, spec]) => [i, name.slice(0, -2), spec])];
+  return [['A', of('A')], ['B', of('B')], ['', all.filter((c) => !shared.includes(c) && !/ [AB]$/.test(c[1]))]].filter(([, l]) => l.length);
+}
+
+/** Tap tempo: the taps that still count, given the time of a new one in ms. A 2 second pause starts again, a bounce is ignored. */
+export const addTap = (taps, now) => (now - taps.at(-1) < 150 ? taps : now - taps.at(-1) > 2000 ? [now] : [...taps, now].slice(-5));
+/** Milliseconds per beat, or undefined after a single tap. */
+export const beat = (taps) => (taps.length > 1 ? (taps.at(-1) - taps[0]) / (taps.length - 1) : undefined);
+
+// ---- Consoles ----
+const X32 = (about) => ({ family: 'x32', about, address: 'It is on the console under Setup, Network.' });
+const XAIR = (about) => ({ family: 'xair', about, address: 'X AIR Edit shows the address. On the mixer’s own Wi-Fi it is normally 192.168.1.1.' });
+const SQ = (about) => ({ family: 'sq', about: `${about} The desk’s open connection has no names, EQ, dynamics, preamps or meters.`, address: 'It is on the mixer under Setup, Network.', search: false });
+const YAMAHA = (about) => ({ family: 'yamaha', about, address: 'It is on the console under Setup, Network, in the part for mixer control.', search: false });
+const PARTLY = ` The desk’s open connection has no EQ or dynamics.`;
+const DIGICO = (file, about) => ({ family: 'digico', about: `${about} The desk only allows one DiGiCo Pad at a time, so OpenFOH takes the place of the iPad app.`, steps: [
+  'System, External Control: turn it on.', 'Add a device of the kind DiGiCo Pad with the address of this computer, which is on the Connect page under Phones and tablets. Send 7000, Receive 7001. Enable it.',
+  `Under Commands Allowed press Load and choose ${file}.`, 'Bundles off, Suppress OSC Retransmit on.',
+  'If Companion runs on this computer, close it and start OpenFOH again, because both use port 7000. If the desk doesn’t answer, the message says which port OpenFOH got.',
+], address: 'It is on the desk under System, External Control, as Local IP Address.', search: false });
+const VERSIONS = 'Rack, Compact, Producer, Core and the other versions work too.';
+/** [brand, [model, drawing, works, models for offline mode, more]]. "Untested" ones were built from descriptions and never tried on a real mixer. The rest are places kept for later.
+ *  more: { family, about, steps: what to set up at the desk first, address: where to find it, search: false if it can only be typed in }. */
+export const BRANDS = [
+  ['Allen & Heath', [['dLive', 'dlive', 'Untested', ['dLive'], { family: 'dlive', about: 'For S and C Class surfaces with a DM or CDM MixRack, firmware 2.0 or later. OpenFOH finds the desk’s MIDI channel by itself. The desk’s open connection has no meters, pan or dynamics.', address: 'It must be the address of the MixRack, not of the surface.', search: false }], ['Avantis', 'avantis'], ['SQ', 'sq', 'Untested', ['SQ'], SQ('For the SQ-5, SQ-6 and SQ-7 with firmware 1.5 or later.')], ['SQ+', 'sqplus', 'Untested', ['SQ+'], SQ('For the SQ5+, SQ6+ and SQ7+. The RackUltra effects can’t be controlled from here.')], ['Qu', 'qu', 'Untested', ['Qu'], { ...SQ('For the Qu-5, Qu-6 and Qu-7 with firmware 1.1 or later, not the older Qu-16, Qu-24 and Qu-32. A group is muted on the Mix strip with its number.'), family: 'qu' }], ['Qu (old)', 'quold', 'Untested', ['Qu-16', 'Qu-24', 'Qu-32', 'Qu-Pac', 'Qu-SB'], { family: 'quold', about: 'For the Qu-16, Qu-24, Qu-32, Qu-Pac and Qu-SB with firmware 1.9 or later. The mixer allows only one network MIDI connection at a time, so close A&H MIDI Control and other programs that use it first.', address: 'The mixer shows it in its network settings.', search: false }], ['CQ', 'cq', 'Untested', ['CQ'], { ...SQ('For the CQ-12T, CQ-18T and CQ-20B with firmware 1.2 or later. What your model doesn’t have should stay grey. The mixer takes only one connection of this kind, so close Allen & Heath’s MIDI Control first.'), family: 'cq', address: 'It is in the mixer’s network settings.' }], ['GLD', 'gld'], ['iLive', 'ilive']]],
+  ['Behringer', [['X32', 'x32', true, ['X32'], X32(VERSIONS)], ['WING', 'wing', 'Untested', ['WING', 'WING Compact', 'WING Rack'], { family: 'wing', about: 'For the WING, WING Compact and WING Rack. Remote changes must be allowed on the desk: Setup, Remote, OSC.', address: 'On the desk: Setup, Network. A WING can’t be searched for yet.', search: false }], ['X Air', 'xair', 'Untested', ['XR18', 'XR16', 'XR12'], XAIR('For the XR12, XR16, XR18 and X18.')]]],
+  ['DiGiCo', [['Quantum', 'quantum', 'Untested', ['Quantum 338'], DIGICO('ipad_q3', 'For the Quantum desks.')], ['SD', 'sd', 'Untested', ['SD9'], DIGICO('iPadv2sd8-9-11-12', 'For the SD8, SD9, SD11 and SD12. Which file the SD5, SD7 and SD10 need isn’t known. Not for the S21 and S31.')]]],
+  ['Midas', [['M32', 'm32', true, ['M32'], X32(VERSIONS)], ['M Air', 'mair', 'Untested', ['MR18', 'MR12'], XAIR('For the MR12 and MR18.')], ['HD', 'hd']]],
+  ['Yamaha', [['DM7', 'dm7', 'Untested', ['DM7', 'DM7 Compact'], YAMAHA('For the DM7 and DM7 Compact.')], ['DM5', 'dm5', 'Untested', ['DM5', 'DM5 Compact'], YAMAHA('For the DM5 and DM5 Compact.')],
+    ['DM3', 'dm3', 'Untested', ['DM3'], YAMAHA('For the DM3 and DM3 Standard.')],
+    ['CL', 'cl', 'Untested', ['CL5', 'CL3', 'CL1'], YAMAHA(`For the CL1, CL3 and CL5.${PARTLY}`)], ['QL', 'ql', 'Untested', ['QL5', 'QL1'], YAMAHA(`For the QL1 and QL5.${PARTLY}`)],
+    ['TF', 'tf', 'Untested', ['TF5', 'TF3', 'TF1', 'TF-RACK'], YAMAHA(`For the TF1, TF3, TF5 and TF-RACK. The desk’s open connection has no EQ, dynamics, preamps or solo.`)]]],
 ];
-
-// ---- Effects ----
-// "Name a:b unit" is linear, "a~b" is logarithmic, "[x;y]" is a list.
-const parse = (s) => s.trim().split(/\s*\|\s*/).map((p) => {
-  const list = p.match(/^(.*?) \[(.*)\]$/);
-  if (list) return list[2] === 'on' ? [list[1], toggle()] : [list[1], pick(list[2].split(';'))];
-  const [, name, a, mode, b, unit] = p.match(/^(.*) (-?[\d.]+)([:~])(-?[\d.]+) ?(\D*)$/);
-  return [name, (mode === ':' ? lin : log)(+a, +b, unit)];
-});
-const dual = (s, extra = '') => [...['A', 'B'].flatMap((x) => parse(s).map(([n, k]) => [`${n} ${x}`, k])), ...(extra ? parse(extra) : [])];
-const FACTOR = '[1/4;3/8;1/2;2/3;1;4/3;3/2;2;3]';
-const PATTERN = '[1/4;1/3;3/8;1/2;2/3;3/4;1;1/4X;1/3X;3/8X;1/2X;2/3X;3/4X;1X]';
-const plate = 'Lo cut 10~500 Hz | Hi cut 200~20000 Hz';
-const big = (size, a, b, c, d) => parse(`Pre delay 0:200 ms | Decay 0.3~29 s | Size 4:${size} m | Damping 1000~20000 Hz | Diffuse 0:100 % | Level -12:12 dB | ${plate} |
-  Bass multi 0.25~4 | Spread 0:50 | ${a} | Spin 0:100 | ${b} L ${c} | ${b} R ${c} | ${d}`);
-const DELAY = `Time 1:3000 ms | Pattern ${PATTERN} | Feed hi cut 1000~20000 Hz | Feedback 0:100 % | Cross feed 0:100 % | Balance -100:100`;
-const EQ1 = 'Active [on] | Gain -12:12 dB | Lo boost 0:10 | Lo freq [20;30;60;100] | Lo att 0:10 | Hi width 0:10 | Hi boost 0:10 | Hi freq [3k;4k;5k;8k;10k;12k;16k] | Hi att 0:10 | Hi att freq [5k;10k;20k] | Transformer [on]';
-const EQ5 = 'Active [on] | Gain -12:12 dB | Lo freq [200;300;500;700;1k] | Lo boost 0:10 | Mid freq [200;300;500;700;1k;1k5;2k;3k;4k;5k;7k] | Mid boost 0:10 | Hi freq [1k5;2k;3k;4k;5k] | Hi boost 0:10 | Transformer [on]';
-const CMB = `Active [on] | Band solo [Off;Band 1;Band 2;Band 3;Band 4;Band 5] | Mix 0:100 % | Attack 0:19 | Release 20~3000 ms | Auto release [on] | SBC speed 0:10 | SBC [on] |
-  Crossover -50:50 | Crossover slope [12;48] | Ratio [1.1;1.2;1.3;1.5;1.7;2;2.5;3;3.5;4;5;7;10;Limit] | Threshold -40:0 dB | Gain -10:10 dB |
-  ${range(5, (b) => `Band ${b} threshold -10:10 dB | Band ${b} gain -10:10 dB | Band ${b} lock [on]`).join(' | ')} | Meter [GR;SBC;Peak]`;
-const FAC = 'Active [on] | Input gain -20:0 dB | Threshold 0:10 | Time 1:6 | Bias 0:100 | Gain -18:6 dB | Balance -100:100';
-const LEC = 'Active [on] | Gain 0:100 | Peak 0:100 | Mode [Comp;Limit] | Out gain -18:6 dB';
-const ULC = 'Active [on] | Input gain -48:0 dB | Out gain -48:0 dB | Attack 1:7 | Release 1:7 | Ratio [4;8;12;20;All]';
-const TONE = 'Bass gain 0:100 | Bass freq 1:50 | Mid gain 0:100 | Mid Q 1:50 | Hi gain 0:100 | Hi freq 1:50 | Solo [on]';
-const EXC = 'Tune 1000~10000 Hz | Peak 0:100 | Zero fill 0:100 | Timbre -50:50 | Harmonics 0:100 | Mix 0:100 % | Solo [on]';
-const AMP = 'Preamp 0:10 | Buzz 0:10 | Punch 0:10 | Crunch 0:10 | Drive 0:10 | Level 0:10 | Low 0:10 | High 0:10 | Cabinet [on]';
-const DRV = 'Drive 0:100 | Even harmonics 0:50 | Odd harmonics 0:50 | Gain -12:12 dB | Lo cut 20~200 Hz | Hi cut 4000~20000 Hz | Lo gain -12:12 dB | Lo freq 50~400 Hz | Hi gain -12:12 dB | Hi freq 1000~10000 Hz';
-const PIT = 'Semitones -12:12 | Cents -50:50 | Delay 1~500 ms | Gain 0:100 | Pan -100:100 | Mix 0:100 %';
-const SON = 'Active [on] | Lo contour 0:10 | Process 0:10 | Out gain -12:12 dB';
-const THIRDS = '20 25 31.5 40 50 63 80 100 125 160 200 250 315 400 500 630 800 1k 1k25 1k6 2k 2k5 3k15 4k 5k 6k3 8k 10k 12k5 16k 20k'.split(' ');
-const GEQ = [...THIRDS.map((f) => [f, lin(-15, 15, 'dB')]), ['Master', lin(-15, 15, 'dB')]];
-const GEQ2 = ['A', 'B'].flatMap((x) => GEQ.map(([n, k]) => [`${n} ${x}`, k]));
-const T4 = (withPan) => ['A', 'B', 'C'].slice(0, withPan ? 2 : 3).map((t) => `Factor ${t} ${FACTOR} | Gain ${t} 0:100 %${withPan ? ` | Pan ${t} -100:100` : ''}`).join(' | ');
-
-/** code: [name, parameters in the mixer's order] */
-export const EFFECTS = {
-  HALL: ['Hall reverb', parse(`Pre delay 0:200 ms | Decay 0.2~5 s | Size 2:100 | Damping 1000~20000 Hz | Diffuse 1:30 | Level -12:12 dB | ${plate} | Bass multi 0.5~2 | Spread 0:50 | Shape 0:250 | Mod speed 0:100`)],
-  AMBI: ['Ambience', parse(`Pre delay 0:200 ms | Decay 0.2~7.3 s | Size 2:100 | Damping 1000~20000 Hz | Diffuse 1:30 | Level -12:12 dB | ${plate} | Modulate 0:100 | Tail gain 0:100`)],
-  RPLT: ['Rich plate reverb', big(39, 'Attack 0:100', 'Echo', '0:1200 ms', 'Echo feed L -100:100 | Echo feed R -100:100')],
-  ROOM: ['Room reverb', big(76, 'Shape 0:250', 'Echo', '0:1200 ms', 'Echo feed L -100:100 | Echo feed R -100:100')],
-  CHAM: ['Chamber reverb', big(72, 'Shape 0:250', 'Reflection', '0:500 ms', 'Reflection gain L 0:100 | Reflection gain R 0:100')],
-  PLAT: ['Plate reverb', parse(`Pre delay 0:200 ms | Decay 0.5~10 s | Size 2:100 | Damping 1000~20000 Hz | Diffuse 1:30 | Level -12:12 dB | ${plate} | Bass multi 0.5~2 | Crossover 10~500 Hz | Mod depth 1:50 | Mod speed 0:100`)],
-  VREV: ['Vintage reverb', parse('Pre delay 0:120 ms | Decay 0.4:4.5 s | Modulate 0:100 | Vintage [on] | Position [Front;Rear] | Level -12:12 dB | Lo cut 10~500 Hz | Hi cut 10000~20000 Hz | Lo multiply 0.5~2 | Hi multiply 0.25~1')],
-  VRM: ['Vintage room', parse(`Reverb delay 0:200 ms | Decay 0.1~20 s | Size 2:100 | Density 1:30 | Early level 0:100 | Level -12:12 dB | Lo multiply 0.1~10 | Hi multiply 0.1~10 | ${plate} | Early left 0:200 | Early right 0:200 | Freeze [on]`)],
-  GATE: ['Gated reverb', parse('Pre delay 0:200 ms | Decay 140:1000 ms | Attack 0:30 | Density 1:50 | Spread 0:100 | Level -12:12 dB | Lo cut 10~500 Hz | Hi shelf freq 200~20000 Hz | Hi shelf gain -30:0 dB | Diffuse 1:30')],
-  RVRS: ['Reverse reverb', parse('Pre delay 0:200 ms | Decay 140~1000 ms | Rise 0:50 | Diffuse 1:30 | Spread 0:100 | Level -12:12 dB | Lo cut 10~500 Hz | Hi shelf freq 200~20000 Hz | Hi shelf gain -30:0 dB')],
-  DLY: ['Stereo delay', parse(`Mix 0:100 % | Time 1:3000 ms | Mode [Stereo;Cross;Mono] | Factor L ${FACTOR} | Factor R ${FACTOR} | Offset L/R -100:100 | ${plate} | Feed lo cut 10~500 Hz | Feed left 1:100 % | Feed right 1:100 % | Feed hi cut 200~20000 Hz`)],
-  '3TAP': ['3-tap delay', parse(`Time 1:3000 ms | Gain base 0:100 % | Pan base -100:100 | Feedback 0:100 % | ${plate} | ${T4(true)} | Cross feed [on] | Mono [on] | Dry [on]`)],
-  '4TAP': ['4-tap delay', parse(`Time 1:3000 ms | Gain base 0:100 % | Feedback 0:100 % | ${plate} | Spread 0:6 | ${T4(false)} | Cross feed [on] | Mono [on] | Dry [on]`)],
-  CRS: ['Stereo chorus', parse(`Speed 0.05~5 Hz | Depth L 0:100 % | Depth R 0:100 % | Delay L 0.5~50 ms | Delay R 0.5~50 ms | Mix 0:100 % | ${plate} | Phase 0:180 | Wave 0:100 | Spread 0:100`)],
-  FLNG: ['Stereo flanger', parse(`Speed 0.05~5 Hz | Depth L 0:100 % | Depth R 0:100 % | Delay L 0.5~20 ms | Delay R 0.5~20 ms | Mix 0:100 % | ${plate} | Phase 0:180 | Feed lo cut 10~500 Hz | Feed hi cut 200~20000 Hz | Feed -90:90 %`)],
-  PHAS: ['Stereo phaser', parse('Speed 0.05~5 Hz | Depth 0:100 % | Resonance 0:80 | Base 0:50 | Stages 2:12 | Mix 0:100 % | Wave -50:50 | Phase 0:180 | Env modulation -100:100 | Attack 10~1000 ms | Hold 1~2000 ms | Release 10~1000 ms')],
-  DIMC: ['Dimensional chorus', parse('Active [on] | Mode [Mono;Stereo] | Dry [on] | Mode 1 [on] | Mode 2 [on] | Mode 3 [on] | Mode 4 [on]')],
-  FILT: ['Mood filter', parse('Speed 0.05~20 Hz | Depth 0:100 % | Resonance 0:100 | Base 20~15000 Hz | Mode [Low pass;High pass;Band pass;Notch] | Mix 0:100 % | Wave [Triangle;Sine;Saw;Saw −;Ramp;Square;Random] | Phase 0:180 | Env modulation -100:100 | Attack 10~250 ms | Release 10~500 ms | Drive 0:100 | Poles [2;4] | Side chain [on]')],
-  ROTA: ['Rotary speaker', parse('Lo speed 0.1~4 Hz | Hi speed 2~10 Hz | Accelerate 0:100 | Distance 0:100 | Balance -100:100 | Mix 0:100 % | Motor [Run;Stop] | Speed [Slow;Fast]')],
-  PAN: ['Tremolo / panner', parse('Speed 0.05~5 Hz | Phase 0:180 | Wave -50:50 | Depth 0:100 % | Env speed 0:100 | Env depth 0:100 | Attack 10~1000 ms | Hold 1~2000 ms | Release 10~1000 ms')],
-  SUB: ['Sub octaver', dual('Active [on] | Range [Low;Mid;High] | Dry 0:100 % | Octave −1 0:100 % | Octave −2 0:100 %')],
-  'D/RV': ['Delay + chamber', parse(`${DELAY} | Pre delay 0:200 ms | Decay 0.1~5 s | Size 2:100 | Damping 1000~20000 Hz | Lo cut 10~500 Hz | Mix 0:100 %`)],
-  'CR/R': ['Chorus + chamber', parse('Speed 0.05~4 Hz | Depth 0:100 % | Delay 0.5~50 ms | Phase 0:180 | Wave 0:100 | Balance -100:100 | Pre delay 0:200 ms | Decay 0.1~5 s | Size 2:100 | Damping 1000~20000 Hz | Lo cut 10~500 Hz | Mix 0:100 %')],
-  'FL/R': ['Flanger + chamber', parse('Speed 0.05~4 Hz | Depth 0:100 % | Delay 0.5~20 ms | Phase 0:180 | Feed -90:90 % | Balance -100:100 | Pre delay 0:200 ms | Decay 0.1~5 s | Size 2:100 | Damping 1000~20000 Hz | Lo cut 10~500 Hz | Mix 0:100 %')],
-  'D/CR': ['Delay + chorus', parse(`${DELAY} | Speed 0.05~4 Hz | Depth 0:100 % | Delay 0.5~50 ms | Phase 0:180 | Wave 0:100 | Mix 0:100 %`)],
-  'D/FL': ['Delay + flanger', parse(`${DELAY} | Speed 0.05~4 Hz | Depth 0:100 % | Delay 0.5~20 ms | Phase 0:180 | Feed -90:90 % | Mix 0:100 %`)],
-  MODD: ['Modulation delay', parse(`Time 1:3000 ms | Delay [1;1/2;2/3;3/2] | Feed 0:100 % | ${plate} | Depth 0:100 % | Rate 0.05~10 Hz | Setup [Parallel;Serial] | Type [Ambience;Club;Hall] | Decay 1:10 | Damping 1000~20000 Hz | Balance -100:100 | Mix 0:100 %`)],
-  GEQ2: ['Dual graphic EQ', GEQ2], GEQ: ['Stereo graphic EQ', GEQ], TEQ2: ['Dual true EQ', GEQ2], TEQ: ['Stereo true EQ', GEQ],
-  DES2: ['Dual de-esser', parse('Lo band A 0:50 | Hi band A 0:50 | Lo band B 0:50 | Hi band B 0:50 | Voice A [Female;Male] | Voice B [Female;Male]')],
-  DES: ['Stereo de-esser', parse('Lo band L 0:50 | Hi band L 0:50 | Lo band R 0:50 | Hi band R 0:50 | Voice [Female;Male] | Mode [Stereo;Mid/side]')],
-  P1A: ['Stereo Xtec EQ1', parse(EQ1)], P1A2: ['Dual Xtec EQ1', dual(EQ1)], PQ5: ['Stereo Xtec EQ5', parse(EQ5)], PQ5S: ['Dual Xtec EQ5', dual(EQ5)],
-  WAVD: ['Wave designer', dual('Attack -100:100 | Sustain -100:100 | Gain -24:24 dB')],
-  LIM: ['Precision limiter', parse('Input gain 0:18 dB | Out gain -18:0 dB | Squeeze 0:100 | Knee 0:10 | Attack 0.05~1 ms | Release 20~2000 ms | Stereo link [on] | Auto gain [on]')],
-  CMB: ['Combinator', parse(CMB)], CMB2: ['Dual combinator', dual(CMB)],
-  FAC: ['Fair comp', parse(FAC)], FAC1M: ['Mid/side fair comp', dual(FAC)], FAC2: ['Dual fair comp', dual(FAC)],
-  LEC: ['Leisure comp', parse(LEC)], LEC2: ['Dual leisure comp', dual(LEC)], ULC: ['Ultimo comp', parse(ULC)], ULC2: ['Dual ultimo comp', dual(ULC)],
-  ENH2: ['Dual enhancer', dual(`Out gain -12:12 dB | ${TONE}`)], ENH: ['Stereo enhancer', parse(`Out gain -12:12 dB | Spread 0:100 | ${TONE}`)],
-  EXC2: ['Dual exciter', dual(EXC)], EXC: ['Stereo exciter', parse(EXC)],
-  IMG: ['Stereo imager', parse('Balance -100:100 | Mono pan -100:100 | Stereo pan -100:100 | Shelf gain 0:12 dB | Shelf freq 100~1000 Hz | Shelf Q 1~10 | Out gain -12:12 dB')],
-  EDI: ['Edison EX1', parse('Active [on] | Input [Stereo;Mid/side] | Output [Stereo;Mid/side] | Stereo spread -50:50 | LMF spread -50:50 | Balance -50:50 | Centre distance -50:50 | Out gain -12:12 dB')],
-  SON: ['Sound maxer', dual(SON)], AMP2: ['Dual guitar amp', dual(AMP)], AMP: ['Stereo guitar amp', parse(AMP)],
-  DRV2: ['Dual tube stage', dual(DRV)], DRV: ['Stereo tube stage', parse(DRV)],
-  PIT2: ['Dual pitch shifter', dual(PIT, 'Hi cut 2000~20000 Hz')], PIT: ['Stereo pitch shifter', parse(PIT)],
+const series = () => BRANDS.flatMap(([brand, list]) => list.map(([model, art, , models = [], more = {}]) => ({ brand, model, art, models, family: more.family })));
+/** The family of a model for offline mode. */
+export const familyOf = (model) => series().find((s) => s.models.includes(model)).family;
+/** The mixers that work: "the Behringer X32 and X Air, and the Midas M32 and M Air". */
+export const working = () => BRANDS.map(([brand, list]) => [brand, list.filter((m) => m[2]).map(([model]) => model)]).filter(([, l]) => l.length).map(([brand, l]) => `the ${brand} ${l.join(' and ')}`).join(', and ');
+/** "M32R" -> Midas M32R. Models are named by the mixer itself. */
+export const consoleOf = (model = '', family = 'x32') => {
+  const same = ['x32', 'xair'].includes(family) ? [] : series().filter((s) => s.family === family), own = same.find((s) => s.models.includes(model)) ?? same.find((s) => model.startsWith(s.model)) ?? same[0];
+  if (own) return { name: `${own.brand} ${model || own.model}`, art: /rack|^qu-(pac|sb)/i.test(model) ? 'rack' : own.art };
+  return { name: model ? `${/^m/i.test(model) ? 'Midas' : 'Behringer'} ${model}` : 'X32 or M32', art: /rack|core|m32c/i.test(model) ? 'rack' : /^mr\d/i.test(model) ? 'mair' : /^x?r?1\d/i.test(model) ? 'xair' : /^m/i.test(model) ? 'm32' : 'x32' };
 };
-const FX14 = 'HALL AMBI RPLT ROOM CHAM PLAT VREV VRM GATE RVRS DLY 3TAP 4TAP CRS FLNG PHAS DIMC FILT ROTA PAN SUB D/RV CR/R FL/R D/CR D/FL MODD GEQ2 GEQ TEQ2 TEQ DES2 DES P1A P1A2 PQ5 PQ5S WAVD LIM CMB CMB2 FAC FAC1M FAC2 LEC LEC2 ULC ULC2 ENH2 ENH EXC2 EXC IMG EDI SON AMP2 AMP DRV2 DRV PIT2 PIT'.split(' ');
-const FX58 = 'GEQ2 GEQ TEQ2 TEQ DES2 DES P1A P1A2 PQ5 PQ5S WAVD LIM FAC FAC1M FAC2 LEC LEC2 ULC ULC2 ENH2 ENH EXC2 EXC IMG EDI SON AMP2 AMP DRV2 DRV PHAS FILT PAN SUB'.split(' ');
-/** Slots 1–4 and 5–8 number their effects differently. */
-export const effectsFor = (slot) => (slot <= 4 ? FX14 : FX58);
-export const FXSOURCE = pick('Insert', range(16, (i) => `Bus ${i}`), 'Mono/C');

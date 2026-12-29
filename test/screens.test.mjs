@@ -1,0 +1,240 @@
+// node --test test/screens.test.mjs
+// Draws every page for every family without a browser window. It finds crashes and controls for things a mixer doesn't have. It can't tell how a page looks.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openPage } from './dom.mjs';
+import { sleep, until } from './wait.mjs';
+
+const page = await openPage(), { S } = page;
+S.BRANDS.push(['Made up', [['Tiny', 'x32', 'Untested', ['Tiny'], { family: 'tiny', about: 'For tests.', address: 'It is made up.', search: false }]]]);
+const HOME = { page: 'Mix', strip: null, picking: false, copying: false, layering: null, fx: 0, adding: null, bus: 0, editing: null };
+const PAGES = ['Meters', 'Effects', 'Scenes', 'Routing', 'Monitor', 'Connect'];
+const nav = () => page.ids.nav.children.map((b) => b.attrs['aria-label']);
+
+/** Opens everything there is, and returns every setting that was asked for. */
+function everywhere() {
+  const used = new Set(), at = (v) => { page.go({ ...HOME, layer: Object.keys(S.LAYERS)[0], ...v }); page.draw(); assert.ok(page.main.children.length); for (const a of page.subs.keys()) used.add(a); };
+  for (const layer of Object.keys(S.LAYERS)) at({ layer });
+  for (const t of S.TARGETS) at({ bus: S.sendNo(t) });
+  for (const strip of S.ALL) for (const stage of page.stagesOf(strip)) { at({ strip, stage }); assert.ok(page.main.querySelector('.page').children[0].children.length || page.main.querySelector('.page').textContent, `${strip.id} ${stage} is empty`); }
+  at({ strip: S.CH[0], picking: true }); at({ strip: S.CH[0], copying: true }); at({ layering: 'none' });
+  for (const p of PAGES) if (nav().includes(p) || p === 'Connect' || (p === 'Scenes' && nav().includes('Snapshots'))) at({ page: p });
+  for (const g of S.ROUTING) at({ page: 'Routing', route: g.title });
+  for (let fx = 1; fx <= S.RACKS; fx++) at({ page: 'Effects', fx });
+  return [...used];
+}
+
+for (const model of S.BRANDS.flatMap(([, list]) => list.flatMap(([, , , models]) => models ?? []))) {
+  test(`${model}: every page can be drawn, and nothing on it is undefined`, () => {
+    page.goOffline(model);
+    assert.ok(everywhere().every((a) => /^\/[\w./-]+$/.test(a) && !/undefined|NaN|null/.test(a)));
+    assert.doesNotMatch(page.text(), /undefined|NaN|\[object/);
+  });
+}
+
+test('a mixer with only faders, mutes and names shows only those', () => {
+  page.goOffline('Tiny');
+  assert.deepEqual(everywhere().filter((a) => !/^\/(ch\/0[1-8]|main\/st)\/(mix\/fader|mix\/on|config\/name)$/.test(a)), []);
+  page.go(HOME);
+  assert.deepEqual(nav(), ['Connect']);
+  assert.equal(page.main.querySelectorAll('.strip').length, 9);
+  for (const gone of ['.solo', '.meter', '.badge', '.src']) assert.equal(page.main.querySelectorAll(gone).length, 0, gone);
+  page.go({ page: 'Connect', adding: { brand: 'Made up', model: 'Tiny' } });
+  assert.match(page.text(), /It is made up\./);
+  assert.doesNotMatch(page.text(), /Search again/); // it can't be searched for
+});
+
+test('changing to a mixer without the open page goes back to the mix', () => {
+  page.goOffline('X32');
+  page.go({ page: 'Routing' });
+  page.goOffline('');
+  page.go({ page: 'Effects' });
+  page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'Tiny', family: 'tiny', found: [] } });
+  assert.deepEqual([page.view.page, S.FAMILY], ['Mix', 'tiny']);
+});
+
+test('a scene is loaded by its number, but only after a yes', async () => {
+  for (const [family, model, order] of [['yamaha', 'DM7', ['load', 4.5, 'B']], ['yamaha', 'CL5', ['load', 5]], ['yamaha', 'TF1', ['load', 5, 'B']], ['sq', 'SQ', ['load', 5]]]) {
+    page.goOffline('');
+    page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model, family, found: [] } });
+    page.go({ ...HOME, page: 'Scenes' });
+    page.draw();
+    const [form] = page.main.querySelectorAll('form'), [number] = form.querySelectorAll('input'), [list] = form.querySelectorAll('select'), sent = page.socket().sent;
+    number.value = `${order[1]}`;
+    if (list) list.value = order[2];
+    for (const yes of [false, true]) {
+      sent.length = 0;
+      const done = form.onsubmit({ preventDefault() {} });
+      page.ids.sure.returnValue = yes ? 'yes' : '';
+      page.ids.sure.close();
+      await done;
+      assert.deepEqual(sent.filter((o) => o.snap).map((o) => o.snap), yes ? [order] : [], `${model} ${yes}`);
+    }
+  }
+});
+
+test('EQ bands start apart from each other, or their handles hide one another', () => {
+  for (const model of ['X32', 'XR18', 'WING', 'DM7', 'DM5']) {
+    page.goOffline(model);
+    for (const s of [S.CH[0], S.BUS[0]]) {
+      const at = Array.from({ length: S.eqBands(s) }, (_, i) => S.start(`${s.base}/eq/${i + 1}/f`, () => 0));
+      assert.equal(new Set(at).size, at.length, `${model} ${s.id}`);
+    }
+  }
+});
+
+test('the DM3 has no DCAs, so its mute groups are beside the main fader', () => {
+  page.goOffline('DM3');
+  page.go({ ...HOME, layer: 'Main' });
+  assert.equal(page.main.querySelectorAll('.danger').length, 6);
+});
+
+test('what people saved before there were families still works', () => {
+  page.store.set('layers', '[{"id":"own-1","name":"Band","strips":["ch3"]}]');
+  page.store.set('layers-xair', '[{"id":"own-2","name":"Duo","strips":["ch1","bus1"]}]');
+  const preset = (xair) => ({ from: 'ch1', name: xair ? 'Small' : 'Big', ...(xair && { xair }), v: { EQ: {} } });
+  page.store.set('presets', JSON.stringify([preset(false), preset(true)]));
+  page.store.set('offline', '[["/ch/03/mix/fader",0.5]]');
+  page.store.set('gain-at-bottom', '1');
+  for (const [model, layer, usable] of [['X32', 'Band', [true, false]], ['XR18', 'Duo', [false, true]], ['Tiny', undefined, [false, false]]]) {
+    page.goOffline(model);
+    const layers = page.main.querySelector('.layers').children.map((b) => b.textContent);
+    assert.equal(layers.find((l) => ['Band', 'Duo'].includes(l)), layer, model);
+    if (model === 'X32') assert.equal(page.vals.get('/ch/03/mix/fader'), 0.5);
+    page.go({ strip: S.CH[0], copying: true });
+    const load = page.main.querySelector('.stored').querySelectorAll('button').filter((b) => b.textContent === 'Load');
+    assert.deepEqual(load.map((b) => !b.disabled), usable, model);
+    page.go(HOME);
+  }
+});
+
+test('each family only fills in names that schema.js knows, and has the ones that are always needed', async () => {
+  for (const [family, model] of [
+    ['x32', ''],
+    ['xair', 'XR12'],
+    ['xair', 'XR18'],
+    ['sq', ''],
+    ['sq', 'SQ+'],
+    ['qu', ''],
+    ['cq', ''],
+    ['dlive', ''],
+    ['quold', 'Qu-16'],
+    ['quold', 'Qu-32'],
+    ['wing', ''],
+    ['yamaha', 'DM3'],
+    ['yamaha', 'DM7 Compact'],
+    ['yamaha', 'CL5'],
+    ['yamaha', 'TF-RACK'],
+    ['digico', 'SD9'],
+    ['digico', 'Q7 (256 in, 96 aux, 32 group, 36 matrix, 36 CG)'],
+    ['tiny', ''],
+  ]) {
+    const { tables } = await import(`../ui/${family}.js`), t = tables(model);
+    assert.equal(tables(model), t, 'the same object again, or the page starts over at every message');
+    assert.deepEqual(Object.keys(t).filter((k) => !(k in S)), [], family);
+    for (const k of ['CH', 'MAIN', 'ALL', 'LAYERS', 'NAMES', 'start']) assert.ok(t[k], `${family} ${k}`);
+  }
+});
+
+test('the DM3 has a page with the switch to the main mix', async () => {
+  page.goOffline('DM3');
+  page.go({ ...HOME, strip: S.CH[0], stage: 'Main' });
+  page.draw();
+  assert.ok([...page.subs.keys()].includes('/ch/01/mix/st1'));
+  page.goOffline('');
+});
+
+test('the dLive has an EQ page without the switch it doesn’t tell', () => {
+  page.goOffline('dLive');
+  for (const stage of ['Overview', 'EQ']) {
+    page.go({ ...HOME, strip: S.CH[0], stage });
+    page.draw();
+    assert.ok(page.subs.has('/ch/01/eq/1/f') && !page.subs.has('/ch/01/eq/on'), stage);
+  }
+  page.goOffline('');
+});
+
+test('another effect starts with its own settings, also in the racks with two digits', () => {
+  page.goOffline('WING');
+  for (const n of [2, 12]) {
+    const codes = S.effectsFor(n), [a, b] = codes.flatMap((c, i) => (S.EFFECTS[c]?.[1].length > 5 ? [i] : [])), par = `/fx/${n}/par/03`;
+    page.go({ ...HOME, page: 'Effects', fx: n });
+    page.set(`/fx/${n}/type`, a);
+    page.set(par, 0.123);
+    assert.equal(page.vals.get(par), 0.123);
+    page.set(`/fx/${n}/type`, b);
+    assert.notEqual(page.vals.get(par), 0.123, `rack ${n}`);
+  }
+  page.goOffline('');
+});
+
+test('an effect panel is not built again when the mixer repeats which effect it is', () => {
+  page.goOffline('X32');
+  for (const wide of [true, false]) {
+    page.media.matches = wide;
+    page.go({ ...HOME, page: 'Effects', fx: 1 });
+    const panel = () => page.main.querySelector('.stage').children[0], before = panel();
+    for (const f of page.subs.get('/fx/1/type')) f(page.vals.get('/fx/1/type'));
+    assert.equal(panel(), before, wide ? 'wide' : 'narrow');
+  }
+  page.media.matches = true;
+  page.goOffline('');
+});
+
+test('waking from sleep opens one connection, not two', async () => {
+  const clock = Date.now, old = page.socket(), before = page.sockets.length;
+  try {
+    Date.now = () => clock() + 60000;
+    old.readyState = 3;
+    old.onclose(); // the browser says it is gone, and soon after that the page notices the silence too
+    await sleep(1400);
+    assert.equal(page.sockets.length, before + 1);
+  } finally { Date.now = clock; }
+});
+
+test('a paste arrives whole, says so if it didn’t, and can be undone', async () => {
+  const desk = new Map(), read = (a) => desk.get(a) ?? S.start(a, read), said = () => page.ids.said.textContent, sets = [];
+  let lost, silent;
+  const eq = (strip) => S.COPYABLE(strip).EQ.map(([p]) => read(`${strip.base}/${p}`)), button = (text) => page.main.querySelectorAll('button').find((b) => b.textContent.startsWith(text));
+  const answer = (list) => page.tell({ v: Object.fromEntries(list.filter((a) => a !== silent).map((a) => [a, read(a)]).filter(([, v]) => v !== undefined)) });
+  const meters = Uint8Array.from({ length: 4 + 70 * 4 }, (_, i) => (i ? 0 : 1)).buffer;
+  const mixer = setInterval(() => {
+    for (const { get, set } of page.socket().sent.splice(0)) {
+      for (const [a, v] of set ?? []) { sets.push(a); if (a !== lost) desk.set(a, v); }
+      answer([...(get ?? []), ...(set ?? []).map(([a]) => a)]);
+    }
+    page.tell(meters);
+  }, 20);
+  const says = (what) => until(() => what.test(said()), () => `${what}, but it said: ${said()}`); // the check goes on after the paste itself
+  const paste = () => { const done = button('Paste').onclick(); page.ids.sure.returnValue = 'yes'; page.ids.sure.close(); return done; };
+  try {
+    page.goOffline('');
+    page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'X32', family: 'x32', found: [] } });
+    const [from, to] = S.CH, gain = `${to.base}/eq/1/g`;
+    desk.set(`${from.base}/eq/1/g`, 0.9).set(`${from.base}/eq/2/f`, 0.2).set(`${from.base}/gate/thr`, 0.3);
+    const before = eq(to);
+    page.go({ ...HOME, strip: from, copying: true });
+    await button('Copy').onclick();
+    page.go({ strip: to });
+
+    silent = gain; // one setting never comes, so nothing may be changed
+    page.tell({ reset: true });
+    await paste();
+    assert.match(said(), /nothing was copied or changed/);
+    assert.deepEqual(sets, []);
+    silent = undefined;
+
+    lost = gain;
+    await paste();
+    await says(/^1 of \d+ settings differ/);
+    lost = undefined;
+    await button('Undo').onclick();
+    assert.match(said(), /^Put back\. The mixer has every setting/);
+    assert.deepEqual(eq(to), before);
+
+    await paste();
+    await says(/^Pasted\. The mixer has every setting/);
+    assert.deepEqual(eq(to), eq(from));
+    assert.equal(read(`${to.base}/gate/thr`), 0.3);
+  } finally { clearInterval(mixer); }
+});

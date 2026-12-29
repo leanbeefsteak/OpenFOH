@@ -1,0 +1,62 @@
+// node --test test/cq.test.mjs
+// Compares what the screens use for the CQ with the pretend mixer, whose numbers were copied from the maker's tables, and checks that mixer against the examples in the document.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as S from '../ui/schema.js';
+import { LEVELS, NUMBERS } from './fake-cq.mjs';
+import { LAWS } from './fake-sq.mjs';
+
+/** The mixer's own name for one of our addresses. */
+function nameOf(a) {
+  const [, kind, id, part, to, what] = a.split('/'), n = +id, source = ['ch', 'auxin', 'fxrtn'].includes(kind);
+  const strip = { ch: `Ip${n}`, auxin: ['ST1', 'ST2', 'USB', 'BT'][n - 1], fxrtn: `FX${n}`, bus: `Out${n}`, fxsend: `FX${n}`, dca: `DCA${n}`, main: 'LR' }[kind];
+  if (kind === 'config') return `mute MGRP${part}`;
+  if (kind === 'dca') return part === 'on' ? `mute ${strip}` : `level ${strip} out`;
+  if (what) return `${what} ${strip} ${+to < 13 ? `Out${+to}` : `FX${to - 12}`}`;
+  if (kind === 'fxsend' && to === 'on') return `mute of what goes into ${strip}`;
+  return { on: `mute ${strip}`, fader: `level ${strip} ${source ? 'LR' : 'out'}`, pan: `pan ${strip} LR` }[to];
+}
+/** Every setting the screens can show or change. */
+function everything() {
+  const out = [];
+  for (const s of S.ALL) {
+    const mix = s.type === 'dca' ? s.base : `${s.base}/mix`;
+    out.push(`${mix}/fader`, `${mix}/on`, ...(S.hasPan(s) ? [`${mix}/pan`] : []));
+    for (const t of S.targetsOf(s) ?? []) { const o = S.sendOf(s, t); out.push(o.level, ...(o.on ? [o.on] : []), ...(o.pan ? [o.pan[0]] : [])); }
+  }
+  for (let n = 1; n <= S.MUTES; n++) out.push(`/config/mute/${n}`);
+  return out;
+}
+
+test('the screens reach every setting of the document once, and nothing else', () => {
+  S.use('cq', 'CQ');
+  const all = everything(), names = new Set(all.map(nameOf));
+  // The page draws a mute on every strip. An effect has only one, on its own strip, so the one on what goes into it stays grey.
+  assert.deepEqual([...names].filter((n) => !NUMBERS.has(n)), [1, 2, 3, 4].map((i) => `mute of what goes into FX${i}`));
+  assert.equal(names.size, all.length);
+  assert.deepEqual([...NUMBERS.keys()].filter((n) => !names.has(n)), []);
+  assert.deepEqual([S.ROUTING, S.MTX], [[], []]);
+});
+
+test('the pretend mixer counts like the examples in the document', () => {
+  for (const [name, hex] of Object.entries({ 'mute Ip1': '0000', 'mute LR': '0044', 'mute Ip3': '0002', 'level Ip1 LR': '4000', 'level Ip12 Out2': '4149', 'level Out5 out': '4F05', 'level FX2 Out1': '4620', 'level FX1 FX2': '4E05', 'level DCA1 out': '4F20', 'level FX3 Out3': '462E',
+    'pan Ip1 LR': '5000', 'pan Ip3 Out5': '5060', 'pan FX1 Out1': '5614', 'pan Ip10 Out1': '5130', 'pan BT Out5': '5330', 'pan ST1 Out1': '5264', 'level FX2 out': '4F0E' })) {
+    assert.equal(NUMBERS.get(name), (parseInt(hex, 16) >> 8) * 128 + (parseInt(hex, 16) & 127), name);
+  }
+  // As many as in the tables, and none twice
+  assert.deepEqual(['mute', 'level', 'pan'].map((k) => [...NUMBERS.keys()].filter((n) => n.startsWith(k)).length), [39, 275, 96]);
+  assert.equal(new Set(NUMBERS.values()).size, NUMBERS.size);
+  assert.deepEqual(LEVELS, LAWS.audio); // the CQ's only level table is the SQ's audio law
+});
+
+test('no two send targets share a number, faders can be switched to sends, and offline mode starts at sensible values', () => {
+  S.use('cq');
+  assert.equal(new Set(S.TARGETS.map(S.sendNo)).size, S.TARGETS.length);
+  assert.ok([...S.CH, ...S.AUX].every(S.canSend));
+  assert.deepEqual(S.targetsOf(S.FXR[1]).map((t) => t.short), ['Out 1', 'Out 2', 'Out 3', 'Out 4', 'Out 5', 'Out 6', 'FX send 1', 'FX send 3', 'FX send 4']);
+  assert.deepEqual(S.targetsOf(S.CH[0]).map((t) => S.sendOf(S.CH[0], t).pan?.[1]).filter(Boolean), ['Out 1 & 2', 'Out 3 & 4', 'Out 5 & 6']);
+  for (const a of everything()) {
+    const v = S.start(a), sum = a.endsWith('/mix/fader') && !/^\/(bus|fxsend|main)/.test(a);
+    assert.equal(v, a.endsWith('pan') ? 0.5 : a.endsWith('level') || sum || /^\/config/.test(a) ? 0 : a.endsWith('fader') ? 0.75 : 1, a);
+  }
+});

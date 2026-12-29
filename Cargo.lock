@@ -132,16 +132,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "faderway"
-version = "0.1.0"
-dependencies = [
- "axum",
- "rosc",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -341,6 +331,16 @@ name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
+
+[[package]]
+name = "openfoh"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "rosc",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "percent-encoding"

@@ -1,14 +1,15 @@
 // cargo build --release, then: node --test test/bridge.test.mjs
-// Starts Faderway against a small fake mixer that can go silent, and checks that the page never ends up disagreeing with it.
+// Starts OpenFOH against a small fake mixer that can go silent, and checks that the page never ends up disagreeing with it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { spectrum } from '../ui/schema.js';
+import { sleep, until } from './wait.mjs';
 
-const ON = '/ch/01/mix/on', FADER = '/ch/01/mix/fader', LOST = '/ch/02/mix/on';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (f, what, ms = 4000) => { for (const end = Date.now() + ms; !f(); await sleep(10)) assert.ok(Date.now() < end, `timed out: ${what}`); };
+const ON = '/ch/01/mix/on', FADER = '/ch/01/mix/fader', LOST = '/ch/02/mix/on', PARTNER = '/ch/02/mix/fader', LINK = '/config/chlink/1-2';
+const SCENE = '/-show/showfile/scene/007';
 
 // ---- Fake mixer ----
 const pad = (s) => { const b = Buffer.from(`${s}\0`); return Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]); };
@@ -19,7 +20,16 @@ const osc = (addr, tags, ...v) => Buffer.concat([pad(addr), pad(`,${tags}`), ...
   if (tags[i] === 'i') b.writeInt32BE(x); else b.writeFloatBE(x);
   return b;
 })]);
-const desk = { [ON]: ['i', 1], [FADER]: ['f', 0.5], [LOST]: ['i', 1] };
+const desk = { [ON]: ['i', 1], [FADER]: ['f', 0.5], [LOST]: ['i', 1], [PARTNER]: ['f', 0], [LINK]: ['i', 0],
+  [`${SCENE}/name`]: ['s', ''], [`${SCENE}/notes`]: ['s', ''], [`${SCENE}/hasdata`]: ['i', 0] };
+// Cues sit in number order, so adding or deleting one moves those after it.
+let cues = [{ numb: 100, name: 'Opening', scene: 1 }, { numb: 200, name: 'Second', scene: -1 }];
+const CUE = '/-show/showfile/cue', SNIPPET = '/-show/showfile/snippet/005', BITS = ['eventtyp', 'channels', 'auxbuses', 'maingrps'];
+const layCues = () => { cues.sort((a, b) => a.numb - b.numb); for (let i = 0; i < 5; i++) for (const [k, t, none] of [['numb', 'i', 0], ['name', 's', ''], ['scene', 'i', -1]]) desk[`${CUE}/00${i}/${k}`] = [t, cues[i]?.[k] ?? none]; };
+layCues();
+Object.assign(desk, { [`${SNIPPET}/name`]: ['s', ''], [`${SNIPPET}/hasdata`]: ['i', 0] }, Object.fromEntries(BITS.map((k) => [`${SNIPPET}/${k}`, ['i', 0]])));
+let refuse = false, recalled;
+let loads = 0, quiet = false, takes = 400; // quiet: the mixer does what it is told but its answer to /load gets lost
 let silent = false, loseReads = 2, client;
 const udp = dgram.createSocket('udp4');
 const reply = (msg) => client && !silent && udp.send(msg, client.port, client.address);
@@ -29,41 +39,77 @@ udp.on('message', (b, from) => {
   const [addr, o] = readText(b, 0);
   const [tags, p] = o < b.length ? readText(b, o) : [',', o];
   if (addr === '/xinfo') return reply(osc('/xinfo', 'ssss', '127.0.0.1', 'Fake', 'X32', '4.06'));
+  if (['/add', '/delete', '/rename'].includes(addr) || (addr === '/save' && readText(b, p)[0] === 'snippet')) {
+    const [kind, i] = readText(b, p), n = b.readInt32BE(i), name = i + 4 < b.length ? readText(b, i + 4)[0] : '', at = `/-show/showfile/${kind}/${String(n).padStart(3, '0')}`;
+    if (refuse) return reply(osc(addr, 'si', kind, 0));
+    if (addr === '/save') [desk[`${at}/name`][1], desk[`${at}/hasdata`][1]] = [name, 1];
+    else if (addr === '/add') cues.push({ numb: n, name, scene: -1 });
+    else if (kind === 'cue') { if (addr === '/delete') cues.splice(n, 1); else cues[n].name = name; }
+    else { desk[`${at}/name`][1] = name; if (addr === '/delete') desk[`${at}/hasdata`][1] = 0; }
+    if (kind === 'cue') setTimeout(layCues, 300); // a real mixer needs a moment too
+    return reply(osc(addr, 'si', kind, 1));
+  }
+  if (addr === '/-action/gocue') { recalled = cues[b.readInt32BE(p)]?.name; return; }
+  if (addr === '/load') { // changes the whole desk, tells nobody, and takes a moment
+    loads++;
+    setTimeout(() => { desk[FADER][1] = 0.125; desk[ON][1] = 0; if (!quiet && takes > 400) reply(osc('/load', 'si', 'scene', 1)); }, takes);
+    return quiet || takes > 400 || reply(osc('/load', 'si', 'scene', 1));
+  }
+  if (addr === '/save') {
+    const [, i] = readText(b, p), [name, k] = readText(b, i + 4), at = `/-show/showfile/scene/${String(b.readInt32BE(i)).padStart(3, '0')}`;
+    [desk[`${at}/name`][1], desk[`${at}/notes`][1], desk[`${at}/hasdata`][1]] = [name, readText(b, k)[0], 1];
+    return reply(osc('/save', 'si', 'scene', 1));
+  }
   const own = desk[addr];
   if (!own) return;
-  if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p); // a desk never echoes a change to its sender
-  else if (addr !== LOST || loseReads-- <= 0) reply(osc(addr, ...own));
+  if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p), addr === LINK && own[1] && (desk[PARTNER][1] = desk[FADER][1]); // a desk never echoes a change to its sender
+  if (tags.length > 1 && addr.startsWith(CUE)) cues[+addr.split('/')[4]].scene = own[1];
+  if (tags.length > 1) return;
+  if (addr !== LOST || loseReads-- <= 0) reply(osc(addr, ...own));
 });
 
 test('screen and mixer stay in step', { timeout: 60000 }, async (t) => {
-  await new Promise((done, fail) => { udp.once('error', fail); udp.bind(10023, '127.0.0.1', done); });
+  await new Promise((done, fail) => { udp.once('error', fail); udp.bind(10023, '127.0.0.4', done); });
   const stream = setInterval(() => reply(osc('/-stat/alive', 'i', 1)), 50); // stands in for the meters
-  // The address is a start argument, so this can never point a Faderway that is already running at the fake mixer.
-  const exe = fileURLToPath(new URL(`../target/release/faderway${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-  const server = spawn(exe, ['--no-open', '127.0.0.1']);
+  // The address is a start argument, so this can never point an OpenFOH that is already running at the fake mixer.
+  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const server = spawn(exe, ['--no-open', '--port', '8041', '127.0.0.4']);
   t.after(() => { server.kill(); clearInterval(stream); udp.close(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);
-    server.on('exit', () => fail(new Error('Faderway did not start. Is another one running?')));
+    server.on('exit', () => fail(new Error('OpenFOH did not start. Is another one running?')));
     server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
   });
 
   const page = {};
-  let status, stamp;
-  const ws = new WebSocket('ws://127.0.0.1:8032/ws');
+  let bands;
+  let status, stamp, show, stale = 0;
+  const ws = new WebSocket('ws://127.0.0.1:8041/ws');
   t.after(() => ws.close());
   const send = (o) => ws.send(JSON.stringify(o));
+  ws.binaryType = 'arraybuffer';
   ws.onmessage = ({ data }) => {
-    if (typeof data !== 'string') return;
+    if (typeof data !== 'string') { if (new Uint8Array(data)[0] === 15) bands = spectrum(data); return; }
     const m = JSON.parse(data);
     if (m.t !== undefined) stamp = m.t;
     if (m.status) status = m.status;
+    if (m.show) show = m.show;
+    if (m.stale) stale++;
+    if (m.forget) { for (const a in page) if (a.startsWith(m.forget)) delete page[a]; send({ get: Object.keys(desk).filter((a) => a.startsWith(m.forget)) }); }
     if (m.reset || m.status?.online) { for (const a in page) delete page[a]; send({ get: Object.keys(desk) }); }
     Object.assign(page, m.v);
   };
   const press = (a, v) => { send({ set: [[a, v]], t: stamp }); page[a] = v; }; // the real page also shows its own change at once
 
   await t.test('a lost reply is asked for again', () => until(() => page[LOST] === 1, 'a value whose first two replies were lost'));
+  await t.test('the spectrum arrives as the mixer sent it', async () => {
+    const blob = Buffer.alloc(204);
+    blob.writeInt32LE(50);
+    for (let i = 0; i < 100; i++) blob.writeInt16LE(-256 * i - 128, 4 + i * 2);
+    reply(Buffer.concat([pad('/meters/15'), pad(',b'), Buffer.from([0, 0, 0, 204]), blob]));
+    await until(() => bands, 'the spectrum');
+    assert.deepEqual(bands, Array.from({ length: 100 }, (_, i) => -i - 0.5));
+  });
   await t.test('a change reaches the mixer', async () => {
     press(FADER, 0.75);
     await until(() => desk[FADER][1] === 0.75, 'the new level');
@@ -74,6 +120,105 @@ test('screen and mixer stay in step', { timeout: 60000 }, async (t) => {
     send({ set: [[FADER, 0.1]], t: stamp - 1500 });
     await until(() => page[FADER] === 0.75, 'the real level');
     assert.equal(desk[FADER][1], 0.75);
+  });
+  await t.test('linking a pair shows what the mixer copied to the other side', async () => {
+    assert.equal(page[PARTNER], 0);
+    press(LINK, 1);
+    await until(() => page[PARTNER] === 0.75, 'the partner level');
+  });
+  await t.test('saving a scene is confirmed and appears in the list', async () => {
+    send({ save: [7, 'Soundcheck', 'Friday'], t: stamp });
+    await until(() => show?.done === 'save' && show.ok, 'the confirmation');
+    await until(() => page[`${SCENE}/hasdata`] === 1 && page[`${SCENE}/name`] === 'Soundcheck' && page[`${SCENE}/notes`] === 'Friday', 'the new scene');
+  });
+  await t.test('a scene can be renamed and deleted, and a refusal is reported', async () => {
+    send({ rename: ['scene', 7, 'Main set', 'Friday'], t: stamp });
+    await until(() => show?.done === 'rename' && show.ok && page[`${SCENE}/name`] === 'Main set', 'the new name');
+    refuse = true;
+    send({ delete: ['scene', 7], t: stamp });
+    await until(() => show.done === 'delete' && !show.ok, 'the refusal');
+    refuse = false;
+    send({ delete: ['scene', 7], t: stamp - 1500 }); // too late
+    await sleep(1500);
+    assert.equal(page[`${SCENE}/hasdata`], 1);
+    send({ delete: ['scene', 7], t: stamp });
+    await until(() => page[`${SCENE}/hasdata`] === 0, 'the empty slot');
+  });
+  await t.test('a snippet is saved with what it should hold', async () => {
+    send({ snippet: [5, 'Mutes', 128, -2147483647, 0, 64], t: stamp });
+    await until(() => page[`${SNIPPET}/name`] === 'Mutes' && page[`${SNIPPET}/hasdata`] === 1 && page[`${SNIPPET}/channels`] === -2147483647, 'the snippet');
+    assert.deepEqual(BITS.map((k) => desk[`${SNIPPET}/${k}`][1]), [128, -2147483647, 0, 64]);
+  });
+  await t.test('a cue added before another one moves it, and old positions are refused', async () => {
+    send({ add: [150, 'Between'], t: stamp });
+    await sleep(50);
+    send({ set: [[`${CUE}/001/scene`, 3]], t: stamp }); // meant for "Second", which is moving
+    send({ delete: ['cue', 1], numb: 200, t: stamp });
+    send({ recall: ['cue', 1], numb: 200, t: stamp });
+    await until(() => page[`${CUE}/002/name`] === 'Second' && page[`${CUE}/001/numb`] === 150, 'the new order');
+    send({ delete: ['cue', 1], numb: 200, t: stamp }); // still the old position
+    await sleep(100);
+    assert.deepEqual([cues.map((c) => c.name), cues[1].scene, recalled], [['Opening', 'Between', 'Second'], -1, undefined]);
+  });
+  await t.test('a cue can be given a scene, renamed, loaded and deleted', async () => {
+    press(`${CUE}/001/scene`, 7);
+    send({ rename: ['cue', 1, 'Bridge', ''], numb: 150, t: stamp });
+    await until(() => page[`${CUE}/001/name`] === 'Bridge' && cues[1].scene === 7, 'the changed cue');
+    send({ recall: ['cue', 2], numb: 200, t: stamp });
+    await until(() => recalled === 'Second', 'the right cue to load');
+    delete page[`${CUE}/001/numb`]; // comes back once everything is read again
+    await until(() => page[`${CUE}/001/numb`] === 150, 'the list');
+    send({ delete: ['cue', 1], numb: 150, t: stamp });
+    await until(() => page[`${CUE}/001/name`] === 'Second' && page[`${CUE}/002/numb`] === 0, 'the shorter list');
+    assert.deepEqual(cues.map((c) => c.name), ['Opening', 'Second']);
+  });
+  await t.test('cues reordered at the desk itself are noticed before anything is loaded, changed or deleted', async () => {
+    for (const [what, act] of [
+      ['delete', () => send({ delete: ['cue', 1], numb: 200, t: stamp })], ['rename', () => send({ rename: ['cue', 1, 'Wrong', ''], numb: 200, t: stamp })],
+      ['load', () => send({ recall: ['cue', 1], numb: 200, t: stamp })], ['set', () => press(`${CUE}/001/scene`, 9)],
+    ]) {
+      cues = [{ numb: 100, name: 'Opening', scene: 1 }, { numb: 200, name: 'Second', scene: -1 }];
+      layCues();
+      send({ resync: true });
+      await sleep(400);
+      await until(() => page[`${CUE}/001/numb`] === 200 && page[`${CUE}/001/scene`] === -1, 'the list before');
+      recalled = undefined;
+      const before = stale;
+      cues.push({ numb: 150, name: 'At the desk', scene: -1 }); // the mixer tells nobody
+      layCues();
+      act();
+      await until(() => stale > before && page[`${CUE}/001/numb`] === 150 && page[`${CUE}/002/name`] === 'Second', `the new list after a ${what}`);
+      assert.deepEqual([cues.map((c) => c.name), cues.map((c) => c.scene), recalled], [['Opening', 'At the desk', 'Second'], [1, -1, -1], undefined], what);
+    }
+  });
+  for (const lost of [false, true]) {
+    await t.test(`loading a scene${lost ? ' whose answer is lost' : ''}: the page follows and old moves are refused`, async () => {
+      [quiet, show, loads] = [lost, undefined, 0];
+      [desk[FADER][1], desk[ON][1]] = [0.75, 1];
+      send({ resync: true });
+      await sleep(300);
+      assert.equal(page[FADER], 0.75);
+      send({ recall: ['scene', 7], t: stamp });
+      await sleep(50);
+      press(FADER, 0.9);
+      await sleep(2300);
+      assert.deepEqual([loads, desk[FADER][1], page[FADER], page[ON]], [1, 0.125, 0.125, 0]);
+      assert.equal(show?.done, lost ? undefined : 'load');
+    });
+  }
+  await t.test('a scene that takes the mixer 2.5 seconds still ends up on the page', async () => {
+    [quiet, takes, desk[FADER][1], desk[ON][1]] = [false, 2500, 0.75, 1];
+    send({ recall: ['scene', 7], t: stamp });
+    await sleep(2300);
+    assert.equal(page[FADER], 0.75);
+    await sleep(2500);
+    assert.deepEqual([page[FADER], page[ON]], [0.125, 0]);
+    [takes, loads] = [400, 1];
+  });
+  await t.test('a late load is dropped', async () => {
+    send({ recall: ['scene', 7], t: stamp - 1500 });
+    await sleep(300);
+    assert.equal(loads, 1);
   });
   for (const [ms, offline] of [[600, false], [1500, false], [3000, false], [6500, true]]) {
     await t.test(`Mute pressed and the desk used during a ${ms} ms dropout`, async () => {

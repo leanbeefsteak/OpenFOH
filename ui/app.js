@@ -1,4 +1,6 @@
 import * as S from './schema.js';
+import * as P from './panels.js';
+import { CONSOLES } from './consoles.js';
 
 // ---- Connection and values ----
 const vals = new Map(); // address -> what the mixer last said
@@ -6,32 +8,65 @@ const subs = new Map(); // address -> functions drawing it on the current view
 const out = new Map(); // changes waiting to be sent together
 const need = new Set();
 let meters = [];
-let ws;
+let ws, retry;
 let status = {};
 let heard = 0;
 let stamp; // the server's clock, sent back so it can drop moves that got stuck on the way
-const online = () => ws?.readyState === 1 && !!status.online;
+let offline = ''; // practice mode, as this model: the page answers itself and sends no moves
+let saving;
+const online = () => offline || (ws?.readyState === 1 && !!status.online);
 
 function connect() {
+  clearTimeout(retry); // waking from sleep closes the socket and trips the silence check below, and two sockets would echo our own moves
   heard = Date.now();
   stamp = undefined;
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.binaryType = 'arraybuffer';
   ws.onmessage = ({ data }) => {
     heard = Date.now();
-    if (typeof data !== 'string') return drawMeters(data);
+    if (typeof data !== 'string') { metered = heard; return offline || drawMeters(data); }
     const m = JSON.parse(data);
     if (m.t !== undefined) stamp = m.t;
-    if (m.v) for (const [a, v] of Object.entries(m.v)) learn(a, v);
+    if (m.v && !offline) for (const [a, v] of Object.entries(m.v)) learn(a, v);
+    if (m.show && !offline) {
+      say(m.show.ok ? `${{ load: 'Loaded', save: 'Saved', add: 'Added', delete: 'Deleted', rename: 'Renamed' }[m.show.done]} on the mixer.` : `The mixer could not ${m.show.done} it. Check the desk.`);
+    }
+    if (m.forget && !offline) { // cues moved to other positions
+      for (const a of [...vals.keys()]) if (a.startsWith(m.forget)) vals.delete(a);
+      if (view.page === 'Scenes' && view.show === 'Cues') {
+        render();
+        if (m.stale) say('The cue list on the mixer has changed, so nothing was done. Check the list and try again.', 8000);
+      }
+    }
     if (m.status) {
       const first = !status.found, same = JSON.stringify(status) === JSON.stringify(m.status);
       status = m.status;
-      if (first && !status.ip) view.page = 'Connect';
-      if (first || (view.page === 'Connect' && !same)) render(); else drawStatus();
+      const other = !offline && fitMixer();
+      if (first && !status.ip && !offline) view.page = 'Connect';
+      if (status.online && status.ip === view.joining?.ip) {
+        keepMixer(status.ip, { ...view.joining.change, model: status.model, family: status.family });
+        $('said').hidden = true;
+        go({ page: 'Mix', strip: null, adding: null, joining: null });
+      } else if (first || other) render();
+      else {
+        drawStatus();
+        if (view.page === 'Connect' && !same) for (const f of onStatus) f(); // no full redraw: it would wipe an address being typed
+      }
     }
-    if (m.reset || m.status?.online) { vals.clear(); out.clear(); ask(subs.keys()); }
+    if (!offline && (m.reset || m.status?.online)) { vals.clear(); out.clear(); ask(subs.keys()); }
   };
-  ws.onclose = () => { drawStatus(); setTimeout(connect, 1000); };
+  ws.onclose = () => { drawStatus(); retry = setTimeout(connect, 1000); };
+}
+/** Uses the tables of the mixer that answered. If that is another kind, everything that pointed at the old one's strips starts again. */
+function fitMixer() {
+  if (!(offline ? S.use(S.familyOf(offline), offline) : status.online && S.use(status.family, status.model))) return false;
+  vals.clear();
+  out.clear();
+  clip = undo = null;
+  $('solo').hidden = $('talk').hidden = true;
+  Object.assign(view, { strip: null, bus: 0, fx: 0, out: 1, layer: Object.keys(S.LAYERS)[0], route: S.ROUTING[0]?.title, picking: false, copying: false, layering: null, held: null, editing: null, rta: '' });
+  if (!hasPage(view.page)) view.page = 'Mix';
+  return true;
 }
 // A phone that leaves Wi-Fi keeps its socket "open" for minutes. The server sends its time 5 times a second, so silence means it's gone.
 setInterval(() => {
@@ -45,12 +80,42 @@ setInterval(() => {
 }, 500);
 const send = (o) => ws?.readyState === 1 && ws.send(JSON.stringify({ ...o, t: stamp }));
 
+const offlineValue = (a) => vals.get(a) ?? S.start(a, offlineValue);
+const mixKey = () => (offline === 'X32' ? 'offline' : `offline-${offline}`);
+const save = () => { saving = undefined; if (offline) localStorage.setItem(mixKey(), JSON.stringify([...vals])); };
+/** Starts practice mode as this model, or ends it with ''. Each model keeps its own mix. */
+function goOffline(on) {
+  clearTimeout(saving);
+  save();
+  offline = on;
+  fitMixer();
+  vals.clear();
+  out.clear();
+  if (on) {
+    // Once: mixes saved while mic gain still started at 0 dB hold that as if it was chosen.
+    const old = on !== 'X32' || localStorage.getItem('gain-at-bottom') ? undefined : S.HEADAMP.gain[1].from(0);
+    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if (!a.endsWith('/gain') || v !== old) vals.set(a, v);
+    save();
+    if (on === 'X32') localStorage.setItem('gain-at-bottom', 1);
+  }
+  go({ page: on ? 'Mix' : 'Connect', strip: null, adding: null });
+}
+
+function flush() {
+  if (out.size) send({ set: [...out] });
+  out.clear();
+}
 function ask(list) {
-  if (!need.size) queueMicrotask(() => { if (need.size) send({ get: [...need] }); need.clear(); });
+  if (offline) { for (const a of [...list]) learn(a, offlineValue(a)); return; }
+  if (!need.size) queueMicrotask(() => {
+    flush(); // first, or loading an effect would be answered with the old effect's settings
+    if (need.size) send({ get: [...need] });
+    need.clear();
+  });
   for (const a of list) need.add(a);
 }
 function learn(a, v) {
-  const fx = a.match(/^\/fx\/\d\/type$/);
+  const fx = a.match(/^\/fx\/\d+\/type$/);
   if (fx && vals.has(a) && vals.get(a) !== v) for (const k of [...vals.keys()]) if (k.startsWith(a.replace('type', 'par/'))) vals.delete(k);
   vals.set(a, v);
   for (const f of [...(subs.get(a) ?? [])]) f(v);
@@ -64,8 +129,44 @@ function bind(a, f) {
 function set(a, v) {
   if (!online() || !vals.has(a) || vals.get(a) === v) return;
   learn(a, v);
-  if (!out.size) setTimeout(() => { if (out.size) send({ set: [...out] }); out.clear(); }, 16); // animation frames stop in hidden tabs
+  if (offline) {
+    // Inputs and routing decide which preamp a channel shows. A real mixer works this out itself.
+    if (/source$|routing/.test(a)) for (const k of [...vals.keys()]) if (k.startsWith('/-ha/')) learn(k, S.start(k, offlineValue));
+    saving ??= setTimeout(save, 500);
+    return;
+  }
+  if (!out.size) setTimeout(flush, 16); // animation frames stop in hidden tabs
   out.set(a, v);
+}
+
+let onStatus = []; // what the Connect page draws again when a mixer is found or answers
+let saying;
+function say(text, ms = 5000) {
+  clearTimeout(saying);
+  $('said').textContent = text;
+  $('said').hidden = false;
+  saying = setTimeout(() => { $('said').hidden = true; }, ms);
+}
+/** Asks inside the page. The browser's own confirm() freezes the page, and the server then drops the answer as too late. */
+const sure = (text, local) => new Promise((done) => {
+  const box = $('sure');
+  box.querySelector('p').textContent = text;
+  box.returnValue = '';
+  box.onclose = () => {
+    const yes = box.returnValue === 'yes';
+    if (yes && !online() && !local) say('The mixer stopped answering, so nothing was changed.');
+    done(yes && (local || online()));
+  };
+  box.showModal();
+});
+/** Sends a scene command. The answer replaces the message, so if this one times out nothing came back. */
+function command(o, text, quiet = o.recall?.[0] === 'cue') {
+  if (!online() || offline) return;
+  send(o);
+  say(text);
+  if (quiet) return; // the mixer doesn't answer this
+  clearTimeout(saying);
+  saying = setTimeout(() => say('No answer from the mixer. Check the desk before you try again.', 10000), 3000);
 }
 
 // ---- Building blocks ----
@@ -79,13 +180,14 @@ function h(tag, props = {}, ...kids) {
   el.append(...kids.filter((k) => k != null));
   return el;
 }
+const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
 const press = (el, on) => el.setAttribute('aria-pressed', !!on);
 
 /** Dragging is relative, so touching a control never makes it jump. Shift or Fine drags finely. A second finger is ignored. */
 function draggable(el, moves) {
   let id = -1, x, y;
   el.onpointerdown = (e) => {
-    if (e.button || el.hasPointerCapture(id)) return;
+    if (e.button || el.hasPointerCapture(id) || el.closest('fieldset:disabled')) return;
     id = e.pointerId;
     el.setPointerCapture(id);
     [x, y] = [e.clientX, e.clientY];
@@ -104,7 +206,7 @@ function slider(el, a, spec, label, draw) {
   el.classList.add('wait');
   el.onkeydown = (e) => {
     const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 }[e.key];
-    if (!d) return;
+    if (!d || el.closest('fieldset:disabled')) return;
     e.preventDefault();
     nudge(a, d * S.keyStep(spec));
   };
@@ -125,50 +227,80 @@ function fader(a, spec, label, marks = []) {
     return m;
   }), cap);
   draggable(el, (_, dy) => nudge(a, dy / (el.clientHeight - cap.offsetHeight)));
-  return slider(el, a, spec, label, (v) => { cap.style.bottom = `calc(${v} * (100% - ${cap.offsetHeight || 40}px))`; });
+  return slider(el, a, spec, label, (v) => { cap.style.bottom = `calc(${v} * (100% - var(--cap, 40px)))`; });
 }
-function hslider(a, spec, label, cls = '') {
-  const fill = h('i'), txt = h('span', {}, '–');
-  const el = h('div', { class: `bar-ctl ${cls}` }, fill, txt);
+function hslider(a, spec, label, cls = '', onStrip = false) {
+  const fill = h('i'), dot = h('b'), txt = h('span', {}, '–');
+  const el = h('div', { class: `bar-ctl ${cls}` }, fill, dot, txt);
   // On a strip, a sideways swipe must scroll the desk and not turn up a preamp, so there a finger drags up and down.
-  draggable(el, cls ? (dx, dy, touch) => nudge(a, (touch ? dy : dx + dy) / 240) : (dx) => nudge(a, dx / el.clientWidth));
+  draggable(el, onStrip ? (dx, dy, touch) => nudge(a, (touch ? dy : dx + dy) / 240) : (dx) => nudge(a, dx / el.clientWidth));
   return slider(el, a, spec, label, (v) => {
     fill.style.left = spec.centre ? `${Math.min(v, 0.5) * 100}%` : 0;
     fill.style.width = `${(spec.centre ? Math.abs(v - 0.5) : v) * 100}%`;
+    dot.style.left = `calc(${v} * (100% - 14px))`;
     txt.textContent = S.show(spec, v);
   });
 }
-function control(a, label, spec, { confirmOn, confirmChange } = {}) {
+/** Round control. A mouse drags it up, down or sideways. A finger drags sideways, because up and down scrolls the page. */
+function knob(a, spec, label) {
+  const txt = h('span', {}, '–'), el = h('div', { class: 'knob' }, h('div', { class: 'dial' }, h('i')), txt);
+  draggable(el, (dx, dy, touch) => nudge(a, (touch ? dx : dx + dy) / 220));
+  return slider(el, a, spec, label, (v) => {
+    const from = spec.centre || spec.to(0) === -spec.to(1) ? 0.5 : 0; // settings that go both ways start in the middle
+    for (const [k, x] of [['--v', v], ['--a', Math.min(v, from)], ['--b', Math.max(v, from)]]) el.style.setProperty(k, x);
+    txt.textContent = S.show(spec, v);
+  });
+}
+/** All choices as buttons, for short lists or where seeing them all helps. */
+function choices(a, label, names) {
+  const btns = names.map((n, i) => h('button', { class: 'tog', disabled: true, onclick: () => set(a, i) }, n));
+  let seen;
+  bind(a, (v) => {
+    btns.forEach((b, i) => { b.disabled = false; press(b, i === v); });
+    if (!seen && names.length > 5) requestAnimationFrame(() => btns[v]?.scrollIntoView({ block: 'nearest' }));
+    seen = true;
+  });
+  return h('div', { class: 'choices', role: 'group', 'aria-label': label }, ...btns);
+}
+function control(a, label, spec, { confirmOn, confirmChange, danger } = {}) {
   if (spec.kind === 'num') return hslider(a, spec, label);
   if (spec.kind === 'toggle') {
-    const el = h('button', { class: confirmOn ? 'tog danger' : 'tog', disabled: true, 'aria-label': label, onclick: () => {
+    const el = h('button', { class: danger ? 'tog danger' : 'tog', disabled: true, 'aria-label': label, onclick: async () => {
       const v = vals.get(a) ? 0 : 1;
-      if (!v || !confirmOn || confirm(confirmOn)) set(a, v);
+      if (!v || !confirmOn || await sure(confirmOn)) set(a, v);
     } }, '–');
     bind(a, (v) => { el.disabled = false; press(el, v); el.textContent = v ? spec.on : spec.off === spec.on ? 'Off' : spec.off; });
     return el;
   }
   if (spec.kind === 'enum') {
-    const el = h('select', { disabled: true, 'aria-label': label, onchange: () => {
-      if (!confirmChange || confirm(confirmChange)) set(a, el.selectedIndex); else el.selectedIndex = vals.get(a);
+    const el = h('select', { disabled: true, 'aria-label': label, onchange: async () => {
+      const v = el.selectedIndex;
+      if (!confirmChange || await sure(confirmChange)) set(a, v); else el.selectedIndex = vals.get(a);
     } }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
     bind(a, (v) => { el.disabled = false; el.selectedIndex = v; });
     return el;
   }
-  const el = h('input', { disabled: true, maxlength: 12, 'aria-label': label, onchange: () => set(a, el.value) });
+  const el = h('input', { disabled: true, maxlength: S.NAMES, 'aria-label': label, onchange: () => set(a, el.value) });
   bind(a, (v) => { el.disabled = false; el.value = v; });
   return el;
 }
+/** A control with its name above it, and a frame around the ones that belong together. */
+const tile = (a, label, spec, opt) => h('div', { class: `tile ${spec.kind}` }, h('span', {}, label),
+  spec.kind === 'num' ? knob(a, spec, label) : spec.names?.length === 2 ? choices(a, label, spec.names) : control(a, label, spec, opt));
+const tiles = (base, list) => list.map(([a, label, spec, opt]) => tile(base + a, label, spec, opt));
+const panel = (title, ...kids) => h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, h('div', { class: 'tiles' }, ...kids));
+const line = (a, label, spec) => h('div', { class: 'line' }, label, hslider(a, spec, label.textContent ?? label, 'slim'));
+const tabs = (names, now, pick) => h('div', { class: 'bar tabs', role: 'group', 'aria-label': 'Sections' }, ...names.map((n) => h('button', { 'aria-pressed': n === now, onclick: () => pick(n) }, n)));
 const row = (a, label, spec, opt) => h('div', { class: 'row' }, h('span', {}, label), control(a, label, spec, opt));
-const card = (title, ...kids) => h('section', { class: 'card', 'data-card': title }, h('h2', {}, title), ...kids);
+const card = (title, ...kids) => h('section', { class: 'card' }, h('h2', {}, title), ...kids);
 const rows = (base, list) => list.map(([a, label, spec]) => row(`${base}/${a}`, label, spec));
 
 /** Text that follows a strip's name, for example "Bus 3 · Drums". */
 function named(el, s) {
   const draw = (n) => { el.textContent = n ? `${s.short} · ${n}` : s.short; };
   draw();
-  bind(`${s.base}/config/name`, draw);
+  if (S.hasName(s)) bind(`${s.base}/config/name`, draw);
   return el;
 }
 function bitButtons(a, names) {
@@ -179,182 +311,361 @@ function bitButtons(a, names) {
 
 // ---- Meters ----
 function drawMeters(buf) {
-  const id = new Uint8Array(buf)[0], f = new Float32Array(buf, 4);
+  const id = new Uint8Array(buf)[0], f = S.levels(buf);
   for (const m of meters) {
     if (m.at[0] !== id) continue;
+    if (m.draw) { m.draw(f); continue; }
     const now = Math.max(f[m.at[1]] || 0, f[m.at[2]] || 0);
-    if (m.gr) { m.el.style[m.gr === 'v' ? 'height' : 'width'] = `${Math.min(100, Math.max(0, (-20 * Math.log10(Math.max(now, 1e-3)) / 30) * 100))}%`; continue; }
+    if (m.gr) { m.el.style.height = `${Math.min(100, Math.max(0, (-20 * Math.log10(Math.max(now, 1e-4)) / m.gr) * 100))}%`; continue; }
     m.v = Math.max(now, (m.v || 0) * 0.82); // fast up, slower down
     const pos = Math.min(1, Math.max(0, (20 * Math.log10(m.v || 1e-9) + 60) / 60));
     m.el.style.transform = `scaleY(${1 - pos})`;
   }
 }
+/** Level meter, or with gr a gain reduction meter that is full at gr dB. */
 function meter(at, gr) {
   const el = h('i');
   if (at) meters.push({ at, el, gr });
-  return h('div', { class: gr ? `gr ${gr}` : 'meter', 'aria-hidden': true }, el);
+  return h('div', { class: gr ? 'gr' : 'meter', 'aria-hidden': true }, el);
 }
 
 // ---- Strips ----
 const MARKS = [10, 5, 0, -5, -10, -20, -30, -50];
+const whole = (t) => t.replace('–', '–\u2060'); // a line may not end inside 9–10
 /** Button in the strip's own name and colour. */
 function tag(s, verb, props) {
-  const name = h('b', {}, '\u00a0'), el = h('button', props, h('small', {}, s.short), name);
-  bind(`${s.base}/config/name`, (n) => { name.textContent = n || '\u00a0'; el.setAttribute('aria-label', `${verb} ${s.short} ${n}`); });
-  bind(`${s.base}/config/color`, (c) => { el.style.setProperty('--c', S.COLOURS[c % 8]); el.classList.toggle('inv', c >= 8); });
+  const name = h('b'), el = h('button', props, h('small', {}, whole(s.short)), name);
+  if (S.hasName(s)) bind(`${s.base}/config/name`, (n) => { name.textContent = n; el.setAttribute('aria-label', `${verb} ${s.short} ${n}`); });
+  else el.setAttribute('aria-label', `${verb} ${s.short}`);
+  if (S.hasColour(s)) bind(`${s.base}/config/color`, (c) => { el.style.setProperty('--c', S.COLOURS[c % 8]); el.classList.toggle('inv', c >= 8); });
   return el;
 }
-/** Calls f with the preamp that feeds this strip after all routing, or with -1, and again when that changes. */
+/** Calls f with the preamp that feeds this strip after all routing, or with a number below 0, and again when that changes. */
 function preamp(s, f) {
+  const from = S.ampAt(s), own = from.length ? -1 : S.ampOf(s, []);
+  if (own >= 0) f(own, S.ampPath(own)); // always the same one
   let shown;
-  bind(`/-ha/${S.nn(s.type === 'ch' ? s.n - 1 : s.n + 31)}/index`, (n) => {
+  for (const a of from) bind(a, () => {
+    if (from.some((x) => !vals.has(x))) return;
+    const n = S.ampOf(s, from.map((x) => vals.get(x)));
     if (n === shown) return;
     shown = n;
-    f(n, `/headamp/${String(n).padStart(3, '0')}`);
+    f(n, S.ampPath(n));
   });
 }
-const phantomAsk = (s) => ({ confirmOn: `Turn on 48 V phantom power for ${s.short}? Mute the channel first to avoid a loud pop.` });
+const phantomAsk = (s) => ({ danger: true, confirmOn: `Turn on 48 V phantom power for ${s.short}? Mute the channel first to avoid a loud pop.` });
 
 /** Input, processing switches and the three small graphs above a strip's name. */
 function stripTop(s) {
-  const t = s.type, b = s.base, el = h('div', { class: 'top' });
+  const b = s.base, el = h('div', { class: 'top' });
   const badge = (a, label, text, area, opt) => {
     const k = bindText(control(a, `${label} ${s.short}`, S.toggle(), opt), a, text);
     k.classList.add('badge', area);
     return k;
   };
-  const graph = (title, area, listen, y, on) => {
-    const g = h('button', { class: `mini ${area}`, 'aria-label': `Open ${title} of ${s.short}`, onclick: () => {
-      go({ strip: s });
-      document.querySelector(`[data-card="${title}"]`)?.scrollIntoView();
-    } });
-    plot(g, listen, y, on);
-    return g;
-  };
-  if (t === 'ch' || t === 'auxin') {
-    const src = h('div', { class: 'src' }, '–'), names = S.SOURCE[0][2].names;
+  if (S.inputOf(s)) {
+    const src = h('div', { class: 'src' }, S.sourceAt(s).length ? '–' : '');
     let amp = -1;
-    const label = () => { src.textContent = amp < 0 ? names[vals.get(`${b}/config/source`)] ?? '–' : S.socket(amp); };
-    bind(`${b}/config/source`, label);
+    const label = () => { src.textContent = S.sourceName(s, amp, (a) => vals.get(`${b}/${a}`)); };
+    for (const a of S.sourceAt(s)) bind(`${b}/${a}`, label);
     const gain = h('div', { class: 'gain' }), power = h('div', { class: 'power' });
     preamp(s, (n, p) => {
       amp = n;
       label();
-      // Sources without a remote preamp still have the channel's digital trim.
-      gain.replaceChildren(n < 0 ? hslider(`${b}/preamp/trim`, { ...S.PREAMP[0][2], text: (v) => `Trim ${S.PREAMP[0][2].to(v).toFixed(1).replace('-', '−')}` }, `Digital trim ${s.short}`, 'small')
-        : hslider(`${p}/gain`, S.HEADAMP.gain[1], `Mic gain ${s.short}`, 'small'));
-      power.replaceChildren(...(n < 0 ? [] : [badge(`${p}/phantom`, '48 V phantom', '+48', 'pw', phantomAsk(s))]));
+      const [at, name, spec] = n < 0 ? S.trimOf(n) ?? [] : [null, ...S.gainOf(n)];
+      gain.replaceChildren(...(!spec ? [] : [n < 0 ? hslider(`${b}/${at}`, { ...spec, text: (v) => `Trim ${spec.to(v).toFixed(1).replace('-', '−')}` }, `${name} ${s.short}`, 'slim small', true)
+        : hslider(`${p}/gain`, spec, `${name} ${s.short}`, 'slim small', true)]));
+      power.replaceChildren(...(n < 0 || !S.hasPhantom(n) ? [] : [badge(`${p}/phantom`, '48 V phantom', '+48', 'pw', phantomAsk(s))]));
     });
     el.append(src, gain, power);
   }
-  const v = (p) => vals.get(`${b}/${p}`), X = (x) => x * 80 - 80, Y = (d) => -d / 80 * 100;
-  if (t === 'ch') {
-    const [, , [, , thr], [, , range]] = S.GATE;
-    el.append(badge(`${b}/gate/on`, 'Gate', 'G', 'gt'), graph('Gate', 'g1', ['mode', 'thr', 'range', 'on'].map((p) => `${b}/gate/${p}`),
-      (x) => Y(S.gateOut(v('gate/mode'), thr.to(v('gate/thr')), range.to(v('gate/range')), X(x))), `${b}/gate/on`));
-  }
-  if (S.eqBands(s)) el.append(badge(`${b}/eq/on`, 'EQ', 'EQ', 'eqb'), graph('EQ', 'g2', eqAddresses(s), eqY(s), `${b}/eq/on`));
-  if (S.compMeterOf(s)) {
-    const spec = (a) => S.compFor(s).find((r) => r[0] === a)[2], thr = spec('dyn/thr'), gain = spec('dyn/mgain');
-    el.append(badge(`${b}/dyn/on`, 'Compressor', 'C', 'cp'), graph('Compressor', 'g3', ['mode', 'thr', 'ratio', 'mgain', 'on'].map((p) => `${b}/dyn/${p}`),
-      (x) => Y(S.compOut(v('dyn/mode'), thr.to(v('dyn/thr')), v('dyn/ratio'), gain.to(v('dyn/mgain')), X(x))), `${b}/dyn/on`));
-  }
+  if (S.gateFor(s).length) el.append(badge(`${b}/gate/on`, 'Gate', 'G', 'gt'), mini(s, 'Gate', 'g1'));
+  if (S.eqBands(s)) el.append(...(S.EQSWITCH ? [badge(`${b}/eq/on`, 'EQ', 'EQ', 'eqb')] : []), mini(s, 'EQ', 'g2'));
+  if (S.compFor(s).length) el.append(badge(`${b}/dyn/on`, 'Compressor', 'C', 'cp'), mini(s, 'Compressor', 'g3'));
   return el;
 }
 function strip(s, bus = 0) {
   const mix = s.type === 'dca' ? s.base : `${s.base}/mix`;
-  const lvl = bus ? `${mix}/${S.nn(bus)}/level` : `${mix}/fader`;
-  const on = bus ? `${mix}/${S.nn(bus)}/on` : `${mix}/on`;
+  const send = bus && S.sendOf(s, S.TARGETS.find((t) => S.sendNo(t) === bus));
+  const lvl = send ? send.level : `${mix}/fader`, on = send ? send.on : `${mix}/on`;
   const mute = h('button', { class: 'mute', disabled: true, 'aria-label': `Mute ${s.short}`, onclick: () => set(on, vals.get(on) ? 0 : 1) }, 'Mute');
-  bind(on, (v) => { mute.disabled = !view.mutes; press(mute, !v); });
+  if (on) bind(on, (v) => { mute.disabled = !view.mutes; press(mute, !v); }); else mute.style.visibility = 'hidden'; // the X Air's sends can't be muted one by one
   const sw = `/-stat/solosw/${S.nn(s.solo)}`;
-  const solo = h('button', { class: 'solo', disabled: true, 'aria-label': `Solo ${s.short}`, onclick: () => set(sw, vals.get(sw) ? 0 : 1) }, 'Solo');
-  bind(sw, (v) => { solo.disabled = false; press(solo, v); });
+  const solo = s.solo && h('button', { class: 'solo', disabled: true, 'aria-label': `Solo ${s.short}`, onclick: () => set(sw, vals.get(sw) ? 0 : 1) }, 'Solo');
+  if (solo) bind(sw, (v) => { solo.disabled = false; press(solo, v); });
   const db = h('div', { class: 'db' }, '–');
   bind(lvl, (v) => { db.textContent = S.show(S.level, v); });
-  const hasPan = !bus && !['dca', 'mtx'].includes(s.type) && s.id !== 'mono';
   // Empty places stay, so every fader on the desk lines up.
-  return h('div', { class: 'strip', role: 'group', 'aria-label': s.short }, stripTop(s), tag(s, 'Open', { class: 'scribble', onclick: () => go({ page: 'Mix', strip: s }) }),
-    mute, solo, hasPan ? hslider(`${mix}/pan`, S.pan, `Pan ${s.short}`, 'small') : h('div', { class: 'small' }), db,
-    h('div', { class: 'lane' }, fader(lvl, S.level, `${bus ? 'Send level' : 'Level'} ${s.short}`, MARKS), s.type === 'dca' ? null : meter(S.meterOf(s)),
-      S.compMeterOf(s) ? h('div', { class: 'grs' }, meter(S.gateMeterOf(s), 'v'), meter(S.compMeterOf(s), 'v')) : null),
+  return h('div', { class: 'strip', role: 'group', 'aria-label': s.short }, stripTop(s), tag(s, 'Open', { class: 'scribble', onclick: () => go({ page: 'Mix', strip: s, stage: 'Overview' }) }),
+    mute, solo || null, !bus && S.hasPan(s) ? hslider(`${mix}/pan`, S.pan, `Pan ${s.short}`, 'slim small pan', true) : h('div', { class: 'small pan' }), db,
+    h('div', { class: 'lane' }, fader(lvl, S.level, `${bus ? 'Send level' : 'Level'} ${s.short}`, MARKS), S.meterOf(s) ? meter(S.meterOf(s)) : null,
+      S.compMeterOf(s) ? h('div', { class: 'grs' }, meter(S.gateMeterOf(s), 30), meter(S.compMeterOf(s), 30)) : null),
     h('div', { class: 'foot' }, s.short));
 }
 
-const LAYERS = {
-  'Ch 1–24': S.CH.slice(0, 24), 'Ch 25–32': S.CH.slice(24), Aux: S.AUX, 'FX return': S.FXR,
-  'Bus/Mtx': [...S.BUS, ...S.MTX], Main: [S.MAIN, S.MONO], DCA: S.DCA,
-};
-const SENDERS = ['Ch 1–24', 'Ch 25–32', 'Aux', 'FX return'];
+// shortcut: own layers stay in this browser, move them to a file beside the program if people want the same ones on every device
+const layerKey = () => (S.FAMILY === 'x32' ? 'layers' : `layers-${S.FAMILY}`); // each family has its own strips
+const ownLayers = () => JSON.parse(localStorage.getItem(layerKey()) ?? '[]'); // [{id, name, strips: [strip id, in order]}]
+const keepLayers = (list) => localStorage.setItem(layerKey(), JSON.stringify(list));
+const stripsOf = (o) => o.strips.map((id) => S.ALL.find((s) => s.id === id)).filter(Boolean);
 const modes = () => [
   h('button', { class: 'fine', 'aria-pressed': view.fine, title: 'Controls move five times slower', onclick: () => go({ fine: !view.fine }) }, 'Fine'),
   h('button', { class: 'mutes', 'aria-pressed': view.mutes, title: 'Off: mute buttons do nothing, so a stray tap can’t cut the sound', onclick: () => go({ mutes: !view.mutes }) }, 'Mute Enable'),
 ];
 
 function mixPage() {
-  if (view.strip) return detailPage(view.strip);
-  const toBus = (bus) => go({ bus, layer: bus && !SENDERS.includes(view.layer) ? SENDERS[0] : view.layer });
-  const list = LAYERS[view.layer];
+  if (view.strip) return view.picking ? pickPage() : view.copying ? copyPage(view.strip) : detailPage(view.strip);
+  if (view.layering) return layersPage();
+  const own = ownLayers(), mine = own.find((o) => o.id === view.layer);
+  const channels = Object.keys(S.LAYERS)[0];
+  if (!mine && !S.LAYERS[view.layer]) view.layer = channels; // deleted in another tab
+  const all = mine ? stripsOf(mine) : S.LAYERS[view.layer], list = view.bus ? all.filter(S.canSend) : all;
+  const toBus = (bus) => go({ bus, layer: bus && !all.some(S.canSend) ? channels : view.layer });
+  const layerButton = (id, name, strips) => h('button', { 'aria-pressed': id === view.layer, onclick: () => go({ layer: id, bus: strips.some(S.canSend) ? view.bus : 0 }) }, whole(name));
   return h('div', { class: `live mix${view.bus ? ' sending' : ''}` },
     h('div', { class: 'surface' },
-      view.layer === 'DCA' ? h('div', { class: 'bar' }, h('span', { class: 'dim' }, 'Mute groups'),
-        ...[1, 2, 3, 4, 5, 6].map((i) => {
+      S.MUTES && view.layer === (S.LAYERS.DCA ? 'DCA' : Object.keys(S.LAYERS).at(-1)) ? h('div', { class: 'bar' }, h('span', { class: 'dim' }, 'Mute groups'),
+        ...upTo(S.MUTES).map((i) => {
           const a = `/config/mute/${i}`, k = bindText(control(a, `Mute group ${i}`, S.toggle()), a, `Group ${i}`);
           k.classList.add('danger');
           bind(a, () => { k.disabled = !view.mutes; });
           return k;
         })) : null,
-      h('div', { class: `desk${view.layer === 'DCA' ? ' plain' : ''}` }, h('div', { class: 'strips', 'data-keep': view.layer }, ...list.map((s) => strip(s, view.bus))),
-        list.includes(S.MAIN) ? null : h('div', { class: 'dock' }, strip(view.bus ? S.BUS[view.bus - 1] : S.MAIN)))),
+      h('div', { class: `desk${view.layer === 'DCA' ? ' plain' : ''}${long(list)}` }, h('div', { class: 'strips', 'data-keep': view.layer }, ...list.map((s) => strip(s, view.bus)),
+        all.length ? null : h('p', { class: 'dim empty' }, 'Nothing on this layer yet. Tap Edit layers to choose its channels.')),
+      list.includes(S.MAIN) ? null : h('div', { class: 'master' }, strip(S.MAIN)))),
     h('div', { class: 'side buses', 'data-keep': 'buses', role: 'group', 'aria-label': 'What the faders control' }, ...modes(),
-      h('button', { 'aria-pressed': !view.bus, onclick: () => toBus(0) }, 'Main mix'),
-      ...S.BUS.map((b) => tag(b, 'Faders send to', { class: 'tag', 'aria-pressed': view.bus === b.n, onclick: () => toBus(view.bus === b.n ? 0 : b.n) }))),
-    h('div', { class: 'side layers', 'data-keep': 'layers', role: 'group', 'aria-label': 'Layers' }, ...Object.keys(LAYERS).map((l) =>
-      h('button', { 'aria-pressed': l === view.layer, onclick: () => go({ layer: l, bus: SENDERS.includes(l) ? view.bus : 0 }) }, l))));
+      ...S.TARGETS.map((b) => { const n = S.sendNo(b); return tag(b, 'Faders send to', { class: 'tag', 'aria-pressed': view.bus === n, onclick: () => toBus(view.bus === n ? 0 : n) }); })),
+    h('div', { class: 'side layers', 'data-keep': 'layers', role: 'group', 'aria-label': 'Layers' }, ...own.map((o) => layerButton(o.id, o.name, stripsOf(o))),
+      ...Object.entries(S.LAYERS).map(([l, strips]) => layerButton(l, l, strips)),
+      h('button', { class: 'edit', onclick: () => go({ layering: mine?.id ?? own[0]?.id ?? 'none', held: null }) }, 'Edit layers')));
+}
+/** Choose which strips are on a layer of your own, and their order. */
+function layersPage() {
+  const all = ownLayers(), o = all.find((x) => x.id === view.layering);
+  const change = (f) => {
+    f(o);
+    keepLayers(all);
+    render();
+  };
+  const bar = h('div', { class: 'bar picking-layer', role: 'group', 'aria-label': 'Your layers' }, ...all.map((x) => h('button', { 'aria-pressed': x === o, onclick: () => go({ layering: x.id, held: null }) }, x.name)),
+    h('button', { onclick: () => {
+      const id = `own-${Date.now()}`;
+      keepLayers([...all, { id, name: `Layer ${all.length + 1}`, strips: [] }]);
+      go({ layering: id, held: null });
+    } }, '+ New layer'));
+  if (!o) return h('div', { style: 'display:contents' }, bar, h('div', { class: 'page' }, h('p', {}, 'Make a page with just the channels you want, in your own order. Buses, DCAs and the main can go on it too.'), h('p', { class: 'dim' }, 'Layers are kept in this browser, so each phone or laptop can have its own.')));
+  const i = o.strips.indexOf(view.held);
+  const move = (d) => change(() => { o.strips.splice(i, 1); o.strips.splice(i + d, 0, view.held); });
+  const name = h('input', { value: o.name, maxlength: 14, 'aria-label': 'Layer name', oninput: () => {
+    if (!name.value.trim()) return;
+    o.name = name.value.trim();
+    keepLayers(all); // no redraw, or the button tapped next would be replaced under the finger
+    bar.children[all.indexOf(o)].textContent = o.name;
+  } });
+  return h('div', { style: 'display:contents' }, bar, h('div', { class: 'page', 'data-keep': 'layering' },
+    h('div', { class: 'naming' }, name, h('button', { onclick: () => go({ layering: null, layer: o.id, bus: 0 }) }, 'Show this layer'),
+      h('button', { onclick: async () => { if (await sure(`Delete the layer “${o.name}”? The channels themselves are not touched.`, true)) { keepLayers(all.filter((x) => x !== o)); go({ layering: all.find((x) => x !== o)?.id ?? 'none', held: null }); } } }, 'Delete layer')),
+    h('h2', {}, 'On this layer'),
+    h('div', { class: 'naming' }, h('button', { 'data-at': 'left', disabled: i < 1, onclick: () => move(-1) }, 'Move left'), h('button', { 'data-at': 'right', disabled: i < 0 || i === o.strips.length - 1, onclick: () => move(1) }, 'Move right'),
+      h('span', { class: 'dim' }, !o.strips.length ? 'Tap channels below to add them.' : i < 0 ? 'Tap one here to move it.' : '')),
+    h('div', { class: 'picks' }, ...stripsOf(o).map((s) => tag(s, 'Move', { class: 'tag', 'data-at': `on-${s.id}`, 'aria-pressed': s.id === view.held, onclick: () => { view.held = s.id === view.held ? null : s.id; change(() => {}); } }))),
+    h('h2', {}, 'Add or remove'),
+    ...Object.entries(S.LAYERS).map(([title, list]) => h('section', {}, h('h3', {}, title), h('div', { class: 'picks' }, ...list.map((s) => {
+      const has = o.strips.includes(s.id);
+      return tag(s, has ? 'Remove' : 'Add', { class: 'tag', 'data-at': `all-${s.id}`, 'aria-pressed': has, onclick: () => change(() => { has ? o.strips.splice(o.strips.indexOf(s.id), 1) : o.strips.push(s.id); if (has && view.held === s.id) view.held = null; }) });
+    }))))));
 }
 const bindText = (el, a, t) => { bind(a, () => { el.textContent = t; }); el.textContent = t; return el; };
 
 // ---- One strip in detail ----
+const stagesOf = (s) => (!S.eqBands(s) ? [...(S.hasName(s) || S.hasColour(s) || !S.targetsOf(s) ? ['Config'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])] : ['Overview', 'Config', ...(S.gateFor(s).length ? ['Gate'] : []), 'EQ',
+  ...(S.compFor(s).length ? ['Compressor'] : []), ...(S.insertFor(s).length ? ['Insert'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])]);
+const stageOf = (s) => (stagesOf(s).includes(view.stage) ? view.stage : stagesOf(s)[0]);
+const SWITCH = ({ Gate: 'gate/on', EQ: 'eq/on', Compressor: 'dyn/on', Insert: 'insert/on' });
+
+const canFilter = (s, a) => S.filterFor(s).some(([x]) => x === a);
+function lamp(a, text, cls = '') {
+  const el = h('i', { class: `lamp ${cls}` }, text);
+  bind(a, (v) => el.classList.toggle('lit', !!v));
+  return el;
+}
+/** One of the previews along the top. It shows what that page holds and opens it. */
+function stageTab(s, name) {
+  const b = s.base, open = { onclick: () => go({ stage: name }), 'aria-label': `${name} of ${s.short}` };
+  if (name === 'Overview') return tag(s, 'Overview of', { class: 'scribble', onclick: open.onclick });
+  if (['Gate', 'EQ', 'Compressor'].includes(name)) {
+    const el = mini(s, name, '');
+    el.append(name === 'EQ' && !S.EQSWITCH ? h('i', { class: 'lamp' }, name) : lamp(`${b}/${SWITCH[name]}`, name === 'Compressor' ? 'Comp' : name));
+    return el;
+  }
+  if (name === 'Config') {
+    const el = h('button', open, h('i', { class: 'lamp' }, 'Config'));
+    for (const [a, name] of [['delay/on', 'Delay'], ['preamp/hpon', 'Low cut']]) if (canFilter(s, a)) el.append(lamp(`${b}/${a}`, name));
+    if (S.inputOf(s)) { const p48 = h('i', { style: 'display:contents' }); el.append(p48); preamp(s, (n, p) => p48.replaceChildren(...(n < 0 || !S.hasPhantom(n) ? [] : [lamp(`${p}/phantom`, '+48', 'hot')]))); }
+    return el;
+  }
+  if (name === 'Insert') return h('button', open, lamp(`${b}/insert/on`, 'Insert'));
+  if (name === 'Main') return h('button', open, h('i', { class: 'lamp' }, 'Main'), ...S.mainsOf(s).filter((m) => m.on).map((m) => lamp(`${b}/${m.on}`, m.lamp)));
+  return h('button', open, h('i', { class: 'lamp' }, 'Sends'), h('div', { class: 'levels' }, ...S.targetsOf(s).map((t) => {
+    const bar = h('i');
+    bind(S.sendOf(s, t).level, (v) => { bar.style.height = `${v * 100}%`; });
+    return bar;
+  })));
+}
 function detailPage(s) {
-  const b = s.base, t = s.type, i = S.ALL.indexOf(s);
-  const step = (d) => go({ strip: S.ALL[(i + d + S.ALL.length) % S.ALL.length] });
-  const cards = [card('Name', row(`${b}/config/name`, 'Name', S.text), row(`${b}/config/color`, 'Colour',
-    S.pick('Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White', 'Off inverted', 'Red inverted', 'Green inverted', 'Yellow inverted', 'Blue inverted', 'Magenta inverted', 'Cyan inverted', 'White inverted')))];
-  if (t === 'ch' || t === 'auxin') cards.push(inputCard(s));
-  if (t === 'ch') cards.push(card('Gate', meter(S.gateMeterOf(s), 'h'), ...rows(b, S.GATE)));
-  const comp = S.compMeterOf(s);
-  if (comp) cards.push(card('Compressor', meter(comp, 'h'), ...rows(b, S.compFor(s))), card('Insert', ...rows(b, S.INSERT)));
-  if (S.eqBands(s)) cards.push(eqCard(s));
-  if (['ch', 'auxin', 'fxrtn'].includes(t)) cards.push(sendsCard(s, S.BUS));
-  if (t === 'bus' || t === 'main') cards.push(sendsCard(s, S.MTX));
-  if (['ch', 'auxin', 'fxrtn', 'bus'].includes(t)) cards.push(card('Main outputs', row(`${b}/mix/st`, 'To main LR', S.toggle()),
-    row(`${b}/mix/mono`, 'To mono/centre', S.toggle()), row(`${b}/mix/mlevel`, 'Mono/centre level', S.level)));
-  if (t !== 'dca') cards.push(card('Groups', ...(t === 'mtx' ? [] : [h('p', { class: 'dim' }, 'DCA'), bitButtons(`${b}/grp/dca`, [1, 2, 3, 4, 5, 6, 7, 8])]),
-    h('p', { class: 'dim' }, 'Mute group'), bitButtons(`${b}/grp/mute`, [1, 2, 3, 4, 5, 6])));
+  const stage = stageOf(s);
   return h('div', { class: 'live detail', style: 'display:contents' },
-    h('div', { class: 'bar' }, h('button', { onclick: () => go({ strip: null }) }, '← Back'), named(h('strong'), s),
-      h('button', { 'aria-label': 'Previous strip', onclick: () => step(-1) }, '‹'), h('button', { 'aria-label': 'Next strip', onclick: () => step(1) }, '›'), ...modes()),
-    h('div', { class: 'desk plain' }, h('div', { class: 'page' }, h('div', { class: 'cards' }, ...cards)), h('div', { class: 'dock' }, strip(s))));
+    h('div', { class: 'stages', role: 'group', 'aria-label': 'Parts of this channel' }, ...stagesOf(s).map((name) => {
+      const el = stageTab(s, name);
+      press(el, name === stage);
+      return el;
+    })),
+    h('div', { class: 'desk plain' }, h('div', { class: `page ${stage.toLowerCase()}`, 'data-keep': stage }, STAGES[stage](s, stage)),
+      stage === 'Sends' ? null : h('div', { class: 'dock' }, strip(s))));
 }
-function inputCard(s) {
-  const amp = h('div');
-  preamp(s, (n, p) => amp.replaceChildren(...(n < 0 ? [h('p', { class: 'dim' }, 'This source has no remote mic preamp.')]
-    : [row(`${p}/gain`, ...S.HEADAMP.gain), row(`${p}/phantom`, ...S.HEADAMP.phantom, phantomAsk(s))])));
-  return card('Input', ...rows(s.base, S.SOURCE), amp, ...rows(s.base, S.PREAMP), ...(s.type === 'ch' ? rows(s.base, S.FILTER) : []));
+/** Every strip on one page, to jump straight to another. */
+const pickPage = () => h('div', { class: 'page' }, ...Object.entries(S.LAYERS).map(([title, list]) => h('section', {}, h('h2', {}, title),
+  h('div', { class: 'picks' }, ...list.map((x) => tag(x, 'Open', { class: 'tag', 'aria-pressed': x === view.strip, onclick: () => go({ strip: x, picking: false }) }))))));
+
+// ---- Copy, paste and presets ----
+let clip, undo, metered = 0; // {from: strip id, name, v: {part: {path: value}}}
+const parts = new Set(['Gate', 'EQ', 'Compressor']);
+// shortcut: presets stay in this browser, move them to a file beside the program if people want them on every device
+const presets = () => JSON.parse(localStorage.getItem('presets') ?? '[]');
+const keep = (list) => { localStorage.setItem('presets', JSON.stringify(list)); render(); };
+const label = (s) => [s.short, vals.get(`${s.base}/config/name`)].filter(Boolean).join(' · ');
+/** True once every address is known. A setting that was never read can't be written either. */
+async function known(list) {
+  ask(list.filter((a) => !vals.has(a)));
+  for (let i = 0; i < 100 && online(); i++) {
+    if (list.every((a) => vals.has(a))) return true;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  return false;
 }
-function sendsCard(s, targets) {
-  return card(targets === S.BUS ? 'Bus sends' : 'Matrix sends', ...targets.flatMap((t) => {
-    const p = `${s.base}/mix/${S.nn(t.n)}`;
-    return [h('div', { class: 'send' }, named(h('span'), t), control(`${p}/on`, `${t.short} send`, S.toggle()), control(`${p}/level`, `${t.short} level`, S.level)),
-      // Tap point and pan are set per bus pair.
-      t.n % 2 ? row(`${p}/type`, `${t.n}–${t.n + 1} tap`, S.TAPS) : row(`${s.base}/mix/${S.nn(t.n - 1)}/pan`, `${t.n - 1}–${t.n} pan`, S.pan)];
-  }));
+const addresses = (s, names) => names.flatMap((p) => S.COPYABLE(s)[p].map(([path]) => `${s.base}/${path}`));
+async function snapshot(s, name, names = Object.keys(S.COPYABLE(s))) {
+  if (!await known(addresses(s, names))) return say('The mixer didn’t send every setting, so nothing was copied or changed.');
+  return { from: s.id, name, family: S.FAMILY, v: Object.fromEntries(names.map((p) => [p, Object.fromEntries(S.COPYABLE(s)[p].map(([path]) => [path, vals.get(`${s.base}/${path}`)]))])) };
 }
+/** The strip a part came from, or one of its kind if this mixer has fewer of them. */
+const origin = (c) => { const kind = (id) => id.replace(/\d+$/, ''); return S.ALL.find((x) => x.id === c.from) ?? S.ALL.find((x) => kind(x.id) === kind(c.from)); };
+const familyOf = (c) => c.family ?? (c.xair ? 'xair' : 'x32'); // presets saved before there were more than two
+const fitting = (c, s) => (familyOf(c) === S.FAMILY ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s)) : []); // the families scale and number things differently
+const spoken = (names) => names.map((p) => (p === 'EQ' ? p : p.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1');
+async function paste(c, s) {
+  const names = fitting(c, s);
+  if (!names.length || !await sure(`Replace the ${spoken(names)} of ${label(s)} with ${c.name}?`)) return;
+  const before = await snapshot(s, 'what was there', names);
+  if (!before) return;
+  undo = { c: before, s, names };
+  put(c, s, names, 'Pasted');
+}
+async function put(c, s, names, done) {
+  const want = names.flatMap((p) => S.COPYABLE(s)[p].map(([path, , spec]) => [`${s.base}/${path}`, c.v[p][path], spec]));
+  // After a dropout everything is forgotten, and set() skips what isn't known.
+  if (!await known(want.map(([a]) => a))) return say('The mixer didn’t send every setting, so nothing was changed.');
+  for (const [a, v] of want) set(a, v);
+  render();
+  const arrived = () => { if (c === undo?.c) { undo = null; if (view.copying) render(); } };
+  if (offline) { arrived(); return say(`${done}.`); }
+  say(`${done}. Checking…`);
+  await new Promise((ok) => setTimeout(ok, 1500)); // the server has read every changed setting back by now
+  // Meters come 20 times a second, so a gap means the mixer went quiet before the page noticed.
+  if ((S.meterOf(S.CH[0]) && Date.now() - metered > 700) || !await known(want.map(([a]) => a))) return say('The mixer stopped answering. Check this channel before you go on.', 10000);
+  const lost = want.filter(([a, v, spec]) => (spec.kind === 'num' ? Math.abs(vals.get(a) - v) > S.keyStep(spec) * 0.6 : vals.get(a) !== v)).length;
+  if (!lost) arrived();
+  say(lost ? `${lost} of ${want.length} settings differ from what was sent. Try again, or check the desk.` : `${done}. The mixer has every setting.`, lost ? 10000 : 5000);
+}
+function copyPage(s) {
+  const list = presets(), here = Object.keys(S.COPYABLE(s));
+  const load = (c, text) => { const names = fitting(c, s); return h('button', { disabled: !names.length, title: names.length ? spoken(names) : 'None of the chosen parts fit this strip', onclick: () => paste(c, s) }, text); };
+  const name = h('input', { maxlength: 30, required: true, pattern: '.*\\S.*', title: 'A name for this preset', 'aria-label': 'Preset name', placeholder: 'Lead vocal' });
+  return h('div', { class: 'page copying' }, h('div', { class: 'live panels' },
+    panel('Parts', h('div', { class: 'bits' }, ...['Gate', 'EQ', 'Compressor'].map((p) => h('button', { class: 'tog', 'aria-pressed': parts.has(p), disabled: !here.includes(p), onclick: () => { parts.delete(p) || parts.add(p); render(); } }, p))),
+      h('p', { class: 'dim' }, 'Mic gain, 48 V, fader, mute, sends, low cut and inserts are never copied.')),
+    panel('Copy and paste', h('button', { onclick: async () => { clip = await snapshot(s, label(s)) ?? clip; render(); } }, `Copy ${s.short}`),
+      clip ? load(clip, `Paste ${clip.name}`) : null, undo?.s === s ? h('button', { onclick: () => put(undo.c, s, undo.names, 'Put back') }, 'Undo paste') : null,
+      h('p', { class: 'dim' }, clip ? fitting(clip, s).length ? 'Go to another channel with the arrows above, then paste.' : `Nothing chosen from ${clip.name} fits ${s.short}. Parts only fit strips with the same controls.` : 'Copy this channel, go to another with the arrows above, then paste.')),
+    panel('Presets', h('div', { class: 'stored' }, list.length ? null : h('p', { class: 'dim' }, 'No presets yet.'), ...list.map((c, i) => h('div', { class: 'row' }, h('span', {}, h('b', {}, c.name), h('small', {}, spoken(Object.keys(c.v)))),
+      load(c, 'Load'), h('button', { 'aria-label': `Delete ${c.name}`, onclick: async () => { if (await sure(`Delete the preset “${c.name}”? This can’t be undone.`, true)) keep(presets().filter((_, k) => k !== i)); } }, 'Delete')))),
+    h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      const c = await snapshot(s, name.value.trim());
+      if (c) { keep([...presets(), c]); say(`Saved “${c.name}”.`); }
+    } }, name, h('button', {}, `Save ${s.short}`)), h('p', { class: 'dim' }, 'Kept in this browser on this device.'))));
+}
+
+const linkTile = (s) => {
+  if (!S.linkOf(s)) return null;
+  const [a, b] = S.ALL.filter((x) => S.linkOf(x) === S.linkOf(s)).map((x) => x.short);
+  return tile(S.linkOf(s), `${a} + ${b}`, S.toggle('Linked', 'Separate'), { confirmOn: `Link ${a} and ${b} as a stereo pair? The mixer can copy one side’s settings over the other.` });
+};
+/** Mic gain and phantom power of whichever preamp feeds this strip. */
+function ampTiles(s) {
+  const box = h('div', { class: 'tiles' });
+  preamp(s, (n, p) => box.replaceChildren(...(n < 0 ? [h('p', { class: 'dim' }, n === -2 ? 'Plays from USB, so it has no mic gain.' : 'No remote mic preamp on this source.')]
+    : [tile(`${p}/gain`, ...S.gainOf(n)), S.hasPhantom(n) ? tile(`${p}/phantom`, ...S.HEADAMP.phantom, phantomAsk(s)) : ''])));
+  return box;
+}
+function overviewPage(s) {
+  const b = s.base, to = S.targetsOf(s), input = S.inputOf(s);
+  const col = (cls, ...kids) => h('div', { class: `col ${cls}` }, ...kids);
+  const block = (stage, ...kids) => col(stage.toLowerCase(), stage === 'EQ' && !S.EQSWITCH ? null : control(`${b}/${SWITCH[stage]}`, stage, S.toggle(`${stage} on`, `${stage} off`)), mini(s, stage, 'big'), ...kids);
+  /** Controls for the settings that this mixer has. */
+  const at = (make, list, ...names) => names.map((p) => list.find(([x]) => x === p)).filter(Boolean).map(([a, label, spec]) => make(`${b}/${a}`, label, spec));
+  return h('div', { class: 'overview' },
+    col('config', h('button', { onclick: () => go({ stage: 'Config' }) }, 'Config'), input ? ampTiles(s) : null,
+      ...at(tile, input?.pre ?? [], 'preamp/invert'), linkTile(s)),
+    S.gateFor(s).length ? block('Gate', ...at(line, S.gateFor(s), 'gate/thr', 'gate/range')) : null,
+    S.eqBands(s) ? block('EQ', ...at(tile, S.filterFor(s), 'preamp/hpon')) : null,
+    S.compFor(s).length ? block('Compressor', ...at(line, S.compFor(s), 'dyn/thr'), ...at(row, S.compFor(s), 'dyn/ratio')) : null,
+    to ? col('sends', ...to.map((t) => line(S.sendOf(s, t).level, named(h('span'), t), S.level))) : null);
+}
+function configPage(s) {
+  const b = s.base, at = `${b}/`, titles = [S.hasName(s) && 'Name', S.hasColour(s) && 'Colour'].filter(Boolean);
+  const name = titles.length ? panel(titles[0], S.hasName(s) ? tile(`${b}/config/name`, 'Name', S.text) : null, S.hasColour(s) ? tile(`${b}/config/color`, 'Colour',
+    S.pick('Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White', 'Off inverted', 'Red inverted', 'Green inverted', 'Yellow inverted', 'Blue inverted', 'Magenta inverted', 'Cyan inverted', 'White inverted')) : null) : null;
+  const from = S.inputOf(s), input = from ? [panel('Source', ...tiles(at, from.source), ampTiles(s))] : [];
+  if (from?.pre.length) input.push(panel('Input', ...tiles(at, from.pre)));
+  for (const [title, part] of [['Low cut', 'preamp'], ['Delay', 'delay']]) { const list = S.filterFor(s).filter(([a]) => a.startsWith(part)); if (list.length) input.push(panel(title, ...tiles(at, list))); }
+  const groups = S.groupsOf(s), el = h('div', { class: 'panels' }, ...input, name,
+    S.linkOf(s) ? panel('Stereo link', linkTile(s), offline ? h('p', { class: 'dim' }, 'Offline, linked strips don’t follow each other.') : null) : null,
+    groups.mute ? panel('Mute groups', bitButtons(`${b}/grp/mute`, upTo(groups.mute))) : null, groups.dca ? panel('DCA', bitButtons(`${b}/grp/dca`, upTo(groups.dca))) : null);
+  return el.children.length ? el : h('p', { class: 'dim' }, `Nothing more to set for ${s.short} from here.`);
+}
+const insertPage = (s) => h('div', { class: 'panels' }, panel('Insert', ...tiles(`${s.base}/`, S.insertFor(s)),
+  S.INSERTNOTE ? h('p', { class: 'dim' }, S.INSERTNOTE) : null));
+
+/** One fader that feeds a bus, a matrix or the mains. */
+function feed(s, t, { lvl, on, pan, extra }) {
+  const db = h('div', { class: 'db' }, '–');
+  bind(lvl, (v) => { db.textContent = S.show(S.level, v); });
+  return h('div', { class: 'strip', role: 'group', 'aria-label': `${s.short} to ${t.short}` }, tag(t, 'Open', { class: 'scribble', onclick: () => go({ strip: t, stage: 'Overview' }) }),
+    pan ?? h('div', { class: 'no-pan' }), db, h('div', { class: 'lane' }, fader(lvl, S.level, `Level to ${t.short}`, MARKS), S.meterOf(t) ? meter(S.meterOf(t)) : null),
+    h('div', { class: 'foot' }, t.short), extra ?? null, on ? control(on, `Send to ${t.short}`, S.toggle('On', 'Off')) : null);
+}
+/** Some names need two lines at the foot of a narrow strip. Then all get the room, so the faders still line up. */
+const long = (list) => (list.some((s) => s.short.length > 8) ? ' long' : '');
+const sendsPage = (s) => h('div', { class: `strips${long(S.targetsOf(s))}` }, ...S.targetsOf(s).map((t) => {
+  const { level, on, tap, pan, group } = S.sendOf(s, t), taps = tap && control(...tap), el = feed(s, t, { lvl: level, on, extra: taps,
+    pan: pan && hslider(pan[0], { ...S.pan, text: (v) => (pan[1] === t.short ? S.pan.text(v) : `${pan[1]}: ${S.pan.text(v)}`) }, `${pan[1]} pan`, 'slim small', true) });
+  if (group) { // a switch that only counts while the bus is a subgroup for this strip
+    const sub = control(group, `In subgroup ${t.short}`, S.toggle('In', 'Out'));
+    bind(tap[0], (v) => { sub.hidden = tap[2].names[v] !== 'Subgroup'; });
+    el.append(sub);
+  }
+  return el;
+}));
+const mainPage = (s) => h('div', { class: 'strips' }, ...S.mainsOf(s).map(({ to, level, on, pan }) => feed(s, to, { lvl: `${s.base}/${level}`, on: on && `${s.base}/${on}`,
+  pan: pan && hslider(`${s.base}/${pan}`, S.pan, `Pan ${s.short}`, 'slim small', true) })));
+const STAGES = { Overview: overviewPage, Config: configPage, Gate: dynamicsPage, EQ: eqPage, Compressor: dynamicsPage, Insert: insertPage, Sends: sendsPage, Main: mainPage };
 
 // ---- Graphs and EQ ----
 const NS = 'http://www.w3.org/2000/svg';
 const svgPath = (cls = '') => { const p = document.createElementNS(NS, 'path'); p.setAttribute('class', cls); return p; };
-/** Adds a curve to box and redraws it when a listed address changes. y(x) maps 0..1 to 0..100, top to bottom. */
+/** Adds a curve to box and redraws it when a listed address changes. y() reads the settings, and what it gives maps 0..1 to 0..100, top to bottom. */
 function plot(box, listen, y, on, grid = '') {
   const svg = document.createElementNS(NS, 'svg'), back = svgPath('grid'), curve = svgPath();
   svg.setAttribute('viewBox', '0 0 300 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
@@ -368,148 +679,724 @@ function plot(box, listen, y, on, grid = '') {
     requestAnimationFrame(() => {
       queued = false;
       if (listen.some((a) => !vals.has(a))) return;
+      const line = y();
       let d = '';
-      for (let x = 0; x <= 300; x += 3) d += `${x ? 'L' : 'M'}${x} ${Math.min(105, Math.max(-5, y(x / 300))).toFixed(2)}`;
+      for (let x = 0; x <= 300; x += grid ? 0.5 : 3) d += `${x ? 'L' : 'M'}${x} ${Math.min(105, Math.max(-5, line(x / 300))).toFixed(2)}`;
       curve.setAttribute('d', d);
-      box.classList.toggle('off', !vals.get(on));
+      box.classList.toggle('off', listen.includes(on) && !vals.get(on)); // some have no switch
     });
   };
   for (const a of listen) bind(a, draw);
 }
 const eqDb = (d) => 50 - (d / 18) * 50;
-const eqAddresses = (s) => [`${s.base}/eq/on`, ...Array.from({ length: S.eqBands(s) }, (_, i) => ['type', 'f', 'g', 'q'].map((p) => `${s.base}/eq/${i + 1}/${p}`)).flat()];
-const eqY = (s) => (x) => {
-  let sum = 0;
-  for (let i = 1; i <= S.eqBands(s); i++) {
-    const v = (p) => vals.get(`${s.base}/eq/${i}/${p}`);
-    sum += S.bandGain(v('type'), S.EQ.f.to(v('f')), S.EQ.g.to(v('g')), S.EQ.q.to(v('q')), S.EQ.f.to(x), i);
+const eqAddresses = (s) => [...(S.EQSWITCH ? [`${s.base}/eq/on`] : []), ...(S.hasGeq(s) ? [S.EQMODE, ...S.GEQBANDS].map(([a]) => `${s.base}/${a}`) : []), ...Array.from({ length: S.eqBands(s) }, (_, i) => S.eqBand(s, i + 1).map(([p]) => `${s.base}/eq/${i + 1}/${p}`)).flat()];
+const eqY = (s) => () => {
+  if (S.hasGeq(s) && vals.get(`${s.base}/${S.EQMODE[0]}`)) { // graphic: from one slider to the next
+    const g = S.GEQBANDS.map(([a]) => S.EQ.g.to(vals.get(`${s.base}/${a}`)));
+    return (x) => { const i = Math.floor(x * 30); return eqDb(g[i] + ((g[i + 1] ?? g[30]) - g[i]) * (x * 30 - i)); };
   }
-  return eqDb(sum);
+  const bands = Array.from({ length: S.eqBands(s) }, (_, k) => {
+    const i = k + 1, v = (p) => vals.get(`${s.base}/eq/${i}/${p}`);
+    return v('bypass') ? null : [S.eqShape(v('type'), i), S.EQ.f.to(v('f')), S.EQ.g.to(v('g')), S.EQ.q.to(v('q')), i];
+  }).filter(Boolean);
+  return (x) => { const hz = S.EQ.f.to(x); return eqDb(bands.reduce((sum, [shape, f, g, q, i]) => sum + S.bandGain(shape, f, g, q, hz, i), 0)); };
 };
-function eqCard(s) {
-  const n = S.eqBands(s), b = `${s.base}/eq`, types = S.eqTypes(s);
-  const grid = [100, 1000, 10000].map((f) => `M${S.EQ.f.from(f) * 300} 0V100`).join('') + [-12, 0, 12].map((d) => `M0 ${eqDb(d)}H300`).join('');
-  const box = h('div', { class: 'eq' });
-  plot(box, eqAddresses(s), eqY(s), `${b}/on`, grid);
-  box.append(...[[100, '100'], [1000, '1k'], [10000, '10k']].map(([f, t]) => h('span', { class: 'hz', style: `left:${S.EQ.f.from(f) * 100}%` }, t)));
-  for (let i = 1; i <= n; i++) {
+/** The mixer's spectrum analyser behind the EQ curve. The whole desk shares it, so it only moves here when someone asks for it. */
+function spectrum(s) {
+  const area = svgPath(), svg = document.createElementNS(NS, 'svg'), note = h('p', { class: 'whose', role: 'status' }), want = S.rtaAt(s, view.rta === 'After EQ');
+  const known = () => want.every(([a]) => vals.has(a)), mine = () => want.every(([a, v]) => vals.get(a) === v);
+  svg.setAttribute('viewBox', '0 0 100 80'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'spectrum');
+  svg.append(area);
+  let asked = false, last = [];
+  meters.push({ at: [S.SPECTRUM], draw: (f) => {
+    if (!mine()) return;
+    last = f.map((d, i) => Math.max(d, (last[i] ?? -128) - 1.5)); // fast up, slower down
+    area.setAttribute('d', `M0 80${last.map((d, i) => `L${i} ${Math.min(80, Math.max(0, -d)).toFixed(1)}`).join('')}L99 80Z`);
+  } });
+  for (const [at] of want) bind(at, () => {
+    if (!known()) return;
+    // Asked once per page. Answering every change would make two phones fight over it.
+    if (!asked) { asked = true; if (!mine()) { for (const [a, v] of want) set(a, v); return; } }
+    note.textContent = mine() ? '' : `The analyser now shows ${S.rtaName(vals.get(want[0][0]))}. Tap “${view.rta}” to bring it back.`;
+    if (!mine()) { last = []; area.removeAttribute('d'); }
+  });
+  return [svg, note];
+}
+function eqPage(s) {
+  if (!S.hasGeq(s)) return eqBody(s, false);
+  const page = h('div', { style: 'height:100%' });
+  let shown;
+  bind(`${s.base}/${S.EQMODE[0]}`, (v) => { if (shown === undefined) page.replaceChildren(eqBody(s, !!(shown = v))); else if (v !== shown) render(); });
+  return page;
+}
+function eqBody(s, graphic) {
+  const n = graphic ? 0 : S.eqBands(s), b = `${s.base}/eq`, hz = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+  const box = h('div', { class: 'graph' });
+  plot(box, eqAddresses(s), eqY(s), `${b}/on`, hz.map((f) => `M${S.EQ.f.from(f) * 300} 0V100`).join('') + [-15, -10, -5, 0, 5, 10, 15].map((d) => `M0 ${eqDb(d)}H300`).join(''));
+  if (view.rta && !offline) box.prepend(...spectrum(s));
+  box.append(...hz.slice(1).map((f) => h('span', { class: 'hz', style: `left:${S.EQ.f.from(f) * 100}%` }, f < 1000 ? `${f}` : `${f / 1000}k`)),
+    ...[-15, -10, -5, 5, 10, 15].map((d) => h('span', { class: 'out', style: `top:${eqDb(d)}%` }, `${d}`.replace('-', '−'))));
+  const bands = Array.from({ length: n }, (_, k) => k + 1);
+  // Every band's controls exist all the time, because drawing them again would drop the point being dragged.
+  const sets = bands.map((i) => h('div', { class: 'band-set' }, ...(S.eqTypes(s, i) ? [] : [h('p', { class: 'dim' }, `Band ${i}`)]), ...tiles(`${b}/${i}/`, S.eqBand(s, i).map(([p, label, spec]) => [p, p === 'type' ? `Band ${i}` : label, spec]))));
+  const dots = bands.map((i) => {
     const [f, g] = [`${b}/${i}/f`, `${b}/${i}/g`];
-    const dot = h('div', { class: 'band', 'aria-hidden': true }, `${i}`); // the sliders below do the same by keyboard
-    draggable(dot, (dx, dy) => { nudge(f, dx / box.clientWidth); nudge(g, (dy / box.clientHeight) * (36 / 30)); });
+    const dot = h('div', { class: 'band', 'aria-hidden': true, style: `--c:${S.COLOURS[[6, 5, 3, 4, 2, 1, 7, 6][i - 1]]}` }, `${i}`); // the knobs below do the same by keyboard
+    draggable(dot, (dx, dy) => { nudge(f, dx / box.clientWidth); nudge(g, (dy / box.clientHeight) * (36 / (S.EQ.g.to(1) - S.EQ.g.to(0)))); });
+    dot.addEventListener('pointerdown', () => choose(i));
     bind(f, (v) => { dot.style.left = `${v * 100}%`; });
     bind(g, (v) => { dot.style.top = `${eqDb(S.EQ.g.to(v))}%`; });
-    box.append(dot);
-  }
-  const c = card('EQ', row(`${b}/on`, 'EQ', S.toggle()), box, h('div', { class: 'bands' }, ...Array.from({ length: n }, (_, k) => k + 1).map((i) =>
-    h('div', {}, row(`${b}/${i}/type`, `Band ${i}`, types), row(`${b}/${i}/f`, 'Frequency', S.EQ.f), row(`${b}/${i}/g`, 'Gain', S.EQ.g), row(`${b}/${i}/q`, 'Q', S.EQ.q)))));
-  c.classList.add('wide');
-  return c;
+    return dot;
+  });
+  box.append(...dots);
+  const choose = (i) => {
+    view.band = i;
+    sets.forEach((x, k) => { x.hidden = k + 1 !== i; });
+    dots.forEach((x, k) => x.classList.toggle('chosen', k + 1 === i));
+  };
+  if (n) choose(Math.min(view.band, n));
+  const step = (d, text, label) => h('button', { 'aria-label': label, onclick: () => choose(((view.band - 1 + d + n) % n) + 1) }, text);
+  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, offline || !S.SPECTRUM ? null : h('div', { class: 'tile', title: 'Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser, so its own screen follows.' }, h('span', {}, 'Spectrum'),
+    h('div', { class: 'choices' }, ...['', 'Before EQ', 'After EQ'].map((x) => h('button', { 'aria-pressed': view.rta === x, onclick: () => go({ rta: x }) }, x || 'Off'))))), box,
+    graphic ? h('div', { class: 'geq', 'data-keep': 'bands' }, ...S.GEQBANDS.map(([a, label, spec]) => slide(`${s.base}/${a}`, label, spec, [15, 10, 5, 0, -5, -10, -15])))
+      : h('div', { class: 'band-bar' }, step(-1, '‹', 'Previous band'), ...sets, step(1, '›', 'Next band')));
+}
+
+/** Everything the gate or compressor drawing needs. */
+function dynamics(s, stage) {
+  const comp = stage === 'Compressor', part = comp ? 'dyn' : 'gate', span = comp ? 60 : 80; // span: the graph runs from -span to 0 dB
+  const list = (comp ? S.compFor : S.gateFor)(s), at = (p) => `${s.base}/${part}/${p}`;
+  const specOf = (p) => list.find(([a]) => a === `${part}/${p}`)?.[2], usual = { mode: comp ? 0 : 3, mgain: 0, range: span }; // for a mixer without that control
+  const v = (p) => { const spec = specOf(p), x = vals.get(at(p)); return !spec ? usual[p] : spec.to ? spec.to(x) : x; };
+  const out = comp ? (x) => S.compOut(v('mode'), v('thr'), v('ratio'), v('mgain'), x) : (x) => S.gateOut(v('mode'), v('thr'), v('range'), x);
+  const listen = (comp ? ['mode', 'thr', 'ratio', 'mgain', 'on'] : ['mode', 'thr', 'range', 'on']).filter(specOf).map(at);
+  return { comp, part, span, list, at, v, out, listen, y: (x) => (-out(x * span - span) / span) * 100 };
+}
+/** Small graph that opens its own page. */
+function mini(s, stage, cls) {
+  const g = h('button', { class: `mini ${cls}`, 'aria-label': `Open ${stage} of ${s.short}`, onclick: () => go({ page: 'Mix', strip: s, stage }) });
+  if (stage === 'EQ') plot(g, eqAddresses(s), eqY(s), `${s.base}/eq/on`);
+  else { const d = dynamics(s, stage); plot(g, d.listen, () => d.y, d.at('on')); }
+  return g;
+}
+function dynamicsPage(s, stage) {
+  const d = dynamics(s, stage), { comp, span, at, v } = d;
+  const box = h('div', { class: 'graph' }), lines = Array.from({ length: span / 10 - 1 }, (_, i) => (i + 1) * 10); // 10, 20… dB below the top
+  plot(box, d.listen, () => d.y, at('on'), lines.map((l) => `M0 ${(l / span) * 100}H300M${300 - (l / span) * 300} 0V100`).join(''));
+  for (const l of lines) box.append(h('span', { class: 'hz', style: `left:${100 - (l / span) * 100}%` }, `−${l}`), h('span', { class: 'out', style: `top:${(l / span) * 100}%` }, `−${l}`));
+
+  // Two handles on the curve. The controls beside the graph do the same by keyboard.
+  const handle = (text, title) => h('div', { class: 'band', 'aria-hidden': true, title }, text);
+  const slope = comp ? handle('R', 'Drag up or down: ratio') : handle('R', 'Drag up or down: range'), thr = handle('T', 'Drag: threshold');
+  const place = (el, x, y) => { el.style.left = `${Math.min(100, Math.max(0, (x / span + 1) * 100))}%`; el.style.top = `${Math.min(100, Math.max(0, (-y / span) * 100))}%`; };
+  const knee = () => (v('mode') === 5 ? 0.5 : v('mode') < 3 ? v('mode') + 1 : Infinity); // expanders: dB of reduction per dB below the threshold
+  const draw = () => {
+    if (d.listen.some((a) => !vals.has(a))) return;
+    const t = v('thr');
+    place(thr, t, d.out(t));
+    if (comp) { const x = v('mode') ? t - 12 : 0; place(slope, x, d.out(x)); } else {
+      const below = Math.min(v('range') / knee(), (t + 80) / (knee() + 1));
+      place(slope, t - below, t - below - (below ? below * knee() : v('range')));
+    }
+  };
+  for (const a of d.listen) bind(a, draw);
+  draggable(thr, (dx, dy) => { const x = dx / box.clientWidth, y = dy / box.clientHeight; nudge(at('thr'), Math.abs(x) > Math.abs(y) ? x : y); });
+  let pulled = 0;
+  draggable(slope, (_, dy) => {
+    if (!comp) return nudge(at('range'), ((-dy / box.clientHeight) * span) / 57 / (1 + 1 / knee()));
+    pulled -= dy; // each step to the next ratio is 14 pixels
+    const steps = Math.trunc(pulled / 14);
+    pulled -= steps * 14;
+    if (steps) set(at('ratio'), Math.min(S.RATIOS.length - 1, Math.max(0, vals.get(at('ratio')) + steps)));
+  });
+  box.append(slope, thr);
+
+  const most = comp ? 20 : 60, tick = comp ? 3 : 10; // dB of reduction at the bottom of the meter, and between its numbers
+  const ticks = Array.from({ length: Math.ceil(most / tick) - 1 }, (_, i) => (i + 1) * tick);
+  const pick3 = (names) => tiles(`${s.base}/`, names.map((n) => d.list.find(([a]) => a === `${d.part}/${n}`)).filter(Boolean));
+  const [[, first], ...rest] = S.DYN_GROUPS[d.part]; // on/off and mode go to the left of the graph
+  const reduced = (comp ? S.compMeterOf : S.gateMeterOf)(s);
+  return h('div', { class: 'dynamics' }, h('div', { class: 'modes' }, ...pick3(first)), box,
+    reduced ? h('div', { class: 'reduction', title: 'Gain reduction in dB' }, meter(reduced, most), ...ticks.map((n) => h('span', { style: `top:${(n / most) * 100}%` }, `−${n}`))) : null,
+    h('div', { class: 'groups' }, ...rest.map(([title, names]) => [title, pick3(names)]).filter(([, l]) => l.length).map(([title, list]) => {
+      const el = panel('', ...list);
+      el.setAttribute('aria-label', title);
+      return el;
+    })));
 }
 
 // ---- Effects ----
-function fxPage() {
-  const n = view.fx, codes = S.effectsFor(n), type = `/fx/${n}/type`;
-  const tabs = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
-    const t = h('button', { 'aria-pressed': i === n, onclick: () => go({ fx: i }) }, `FX ${i}`);
-    bind(`/fx/${i}/type`, (v) => { t.textContent = `${i} · ${S.EFFECTS[S.effectsFor(i)[v]]?.[0] ?? '?'}`; });
-    return t;
-  });
-  const params = h('div', { class: 'cards' });
-  let shown;
-  bind(type, (v) => {
-    if (v === shown) return;
-    shown = v;
-    const list = S.EFFECTS[codes[v]]?.[1] ?? [];
-    const at = (i) => `/fx/${n}/par/${S.nn(i + 1)}`;
-    if (/EQ2?$/.test(codes[v])) { // graphic EQs: one fader per band
-      params.replaceChildren(...[0, 32].filter((o) => o < list.length).map((o) => {
-        const c = card(list.length > 32 ? `Side ${o ? 'B' : 'A'}` : 'Bands', h('div', { class: 'geq' }, ...list.slice(o, o + 32).map(([label, spec], i) => {
-          const db = h('span', {}, '–');
-          bind(at(o + i), (x) => { db.textContent = S.show(spec, x).replace(' dB', ''); });
-          const f = fader(at(o + i), spec, label, [0]);
-          f.style.setProperty('--cap', '26px');
-          return h('div', {}, db, f, label.replace(/ [AB]$/, ''));
-        })));
-        c.classList.add('wide');
-        return c;
-      }));
-    } else {
-      const size = Math.max(6, Math.ceil(list.length / 3));
-      params.replaceChildren(...Array.from({ length: Math.ceil(list.length / size) }, (_, c) =>
-        h('section', { class: 'card' }, ...list.slice(c * size, (c + 1) * size).map(([label, spec], i) => row(at(c * size + i), label, spec)))));
-    }
-  });
-  return h('div', { class: 'live', style: 'display:contents' }, h('div', { class: 'bar' }, ...tabs), h('div', { class: 'page' },
-    h('div', { class: 'cards', style: 'margin-bottom:.8rem' }, card(`FX slot ${n}`,
-      row(type, 'Effect', S.pick(codes.map((c) => S.EFFECTS[c][0])), { confirmChange: 'Load this effect? The sound changes at once and this slot’s settings are replaced.' }),
-      ...(n <= 4 ? [row(`/fx/${n}/source/l`, 'Left input', S.FXSOURCE), row(`/fx/${n}/source/r`, 'Right input', S.FXSOURCE)]
-        : [h('p', { class: 'dim' }, 'Slots 5–8 work as inserts. Choose them under Insert on a channel or bus.')]))), params));
+const effectName = (n, v) => S.EFFECTS[S.effectsFor(n)[v]]?.[0] ?? '?';
+// Our own drawings for the little screens, 80 × 56.
+const GLYPHS = {
+  Reverb: 'M8 48V10M15 48V15M22 48V20M29 48V25M36 48V30M43 48V34M50 48V38M57 48V41M64 48V44M71 48V46', Delay: 'M10 48V10M27 48V20M44 48V30M61 48V39M6 48H74',
+  Modulation: 'M6 28C14 4 22 4 30 28S46 52 54 28S68 10 74 28', Pitch: 'M6 46H22V34H40V22H56V10H74',
+};
+GLYPHS['Gated reverb'] = 'M8 48V10M15 48V12M22 48V14M29 48V16M36 48V18M43 48V20M50 48V22M56 48H74';
+/** An effect's controls as [name, spec], without the A or B where the panel already says it. */
+function shortNames(code) {
+  const list = [];
+  for (const [, side] of S.sidesOf(code)) for (const [i, name, spec] of side) list[i] = [name, spec];
+  return list;
 }
+/** Small picture of an effect's front panel. A picture only: nothing on it moves. */
+function face(code) {
+  const p = P.panelOf(code), el = h('span', { class: 'face', 'aria-hidden': 'true' });
+  el.innerHTML = `<svg viewBox="0 0 560 ${p?.h ?? 155}">${p ? P.plateOf(p) + P.stillOf(p, p.twice ? S.sidesOf(code)[0][1].map(([, ...c]) => c) : shortNames(code)) : P.bandsOf(S.EFFECTS[code][0])}</svg>`;
+  return el;
+}
+/** What goes in or comes out of an effect, left and right. */
+const io = (n, title, end) => S.fxMeter(n, end) && h('div', { class: 'io' }, h('small', {}, title), h('div', {}, meter(S.fxMeter(n, end)), meter(S.fxMeter(n, end, 1))));
+/** Categories on the left, the effects of one category on the right. */
+function chooseEffect(n) {
+  const type = `/fx/${n}/type`, codes = S.effectsFor(n), now = codes[vals.get(type)], list = h('div', { class: 'choices' });
+  const kinds = Object.entries(S.KINDS).map(([k, l]) => [k, l.split(' ').filter((c) => codes.includes(c))]).filter(([, l]) => l.length);
+  const cats = kinds.map(([k, l]) => h('button', { onclick: () => open(k) }, k));
+  const open = (kind) => {
+    cats.forEach((b) => press(b, b.textContent === kind));
+    list.replaceChildren(...kinds.find(([k]) => k === kind)[1].map((c) => h('button', { 'aria-pressed': c === now, onclick: async () => {
+      box.close();
+      if (c !== now && await sure(`Load ${S.EFFECTS[c][0]} into rack ${n}? The sound changes at once and this rack’s settings are replaced.`)) set(type, codes.indexOf(c));
+    } }, face(c), S.EFFECTS[c][0])));
+    list.scrollTop = 0;
+  };
+  const box = h('dialog', { class: 'chooser', 'aria-label': `Effect for rack ${n}`, onclose: () => box.remove() },
+    h('div', { class: 'top-line' }, h('b', {}, `Rack ${n}`), h('button', { 'aria-label': 'Close', onclick: () => box.close() }, '✕')), h('h2', {}, 'Category'), h('h2', {}, 'Effect'), h('div', { class: 'choices' }, ...cats), list);
+  open(kinds.find(([, l]) => l.includes(now))?.[0] ?? kinds[0][0]);
+  document.body.append(box);
+  box.showModal();
+}
+const changer = (n) => h('button', { class: 'change', title: 'Change effect', 'aria-label': `Change the effect in rack ${n}`, onclick: () => chooseEffect(n) }, icon('change'));
+/** Calls draw with the effect in a slot, and again when it changes. */
+const onEffect = (n, draw) => bind(`/fx/${n}/type`, (v) => { const code = S.effectsFor(n)[v]; if (code) draw(code); });
+/** All of them at once. */
+const rackPage = () => h('div', { class: 'live page' }, h('div', { class: 'rack' }, ...upTo(S.RACKS).map((n) => {
+  const name = h('span', {}), picture = h('span', { class: 'picture' });
+  onEffect(n, (code) => { name.textContent = S.EFFECTS[code][0]; picture.replaceChildren(face(code)); });
+  const source = (x) => [h('small', {}, x), control(`/fx/${n}/source/${x.toLowerCase()}`, `Rack ${n} input ${x}`, S.FXSOURCE)];
+  return h('section', { class: 'unit' }, io(n, 'In', 0), h('div', { class: 'sources' }, ...(S.rackIn(n) === 'switch' ? [h('small', {}, 'Insert'), control(`/fx/${n}/insert`, `Rack ${n} as insert`, S.toggle())] : S.rackIn(n) === 'sources' ? [...source('L'), ...source('R')] : [h('small', { title: 'Choose it under Insert on a channel or bus' }, 'Insert')])),
+    h('div', { class: 'slot' }, h('button', { 'aria-label': `Open rack ${n}`, onclick: () => go({ fx: n }) }, h('span', { class: 'name' }, `${n} `, name), picture), changer(n)), io(n, 'Out', 2));
+})));
+
+/** A fader with its name and value. */
+function slide(a, label, spec, marks) {
+  const value = h('span', { class: 'value' }, '–');
+  bind(a, (v) => { value.textContent = marks ? S.show(spec, v).replace(' dB', '') : S.show(spec, v); });
+  return h('div', { class: 'slide' }, h('span', { class: 'label' }, label), value, fader(a, spec, label, marks));
+}
+/** Pages or sides of a panel. All are built, and the buttons only show one. */
+function flip(names, parts, label) {
+  const btns = names.map((t, i) => h('button', { class: 'tog', onclick: () => show(i) }, t));
+  const show = (i) => { parts.forEach((p, k) => { p.hidden = k !== i; }); btns.forEach((b, k) => press(b, k === i)); };
+  show(0);
+  return h('div', { class: 'flip', role: 'group', 'aria-label': label }, ...btns);
+}
+/** Sets a delay's Time to one beat. Counts from the press, not the release. */
+function tapper(n, code) {
+  const i = S.EFFECTS[code][1].findIndex(([l, spec]) => l === 'Time' && spec.unit === 'ms');
+  if (i < 0) return null;
+  const spec = S.EFFECTS[code][1][i][1], a = `/fx/${n}/par/${S.nn(i + 1)}`, tempo = h('small', {}, '–');
+  let taps = [];
+  const tap = (e) => {
+    taps = S.addTap(taps, e.timeStamp);
+    const ms = S.beat(taps);
+    if (ms) set(a, spec.from(ms));
+  };
+  bind(a, (v) => { tempo.textContent = `${Math.round(60000 / spec.to(v))} bpm`; });
+  return h('button', { class: 'tap', title: 'Tap the beat to set the delay time',
+    onpointerdown: (e) => { if (e.button === 0) tap(e); },
+    onclick: (e) => { if (!e.detail) tap(e); }, // keyboard and screen readers
+    onkeydown: (e) => { if (e.repeat) e.preventDefault(); } }, 'Tap', tempo);
+}
+function glass(n, code) {
+  const list = S.EFFECTS[code][1], i = Math.max(0, list.findIndex(([l]) => l === 'Time')), [label, spec] = list[i], value = h('b', {}, '–');
+  bind(`/fx/${n}/par/${S.nn(i + 1)}`, (v) => { value.textContent = S.show(spec, v); });
+  const el = h('div', { class: 'glass' }, h('small', {}, label), value);
+  el.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 80 56" aria-hidden="true"><path class="glyph" d="${GLYPHS[S.kindOf(code)]}"/></svg>`);
+  return el;
+}
+/** Needle showing the output level of a slot, from −40 to 0 dB. */
+function needle(n, side) {
+  const el = h('div', { class: 'needle', 'aria-hidden': 'true' }), x = (d) => ((d + 40) / 40) * 90 - 45, at = [S.fxMeter(n, 2), S.fxMeter(n, 2, 1)].map(([, i]) => i).filter((_, i) => side === undefined || i === side);
+  el.innerHTML = `<svg viewBox="0 0 120 74">${[-40, -30, -20, -10, -5, 0].map((d) => `<g transform="rotate(${x(d)} 60 82)"><path class="${d < -5 ? 'tick' : 'tick hot'}" d="M60 26V20"/><text x="60" y="16">${`${d}`.replace('-', '−')}</text></g>`).join('')}<path class="pointer" d="M60 82V24"/><text x="60" y="48">OUTPUT dB</text></svg>`;
+  const hand = el.querySelector('.pointer');
+  let v = 0;
+  const draw = (f) => { v = Math.max(...at.map((i) => f[i] || 0), v * 0.82); hand.setAttribute('transform', `rotate(${x(Math.min(0, Math.max(-40, 20 * Math.log10(v || 1e-9))))} 60 82)`); };
+  draw([]);
+  meters.push({ at: [S.fxMeter(n, 2)[0]], draw });
+  return el;
+}
+/** The working front panel of the effect in slot n. */
+function front(n, code) {
+  const [look, has] = S.lookOf(code), name = S.EFFECTS[code][0], sides = S.sidesOf(code), at = (i) => `/fx/${n}/par/${S.nn(i + 1)}`;
+  const knobs = (list) => list.map(([i, label, spec]) => tile(at(i), label, spec)), slides = (list, marks) => list.map(([i, label, spec]) => slide(at(i), label, spec, marks));
+  if (has === 'bands') {
+    const parts = sides.map(([side, l]) => h('div', { class: 'geq', 'data-keep': `geq${side}` }, ...slides(l, [15, 10, 5, 0, -5, -10, -15])));
+    return h('div', { class: 'front bands' }, parts.length > 1 ? flip(sides.map(([x]) => `Side ${x}`), parts, 'Side') : null, ...parts);
+  }
+  if (has === 'pages') {
+    const all = sides[0][1], pages = Array.from({ length: Math.ceil(all.length / 6) }, (_, k) => h('div', { class: 'slides' }, ...slides(all.slice(k * 6, k * 6 + 6))));
+    return h('section', { class: `front ${look}` }, ...pages, h('div', { class: 'brand' }, h('h2', {}, name), glass(n, code), flip(pages.map((_, k) => `Page ${k + 1}`), pages, 'Page')));
+  }
+  // Long lists get rows of equal length, at most 7 wide.
+  const block = (list) => h('div', { class: 'tiles', style: `--per:${Math.ceil(list.length / Math.ceil(list.length / 7))}` }, ...knobs(list));
+  const group = ([side, list], k) => {
+    const own = list.filter(([, l]) => !/^Band \d /.test(l)), half = Math.ceil(own.length / 2), num = own.filter(([, , spec]) => spec.kind === 'num'), bands = [1, 2, 3, 4, 5].map((b) => list.filter(([, l]) => l.startsWith(`Band ${b} `)));
+    return h('div', { class: 'group', role: 'group', 'aria-label': side ? `Side ${side}` : name }, side ? h('b', {}, side) : null,
+      ...(has === 'faders' ? [h('div', { class: 'slides' }, ...slides(num)), block(own.filter((c) => !num.includes(c)))]
+        : has === 'needle' ? [block(own.slice(0, half)), needle(n, side ? k : undefined), block(own.slice(half))] : [block(own)]),
+      bands[0].length ? h('div', { class: 'five' }, ...bands.map((l, b) => h('div', { class: 'tiles', role: 'group', 'aria-label': `Band ${b + 1}` }, h('b', {}, `Band ${b + 1}`), ...l.map(([i, label, spec]) => {
+        const short = label.slice(7);
+        return tile(at(i), short[0].toUpperCase() + short.slice(1), spec);
+      })))) : null);
+  };
+  return h('section', { class: `front ${look}` }, h('div', { class: 'brand' }, h('h2', {}, name), has === 'screen' ? glass(n, code) : null, tapper(n, code)), h('div', { class: 'board' }, ...sides.map(group)));
+}
+/** A switch with more than two positions. It looks like a knob and opens the list of choices. */
+function rotary(a, label, spec) {
+  const txt = h('span', {}, '–'), el = h('div', { class: 'knob rotary' }, h('div', { class: 'dial' }, h('i')), txt, control(a, label, spec));
+  bind(a, (v) => { el.style.setProperty('--v', v / (spec.names.length - 1)); txt.textContent = spec.names[v]; });
+  return el;
+}
+/** The front panel drawn like the hardware, for screens wide enough to read it. front() has the same controls for the others. */
+function laid(n, code) {
+  const p = P.panelOf(code), names = shortNames(code), all = S.EFFECTS[code][1].map(([label, spec], i) => [i, label, spec]);
+  const lists = p.twice ? S.sidesOf(code).map(([x, l]) => [`Side ${x}`, l]) : p.pages ? Array.from({ length: Math.ceil(all.length / p.pages) }, (_, k) => [`Page ${k + 1}`, all.slice(k * p.pages, (k + 1) * p.pages)]) : [[S.EFFECTS[code][0], all]];
+  const put = (c, [i, label, spec]) => {
+    const a = `/fx/${n}/par/${S.nn(i + 1)}`, value = h('span', { class: 'value' }, '–');
+    if (c.k === 'fader') bind(a, (v) => { value.textContent = S.show(spec, v); });
+    return h('div', { class: `ctl ${c.k} cap-${c.cap}${c.side ? ' beside' : ''}${c.big ? ' big' : ''}${c.dark ? ' dark' : ''}${c.glow ? ' glow' : ''}`, style: `--x:${c.x};--y:${c.y};--r:${c.r};--l:${c.l};--at:${c.v};--w:${c.w ?? 0};--len:${c.len ?? 0}` },
+      h('span', { class: 'name' }, c.name ?? names[i][0]),
+      ...(c.k === 'fader' ? [value, fader(a, spec, label)] : [c.k === 'keys' || c.k === 'col' ? choices(a, label, spec.names) : spec.kind === 'num' ? knob(a, spec, label) : spec.kind === 'enum' ? rotary(a, label, spec) : control(a, label, spec)]));
+  };
+  const parts = lists.map(([side, list], k) => {
+    const el = h('div', { class: `laid${p.pages ? ' digits' : ''}`, role: 'group', 'aria-label': side, style: `--h:${p.h};--ink:${p.ink};--glow:${p.glow}` });
+    el.innerHTML = `<svg viewBox="0 0 560 ${p.h}" aria-hidden="true">${P.plateOf(p)}</svg>`;
+    if (p.needle) { const [x, y, w] = p.needle; el.append(h('div', { class: 'dialbox', style: `--x:${x};--y:${y};--w:${w}` }, needle(n, p.twice ? k : undefined))); }
+    if (p.meters) el.append(h('div', { class: 'ladders' }, ...[0, 1, 2, 3].map((m) => meter(S.fxMeter(n, m)))));
+    el.append(...p.at.filter(([i]) => list[i]).map((c) => put(P.placed(p, c), list[c[0]])));
+    return el;
+  });
+  return h('section', { class: 'hardware' }, ...parts, h('div', { class: 'under' }, parts.length > 1 ? flip(lists.map(([x]) => x), parts, p.twice ? 'Side' : 'Page') : null, tapper(n, code)));
+}
+const wide = matchMedia('(min-width: 1000px) and (min-height: 560px)');
+wide.onchange = () => view.page === 'Effects' && render();
+function fxPage() {
+  if (!view.fx) return rackPage();
+  const n = view.fx, stage = h('div', { class: 'stage' });
+  const thumbs = upTo(S.RACKS).map((i) => {
+    const picture = h('span', {}), el = h('button', { 'aria-pressed': i === n, oncontextmenu: (e) => { e.preventDefault(); chooseEffect(i); }, onclick: () => go({ fx: i }) }, `${i}`, picture);
+    onEffect(i, (code) => { picture.replaceChildren(face(code)); el.setAttribute('aria-label', `Rack ${i}, ${S.EFFECTS[code][0]}`); el.title = S.EFFECTS[code][0]; });
+    return h('div', {}, el, i === n ? changer(i) : null);
+  });
+  requestAnimationFrame(() => thumbs[n - 1].scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  let shown;
+  // Another effect has other controls on the same addresses, so the page starts afresh.
+  onEffect(n, (code) => { if (!shown) { shown = code; stage.replaceChildren((wide.matches && P.panelOf(code) ? laid : front)(n, code)); } else if (code !== shown) render(); });
+  return h('div', { class: 'live', style: 'display:contents' }, h('div', { class: 'thumbs', 'data-keep': 'thumbs' }, ...thumbs), h('div', { class: 'page effect' }, io(n, 'In', 0), stage, io(n, 'Out', 2)));
+}
+
 
 // ---- Routing ----
 let unlocked = false;
+/** Three columns: pick an output, then what it carries, then where that is tapped. */
+function outsPage(g) {
+  const at = (i) => `${g.base}/${S.nn(i)}`, n = Math.min(view.out, g.count), rowsOf = g.rows.filter(([a]) => a.startsWith(`${at(n)}/`));
+  const spec = (p) => rowsOf.find(([a]) => a === `${at(n)}/${p}`)?.[2];
+  return h('div', { class: 'patch' },
+    h('section', {}, h('h2', {}, 'Output'), h('div', { class: 'choices', 'data-keep': 'outs' }, ...Array.from({ length: g.count }, (_, k) => k + 1).map((i) => {
+      const src = h('small', {}, '–');
+      bind(`${at(i)}/src`, (v) => { src.textContent = spec('src').names[v] ?? '?'; });
+      return h('button', { 'aria-pressed': i === n, onclick: () => go({ out: i }) }, `${g.unit} ${i}`, src);
+    }))),
+    h('fieldset', { disabled: !unlocked }, h('section', {}, h('h2', {}, 'Source'), choices(`${at(n)}/src`, 'Source', spec('src').names)),
+      spec('pos') ? h('section', {}, h('h2', {}, 'Tap'), choices(`${at(n)}/pos`, 'Tap', spec('pos').names)) : null,
+      spec('invert') ? h('section', { class: 'extra' }, tile(`${at(n)}/invert`, 'Polarity', spec('invert')),
+        ...(g.extra ?? []).map(([p, label, x]) => tile(`${at(n)}/${p}`, label, x))) : null));
+}
 function routingPage() {
-  const lock = h('button', { 'aria-pressed': unlocked, onclick: () => { unlocked = !unlocked; render(); } }, unlocked ? 'Lock routing' : 'Unlock routing');
-  const groups = S.ROUTING.map((g, i) => {
-    const body = h('fieldset', { disabled: !unlocked, style: 'border:0;padding:0;margin:0' });
-    const el = h('details', { class: 'card', ontoggle: () => {
-      if (el.open && !body.childElementCount) body.append(...(g.note ? [h('p', { class: 'dim' }, g.note)] : []), ...g.rows.map(([a, l, spec]) => row(a, l, spec)));
-      view.open[i] = el.open;
-    } }, h('summary', {}, g.title), body);
-    el.open = !!view.open[i];
+  const g = S.ROUTING.find((x) => x.title === view.route) ?? S.ROUTING[0];
+  const lock = h('button', { class: 'lock', 'aria-pressed': unlocked, onclick: () => { unlocked = !unlocked; render(); } }, unlocked ? 'Lock routing' : 'Unlock routing');
+  const parts = g.per ? Array.from({ length: g.rows.length / g.per }, (_, i) => panel(g.names?.[i] ?? `${g.unit} ${i + 1}`, ...tiles('', g.rows.slice(i * g.per, (i + 1) * g.per)))) : [panel('', ...tiles('', g.rows))];
+  return h('div', { class: 'live', style: 'display:contents' }, tabs(S.ROUTING.map((x) => x.title), g.title, (route) => go({ route })),
+    h('div', { class: 'bar' }, lock, h('span', { class: 'dim' }, unlocked ? 'Changes reach the mixer at once and can cut or redirect sound.' : 'Locked, so a stray tap can’t cut the sound.', g.note ? ` ${g.note}` : '')),
+    g.kind ? outsPage(g) : h('div', { class: 'page', 'data-keep': g.title }, h('fieldset', { class: 'panels', disabled: !unlocked }, ...parts)));
+}
+
+// ---- Meters ----
+/** Every level at once. Tap one to open that strip. */
+function metersPage() {
+  const bar = (s) => {
+    const el = tag(s, 'Open', { onclick: () => go({ page: 'Mix', strip: s, picking: false, copying: false }) }), [set, l, r] = S.meterOf(s);
+    el.querySelector('small').textContent = s.short.replace('FX return', 'FXR').replace('FX send', 'FXS').replace('Stereo in', 'ST in').replace('Group', 'Grp').replace('Matrix', 'Mtx').replace('/', '/\u200b').replace('–', '\u2011'); // bars can be 25 px wide
+    el.prepend(h('div', { class: 'lane' }, meter([set, l]), r ? meter([set, r]) : null, S.compMeterOf(s) ? h('div', { class: 'grs' }, S.gateMeterOf(s) ? meter(S.gateMeterOf(s), 30) : null, meter(S.compMeterOf(s), 30)) : null));
     return el;
+  };
+  const group = (title, list) => h('section', { style: `--n:${list.length}` }, h('h2', {}, title), h('div', {}, ...list.map(bar)));
+  return h('div', { class: 'live page meters' }, ...S.LEVELS.map(([title, list]) => group(title, list)));
+}
+
+// ---- Monitor ----
+function monitorPage() {
+  const talk = (x) => {
+    const on = control(`/-stat/talk/${x}`, `Talk ${x}`, S.toggle(`Talk ${x} is on`, `Talk ${x}`));
+    on.classList.add('danger', 'talk');
+    return panel(`Talk ${x}`, on, ...tiles(`/config/talk/${x}/`, S.TALK), h('p', { class: 'dim' }, 'Heard in buses'), bitButtons(`/config/talk/${x}/destmap`, S.TALKDEST));
+  };
+  return h('div', { class: 'live page' }, h('div', { class: 'panels' }, S.MONITOR.length ? panel('Monitor and headphones', ...tiles('', S.MONITOR)) : null, S.SOLO.length ? panel('Solo', ...tiles('', S.SOLO)) : null,
+    ...(!S.TALKS ? [] : [panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Tap a Talk button to open the microphone and tap again to close it.')), ...[...S.TALKS].map(talk)])));
+}
+
+// ---- Scenes ----
+const slotAt = (kind, i) => `/-show/showfile/${kind}/${String(i).padStart(3, '0')}`;
+/** A slot counts as filled if the mixer says so or if it has a name, so a scene can't be hidden or replaced unnoticed. */
+const isFilled = (at, flag) => !!(vals.get(`${at}/${flag}`) || vals.get(`${at}/name`));
+/** One line per filled slot. Other details are only asked for when a slot is filled, to spare the mixer. */
+function stored(kind, filled, details) {
+  const fields = { scene: ['name', 'notes'], snippet: ['name'], cue: ['name', 'numb', 'scene', 'bit', 'skip'] }[kind]; // all known before Edit opens, or Rename could wipe a note
+  const none = h('p', { class: 'dim' }), box = h('div', { class: 'stored' }, none), count = kind === 'cue' ? 500 : 100;
+  for (let i = 0; i < count; i++) {
+    const at = slotAt(kind, i), text = h('span'), line = h('div', { class: 'row', hidden: true }, text);
+    let known, open;
+    box.append(line);
+    const check = () => {
+      const v = isFilled(at, filled);
+      if (v && !known) {
+        known = true;
+        // Cues change position, so an open cue is remembered by its number, and the server checks that number before it acts.
+        const numb = () => vals.get(`${at}/numb`), id = () => `${kind} ${kind === 'cue' ? numb() : i}`;
+        const act = async (question, o, doing) => {
+          const what = `${kind} ${text.firstChild.textContent}`, was = numb();
+          if (question && !await sure(question(what))) return;
+          if (o.delete) go({ editing: null });
+          command({ ...o, numb: was }, doing(what));
+        };
+        const edit = h('button', { 'data-at': `edit-${i}`, onclick: () => go({ editing: view.editing === id() ? null : id() }) }, 'Edit');
+        const draw = () => {
+          text.replaceChildren(...details(i, (k) => vals.get(`${at}/${k}`)));
+          edit.setAttribute('aria-expanded', view.editing === id());
+          if (!open && view.editing === id() && fields.every((k) => vals.has(`${at}/${k}`))) line.append(open = editBox(kind, i, at, act));
+        };
+        line.append(kind === 'scene' && !i ? h('span') : edit, h('button', { onclick: () => act((what) => `Load ${what}? It changes the desk at once${kind === 'scene' ? ', except what is safe' : ''}.`, { recall: [kind, i] }, (what) => (kind === 'cue' ? `Sent ${what}. Check it on the desk.` : `Loading ${what}…`)) }, 'Load'));
+        for (const k of fields) bind(`${at}/${k}`, draw);
+        draw();
+      }
+      line.hidden = !v;
+      none.hidden = !!box.querySelector('.row:not([hidden])');
+      none.textContent = vals.has(`${slotAt(kind, count - 1)}/name`) ? `No ${kind}s on the mixer.` : 'Reading the list…';
+    };
+    bind(`${at}/${filled}`, check);
+    bind(`${at}/name`, check);
+  }
+  return card(`${kind[0].toUpperCase()}${kind.slice(1)}s`, box);
+}
+const nameBox = (value = '', longest = 12) => h('input', { value, maxlength: longest, required: true, pattern: '[ -~]*[!-~][ -~]*', title: `Up to ${longest} plain letters, numbers and signs`, 'aria-label': 'Name' });
+const noteBox = (value = '') => h('input', { value, maxlength: 24, pattern: '[ -~]*', title: 'Plain letters, numbers and signs', 'aria-label': 'Note' });
+const field = (label, el) => h('div', { class: 'row' }, h('span', {}, label), el);
+/** Rename or delete one stored scene, snippet or cue, and choose what a cue loads. */
+function editBox(kind, i, at, act) {
+  const name = nameBox(vals.get(`${at}/name`)), note = kind === 'scene' ? noteBox(vals.get(`${at}/notes`)) : null;
+  const loads = (what, k) => {
+    const pick = h('select', { 'aria-label': `${what} this cue loads`, onchange: () => set(`${at}/${k}`, +pick.value) }, h('option', { value: -1 }, 'None'),
+      ...Array.from({ length: 100 }, (_, n) => { const o = h('option', { value: n }, `${n}`); bind(`${slotAt(what.toLowerCase(), n)}/name`, (v) => { o.textContent = v ? `${n} · ${v}` : `${n}`; }); return o; }));
+    bind(`${at}/${k}`, (v) => { pick.value = v; });
+    return field(what, pick);
+  };
+  return h('form', { class: 'save edit', onsubmit: (e) => { e.preventDefault(); act(null, { rename: [kind, i, name.value, note?.value ?? ''] }, (what) => `Renaming ${what}…`); } },
+    ...(kind === 'cue' ? [loads('Scene', 'scene'), loads('Snippet', 'bit'), row(`${at}/skip`, 'In the cue list', S.toggle('Skipped', 'Played'))] : []),
+    field('Name', name), note && field('Note', note),
+    h('div', { class: 'naming' }, h('button', {}, 'Rename'), h('button', { type: 'button', onclick: () => act((what) => `Delete ${what}? It is gone for good.`, { delete: [kind, i] }, (what) => `Deleting ${what}…`) }, 'Delete')));
+}
+/** Store the desk, or for a snippet the chosen parts of it. Scene 0 is the factory state, so it can't be picked. */
+function saveCard(kind) {
+  const first = kind === 'scene' ? 1 : 0, snip = view.snip;
+  const get = (k) => vals.get(`${slotAt(kind, slot.value)}/${k}`);
+  const used = (n) => isFilled(slotAt(kind, n), 'hasdata');
+  const draws = [], draw = () => draws.forEach((f) => f());
+  const slot = h('select', { 'aria-label': `${kind[0].toUpperCase()}${kind.slice(1)} number`, onchange: () => {
+    const n = slot.value;
+    if (!used(n)) return;
+    [name.value, note.value] = [get('name') ?? '', get('notes') ?? ''];
+    if (kind === 'snippet') for (const k in snip) bind(`${slotAt(kind, n)}/${k}`, (v) => { if (slot.value === n) { snip[k] = v; draw(); } });
+  } }, ...Array.from({ length: 100 - first }, (_, k) => {
+    const n = k + first, o = h('option', { value: n }, `${n}`);
+    for (const f of ['hasdata', 'name']) bind(`${slotAt(kind, n)}/${f}`, () => { o.textContent = used(n) ? `${n} (in use)` : `${n}`; });
+    return o;
+  }));
+  const name = nameBox(), note = noteBox();
+  const parts = kind === 'scene' ? [] : S.SNIPPET.map(([title, k, at, names]) => {
+    const all = names.reduce((bits, _, i) => bits | (1 << (at + i)), 0);
+    const button = (label, bits) => {
+      const on = () => (snip[k] & bits) === bits, b = h('button', { type: 'button', class: 'tog', onclick: () => { snip[k] = on() ? snip[k] & ~bits : snip[k] | bits; draw(); } }, label);
+      draws.push(() => press(b, on()));
+      return b;
+    };
+    return h('section', {}, h('h3', {}, title), h('div', { class: 'bits' }, button('All', all), ...names.map((label, i) => button(label, 1 << (at + i)))));
   });
-  return h('div', { class: 'live', style: 'display:contents' },
-    h('div', { class: 'bar' }, lock, h('span', { class: 'dim' }, unlocked ? 'Changes reach the mixer at once and can cut or redirect sound.' : 'Locked, so a stray tap can’t cut the sound.')),
-    h('div', { class: 'page' }, h('div', { class: 'cards' }, ...groups)));
+  draw();
+  return card(kind === 'scene' ? 'Save the desk as a scene' : 'Save parts of the desk as a snippet', h('form', { class: 'save', onsubmit: async (e) => {
+    e.preventDefault();
+    const n = +slot.value, { eventtyp, channels, auxbuses, maingrps } = snip;
+    if (get('hasdata') === undefined || get('name') === undefined) return say('Still reading that slot from the mixer. Try again in a moment.');
+    if (kind === 'snippet' && !eventtyp) return say('Choose what to store first, for example Mute.');
+    if (kind === 'snippet' && eventtyp & 0x1fff && !(channels || auxbuses || maingrps)) return say('Choose which channels, buses or mains to store it for.');
+    const o = kind === 'scene' ? { save: [n, name.value, note.value] } : { snippet: [n, name.value, eventtyp, channels, auxbuses, maingrps] };
+    if (await sure(used(n) ? `Replace ${kind} ${n} “${get('name')}”? The old one is gone for good.` : `Save ${kind} ${n}?`)) command(o, `Saving ${kind} ${n}…`);
+  } }, field('Number', slot), field('Name', name), kind === 'scene' ? field('Note', note) : null, ...parts, h('button', {}, `Save ${kind}`)));
+}
+function addCue() {
+  const number = h('input', { inputmode: 'decimal', placeholder: 'Next', pattern: '\\d{1,3}(\\.\\d){0,2}', title: 'For example 3, 2.1 or 2.1.5', 'aria-label': 'Cue number' }), name = nameBox();
+  return card('Add a cue', h('form', { class: 'save', onsubmit: (e) => {
+    e.preventDefault();
+    if (!vals.has(`${slotAt('cue', 499)}/name`)) return say('Still reading the cue list. Try again in a moment.');
+    const taken = Array.from({ length: 500 }, (_, i) => vals.get(`${slotAt('cue', i)}/numb`) ?? 0);
+    const numb = number.value.trim() ? S.cueFrom(number.value) : (Math.floor(Math.max(...taken) / 100) + 1) * 100;
+    if (numb < 1 || numb > 49999) return say('Use a cue number from 0.0.1 to 499.9.9.');
+    if (taken.includes(numb)) return say(`Cue ${S.cueNumber(numb)} already exists. Choose another number.`);
+    view.editing = `cue ${numb}`; // opens once the mixer has put it in the list
+    command({ add: [numb, name.value] }, `Adding cue ${S.cueNumber(numb)}…`);
+  } }, field('Number', number), field('Name', name), h('button', {}, 'Add cue')),
+  h('p', { class: 'dim' }, 'Cues play in number order, so 2.1 goes between 2 and 3. Once it is added, choose the scene and snippet it loads.'));
+}
+const SHOW = {
+  Scenes: () => [stored('scene', 'hasdata', (i, v) => [h('b', {}, `${i} · ${v('name') || 'No name'}`), h('small', {}, v('notes') ?? '')]), saveCard('scene')],
+  Snippets: () => [stored('snippet', 'hasdata', (i, v) => [h('b', {}, `${i} · ${v('name') || 'No name'}`)]), saveCard('snippet')],
+  Cues: () => [stored('cue', 'numb', (i, v) => [h('b', {}, `${S.cueNumber(v('numb') ?? 0)} · ${v('name') || 'No name'}`),
+    h('small', {}, [v('scene') >= 0 && `scene ${v('scene')}`, v('bit') >= 0 && `snippet ${v('bit')}`, v('skip') && 'skipped'].filter(Boolean).join(', '))]), addCue()],
+  'Safe settings': () => safes((a) => !CHANNEL_SAFES.test(a)),
+  'Safe channels': () => safes((a) => CHANNEL_SAFES.test(a)),
+};
+const CHANNEL_SAFES = /\/(chan16|chan32|return|buses|lrmtxdca)$/;
+const safes = (which) => [h('p', { class: 'dim' }, 'Lit parts stay as they are when a scene loads.'), ...S.SAFES.filter(([, a]) => which(a)).map(([title, a, names]) => panel(title, bitButtons(a, names)))];
+/** For mixers that can load a scene but not say which ones they have. */
+function loadPage() {
+  const { load: { lists, ...limits }, note, silent } = S.SNAPSHOTS;
+  const number = h('input', { type: 'number', ...limits, required: true, 'aria-label': 'Scene number' }), list = lists && h('select', { 'aria-label': 'Scene list' }, ...lists.map((x) => h('option', { value: x }, x)));
+  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, card('Load a scene', h('form', { class: 'save', onsubmit: async (e) => {
+    e.preventDefault();
+    const n = +number.value, from = lists && list.value, what = `scene ${lists ? `${from} ` : ''}${n}`;
+    if (!await sure(`Load ${what}? It changes the mixer at once.`)) return;
+    command({ snap: ['load', n, ...(lists ? [from] : [])] }, silent ? `Asked for ${what}. The mixer doesn’t say whether it has that one.` : `Loading ${what}…`, silent);
+  } }, lists ? field('List', list) : null, field('Number', number), h('button', {}, 'Load scene')), h('p', { class: 'dim' }, note))));
+}
+/** For mixers with a plain list of snapshots of the whole mixer. Slots without a name are taken to be empty, because the X Air has no other sign. */
+function snapshotsPage() {
+  const at = (i) => `/-snap/${S.nn(i)}/name`, none = h('p', { class: 'dim' }), box = h('div', { class: 'stored' }, none), all = upTo(S.SNAPSHOTS.count);
+  const act = async (op, i, question, doing) => { const what = `snapshot ${i} “${vals.get(at(i))}”`; if (await sure(question(what))) command({ snap: [op, i] }, `${doing} ${what}…`); };
+  for (const i of all) {
+    const text = h('b'), now = h('small', {}, 'Loaded last'), line = h('div', { class: 'row', hidden: true }, h('span', {}, text, now),
+      h('button', { 'aria-label': `Delete snapshot ${i}`, onclick: () => act('delete', i, (what) => `Delete ${what}? It is gone for good.`, 'Deleting') }, 'Delete'),
+      h('button', { 'aria-label': `Load snapshot ${i}`, onclick: () => act('load', i, (what) => `Load ${what}? It changes the mixer at once.`, 'Loading') }, 'Load'));
+    box.append(line);
+    bind('/-snap/index', (v) => { now.hidden = v !== i; });
+    bind(at(i), (v) => {
+      text.textContent = `${i} · ${v}`;
+      line.hidden = !v;
+      none.hidden = all.some((k) => vals.get(at(k)));
+      none.textContent = all.every((k) => vals.has(at(k))) ? 'No snapshots on the mixer.' : 'Reading the list…';
+    });
+  }
+  const slot = h('select', { 'aria-label': 'Snapshot number', onchange: () => { name.value = vals.get(at(slot.value)) || name.value; } }, ...all.map((i) => {
+    const o = h('option', { value: i }, `${i}`);
+    bind(at(i), (v) => { o.textContent = v ? `${i} (in use)` : `${i}`; });
+    return o;
+  }));
+  const name = nameBox('', S.NAMES);
+  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, card('Snapshots', box, S.SNAPSHOTS.note ? h('p', { class: 'dim' }, S.SNAPSHOTS.note) : null),
+    card('Save the mixer as a snapshot', h('form', { class: 'save', onsubmit: async (e) => {
+      e.preventDefault();
+      const n = +slot.value, old = vals.get(at(n));
+      if (old === undefined) return say('Still reading that slot from the mixer. Try again in a moment.');
+      if (await sure(old ? `Replace snapshot ${n} “${old}”? The old one is gone for good.` : `Save snapshot ${n}? If the mixer holds one there without a name, it is replaced.`)) command({ snap: ['save', n, name.value] }, `Saving snapshot ${n}…`);
+    } }, field('Number', slot), field('Name', name), h('button', {}, 'Save snapshot')))));
+}
+function scenesPage() {
+  if (S.SNAPSHOTS && offline) return h('div', { class: 'live page' }, h('p', {}, `${pageName('Scenes')} are kept on the mixer, so they need a connection.`));
+  if (S.SNAPSHOTS) return S.SNAPSHOTS.load ? loadPage() : snapshotsPage();
+  const part = view.show, onMixer = !part.startsWith('Safe');
+  return h('div', { class: 'live', style: 'display:contents' }, tabs(Object.keys(SHOW), part, (show) => go({ show, editing: null })),
+    h('div', { class: 'page', 'data-keep': part }, h('div', { class: onMixer ? `show${part === 'Snippets' ? ' even' : ''}` : 'panels wide' },
+      ...(offline && onMixer ? [h('p', {}, 'Scenes, snippets and cues are kept on the mixer, so they need a connection. Safes can be tried offline.')] : SHOW[part]()))));
 }
 
 // ---- Connect ----
+/** The mixers this browser has used: [{ ip, name, model }]. The address alone was kept before there was a list. */
+const ownMixers = () => { const old = localStorage.getItem('mixer'); return JSON.parse(localStorage.getItem('mixers')) ?? (old ? [{ ip: old }] : []); };
+const keepMixers = (list) => localStorage.setItem('mixers', JSON.stringify(list));
+function keepMixer(ip, change) {
+  const list = ownMixers(), m = list.find((x) => x.ip === ip);
+  keepMixers(m ? list.map((x) => (x === m ? { ...m, ...change } : x)) : [...list, { ip, ...change }]);
+}
+const strange = () => `This mixer calls itself “${status.stranger}”. OpenFOH doesn’t know that model, so it stays unconnected and nothing is changed on it. Please report that name.`;
+const isOn = (ip) => !!status.online && status.ip === ip && !offline;
+async function join(ip, change = {}) {
+  if (status.online && status.ip !== ip && !await sure(`Switch from ${status.model} ${status.name} to ${change.name || ip}? This switches everyone using OpenFOH, not just this screen.`, true)) return;
+  if (offline) goOffline('');
+  if (isOn(ip)) { keepMixer(ip, change); return go({ page: 'Mix', strip: null, adding: null }); }
+  const mine = view.joining = { ip, change }; // kept in the list once it answers, so a typing mistake isn't
+  send({ connect: ip, family: change.family });
+  say(`Connecting to ${ip}…`);
+  setTimeout(() => {
+    if (view.joining !== mine) return;
+    view.joining = null;
+    say(status.stranger ? strange() : `No answer from ${ip}. Check that the mixer is on, on the same network, and that the address is right.${change.family === 'digico' ? ` The desk must send to port ${status.udp} of this computer.` : ''}`, 10000);
+  }, 4000);
+}
+const ipBox = (value = '') => h('input', { value, inputmode: 'decimal', placeholder: '192.168.1.50', 'aria-label': 'Mixer IP address', required: true, pattern: '((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(?!$)|$)){4}', title: 'Four numbers from 0 to 255, for example 192.168.1.50' });
+const mixerName = (value = '') => h('input', { value, maxlength: 24, placeholder: 'For example Main hall', 'aria-label': 'Name for this mixer' });
+const consoleArt = (kind) => { const el = h('span', { class: 'art' }); el.innerHTML = `<svg viewBox="0 0 240 144" aria-hidden="true">${CONSOLES[kind]}</svg>`; return el; };
+/** Mixers that answered a search. `change` says what to remember about the one that is tapped. */
+function foundList(skip, none, change) {
+  const box = h('div', { class: 'found' });
+  onStatus.push(() => {
+    const list = (status.found ?? []).filter((m) => !skip(m.ip));
+    box.replaceChildren(...(list.length ? list.map((m) => h('button', { onclick: () => join(m.ip, change(m)) }, h('strong', {}, `${m.model} ${m.name}`), h('br'), m.ip)) : [h('p', { class: 'dim' }, none)]));
+  });
+  return box;
+}
+const offlinePicks = (models) => h('div', { class: 'picks' }, ...models.map((m) => h('button', { 'data-at': `offline-${m}`, 'aria-pressed': offline === m, onclick: () => goOffline(m) }, m)));
+/** First the brand, then the model, then how to reach it. Models that don't work yet end at a page saying so. */
+function addPage({ brand, model }) {
+  const tile = (a, name, works, kind, label = 'Works now') => h('button', { 'data-at': `add-${name}`, onclick: () => { go({ adding: a }); if (a.model && works) send({ scan: true }); } }, kind ? consoleArt(kind) : null, h('b', {}, name), h('small', { class: works === true ? 'works' : '' }, works === true ? label : works || 'Not supported yet'));
+  if (!brand) {
+    return h('div', { class: 'page' }, h('h2', {}, 'Which brand is your mixer?'),
+      h('div', { class: 'consoles' }, ...S.BRANDS.map(([name, models]) => { const on = models.find((m) => m[2]); return tile({ brand: name }, name, on?.[2] ?? false, null, on && `${on[0]} works now`); })));
+  }
+  const models = S.BRANDS.find(([name]) => name === brand)[1], [, kind, works, practice, more] = models.find(([name]) => name === model) ?? [];
+  const bar = tabs(S.BRANDS.map(([name]) => name), brand, (name) => go({ adding: { brand: name } }));
+  if (!model) return h('div', { style: 'display:contents' }, bar, h('div', { class: 'page' }, h('div', { class: 'consoles' }, ...models.map(([name, art, on]) => tile({ brand, model: name }, name, on, art)))));
+  const another = h('button', { onclick: () => go({ adding: { brand } }) }, 'Choose another mixer');
+  if (!works) {
+    return h('div', { style: 'display:contents' }, bar, h('div', { class: 'page' }, h('div', { class: 'cards' }, card(`${brand} ${model}`, consoleArt(kind),
+      h('p', {}, `OpenFOH can’t connect to this mixer yet. For now it knows ${S.working()}.`), another))));
+  }
+  const name = mixerName(), ip = ipBox(), { family, about, steps, address, search = true } = more;
+  return h('div', { style: 'display:contents' }, bar, h('div', { class: 'page' }, h('div', { class: 'cards' },
+    card(`${brand} ${model}`, consoleArt(kind), field('Name', name), h('p', { class: 'dim' }, `You can leave the name empty. ${about}`),
+      steps ? h('h3', {}, 'First, at the desk') : null, steps ? h('ol', {}, ...steps.map((x) => h('li', {}, x))) : null,
+      works !== true ? h('p', {}, 'Untested: this was built without a real one to try it on. Try it with the speakers off before you rely on it.') : null),
+    card('Connect', ...(search ? [h('h3', {}, 'On this network'), foundList(() => false, 'Nothing found yet.', (m) => ({ name: name.value.trim() || m.name, model: m.model })), h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search again')] : []),
+      h('h3', { class: 'or' }, search ? 'Or type the address' : 'Type the address'), h('form', { onsubmit: (e) => { e.preventDefault(); join(ip.value.trim(), { family, ...(name.value.trim() && { name: name.value.trim() }) }); } }, ip, h('button', {}, 'Connect')),
+      h('p', { class: 'dim' }, `${address} Connecting only reads the mixer’s settings. Nothing changes until you move a control.`)),
+    card('Offline', h('p', {}, `Practise or plan without a mixer.${practice.length > 1 ? ' Which model?' : ''}`), offlinePicks(practice)))));
+}
+function mixerRow(m) {
+  const { name, art } = S.consoleOf(m.model, m.family), id = `mixer ${m.ip}`, open = view.editing === id;
+  const small = h('small'), use = h('button', { onclick: () => join(m.ip, m) });
+  onStatus.push(() => {
+    small.textContent = [m.name && name, m.ip, isOn(m.ip) && 'connected'].filter(Boolean).join(' · ');
+    use.textContent = isOn(m.ip) ? 'Open' : 'Connect';
+  });
+  const title = mixerName(m.name), ip = ipBox(m.ip), others = () => ownMixers().filter((x) => x.ip !== m.ip);
+  return h('div', { class: 'row' }, h('span', { class: 'mixer' }, consoleArt(art), h('span', {}, h('b', {}, m.name || name), small)),
+    h('button', { 'data-at': id, 'aria-expanded': open, onclick: () => go({ editing: open ? null : id }) }, 'Edit'), use,
+    open ? h('form', { class: 'save edit', onsubmit: (e) => {
+      e.preventDefault();
+      const to = ip.value.trim();
+      keepMixers(ownMixers().filter((x) => x.ip === m.ip || x.ip !== to).map((x) => (x.ip === m.ip ? { ...x, ip: to, name: title.value.trim() } : x)));
+      go({ editing: null });
+    } }, field('Name', title), field('Address', ip), h('div', { class: 'naming' }, h('button', {}, 'Save'), h('button', { type: 'button', onclick: async () => {
+      if (await sure(`Remove ${m.name || m.ip} from this list? The mixer itself is not touched.`, true)) { keepMixers(others()); go({ editing: null }); }
+    } }, 'Remove'))) : null);
+}
 function connectPage() {
-  const ip = h('input', { inputmode: 'decimal', placeholder: '192.168.1.50', 'aria-label': 'Mixer IP address', required: true, pattern: '((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(?!$)|$)){4}', title: 'Four numbers from 0 to 255, for example 192.168.1.50',
-    value: status.ip ?? localStorage.getItem('mixer') ?? '' });
-  const join = (to) => {
-    if (status.online && status.ip !== to && !confirm(`Switch from ${status.model} ${status.name} to ${to}? This switches everyone using Faderway, not just this screen.`)) return;
-    localStorage.setItem('mixer', to);
-    send({ connect: to });
-  };
-  const found = status.found ?? [];
-  return h('div', { class: 'page' }, h('div', { class: 'cards' },
-    card('Mixer', h('p', { class: 'dim' }, 'Connecting only reads the mixer’s settings. Nothing changes until you move a control.'),
-      h('div', { class: 'found' }, ...found.map((m) => h('button', { onclick: () => join(m.ip) }, h('strong', {}, `${m.model} ${m.name}`), h('br'), `${m.ip}${m.ip === status.ip && status.online ? ' · connected' : ''}`))),
-      h('form', { onsubmit: (e) => { e.preventDefault(); join(ip.value.trim()); } }, ip, h('button', {}, 'Connect')),
-      h('p', { class: 'dim' }, 'The address is on the console under Setup, Network.'),
-      h('button', { onclick: () => send({ scan: true }) }, 'Search the network')),
-    card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), h('p', { class: 'url' }, status.url ?? '–'),
+  onStatus = [];
+  const own = ownMixers(), url = h('p', { class: 'url' });
+  onStatus.push(() => { url.textContent = status.url ?? '–'; });
+  const list = (...kids) => { const el = card('Mixers', ...kids); el.classList.add('all'); return el; };
+  const page = view.adding ? addPage(view.adding) : h('div', { class: 'page' }, h('div', { class: 'cards' },
+    list(h('button', { class: 'add', 'data-at': 'add', onclick: () => go({ adding: {} }) }, '+ Add a mixer'),
+      h('div', { class: 'stored mixers' }, ...own.map(mixerRow)),
+      h('h3', {}, own.length ? 'Others on this network' : 'On this network'), foundList((ip) => ownMixers().some((m) => m.ip === ip), 'Nothing found yet.', (m) => ({ name: m.name, model: m.model })),
+      h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search the network')),
+    card('Offline mode', h('p', {}, 'Use the mix, effects, routing and monitor controls without a mixer, to practise or plan. Scenes need a mixer. Nothing is sent to a mixer, and meters stay still.'),
+      h('p', { class: 'dim' }, 'Works on this screen only. Each model keeps its own offline mix in this browser.'),
+      ...S.BRANDS.flatMap(([brand, series]) => { const models = series.flatMap(([, , , m]) => m ?? []); return models.length ? [h('h3', {}, brand), offlinePicks(models)] : []; }),
+      offline ? h('button', { onclick: () => goOffline('') }, 'Leave offline mode') : null,
+      offline ? h('button', { style: 'margin-left:.4rem', onclick: async () => { if (await sure(`Clear your offline ${offline} mix and start again?`)) { vals.clear(); save(); go({ page: 'Mix' }); } } }, 'Clear offline mix') : null),
+    card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
+  for (const f of onStatus) f();
+  return page;
 }
 
 // ---- Shell ----
-const PAGES = { Mix: mixPage, Effects: fxPage, Routing: routingPage, Connect: connectPage };
-const view = { page: 'Mix', layer: 'Ch 1–24', bus: 0, fine: false, mutes: true, strip: null, fx: 1, open: {} };
+const PAGES = { Mix: mixPage, Meters: metersPage, Effects: fxPage, Scenes: scenesPage, Routing: routingPage, Monitor: monitorPage, Connect: connectPage };
+const view = { page: 'Mix', layer: '', bus: 0, fine: false, mutes: true, strip: null, stage: 'Overview', band: 1, fx: 0, route: 'Outputs 1–16', out: 1, show: 'Scenes', picking: false, copying: false, rta: '', layering: null, held: null, editing: null, adding: null, joining: null, snip: { eventtyp: 0, channels: 0, auxbuses: 0, maingrps: 0 } };
+const ICONS = {
+  Meters: 'M5 20v-7M10 20V4M15 20v-10M20 20V8', copy: 'M9 9h11v11H9zM15 9V4H4v11h5',
+  Effects: 'M6 3v18M12 3v18M18 3v18M3 8h6M9 15h6M15 6h6', Scenes: 'M3 6h7l2 3h9v10H3z', Routing: 'M3 6h5l8 12h5M3 18h5l8-12h5', Monitor: 'M4 16v-3a8 8 0 0 1 16 0v3M4 14h3v6H4zM17 14h3v6h-3z',
+  change: 'M6 6h.5M12 6h.5M18 6h.5M5 13l7 5 7-5', Connect: 'M2 9a15 15 0 0 1 20 0M6 13a9 9 0 0 1 12 0M10 17a3 3 0 0 1 4 0', back: 'M15 4l-8 8 8 8', previous: 'M20 12H5M11 5l-7 7 7 7', next: 'M4 12h15M13 5l7 7-7 7', all: 'M5 5h.5M12 5h.5M19 5h.5M5 12h.5M12 12h.5M19 12h.5M5 19h.5M12 19h.5M19 19h.5',
+};
+function icon(name) {
+  const svg = document.createElementNS(NS, 'svg'), p = svgPath();
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICONS[name]);
+  if (name === 'all') svg.style.strokeWidth = 4.5;
+  svg.append(p);
+  return svg;
+}
+const pageName = (p) => (p === 'Scenes' && S.SNAPSHOTS?.count ? 'Snapshots' : p);
+/** Pages this mixer has something for. */
+const hasPage = (p) => !!({ Meters: S.LEVELS.length, Effects: S.RACKS, Scenes: S.SHOWFILE || !!S.SNAPSHOTS, Routing: S.ROUTING.length, Monitor: S.MONITOR.length || S.SOLO.length || S.TALKS }[p] ?? true);
+const tool = (name, label, onclick, props) => h('button', { 'aria-label': label, title: label, onclick, ...props }, icon(name), PAGES[name] ? h('span', {}, label) : null);
+/** What the header says, and where Back leads. */
+function place() {
+  const s = view.strip, a = view.adding;
+  if (view.page === 'Connect' && a) return a.model ? [`${a.brand} ${a.model}`, 'New mixer', { adding: { brand: a.brand } }] : ['Add a mixer', a.brand ?? 'Choose a brand', { adding: a.brand ? {} : null }];
+  if (view.page === 'Mix' && view.picking && s) return ['All channels', s.short, { picking: false }];
+  if (view.page === 'Mix' && view.copying && s) return [s.short, 'Copy and presets', { copying: false }];
+  if (view.page === 'Mix' && s) return [s.short, stageOf(s), { strip: null }];
+  if (view.page === 'Mix' && view.layering) return ['Your layers', 'Choose and order channels', { layering: null }];
+  if (view.page === 'Mix') return ['Mixer', view.bus ? `Sends to ${S.TARGETS.find((t) => S.sendNo(t) === view.bus).short.replace('Bus', 'bus')}` : S.MAIN.type === 'main' ? 'LR mix' : 'Faders'];
+  if (view.page === 'Effects' && view.fx) return [`Rack ${view.fx}`, '–', { fx: 0 }];
+  return [pageName(view.page), { Meters: 'All levels', Effects: 'All slots', Scenes: S.SNAPSHOTS ? 'The whole mixer' : view.show, Routing: view.route, Monitor: S.TALKS ? 'Listening and talkback' : 'Listening', Connect: 'Mixer and phones' }[view.page], { page: 'Mix', strip: null }];
+}
+function header() {
+  const [title, sub, back] = place(), s = view.page === 'Mix' && view.strip;
+  $('back').hidden = !back;
+  $('back').replaceChildren(icon('back'));
+  $('back').onclick = () => go(back);
+  $('title').replaceChildren(h('b', {}, title), h('small', {}, sub));
+  if (s && !view.picking && S.hasName(s)) bind(`${s.base}/config/name`, (n) => { $('title').firstChild.textContent = n ? `${s.short} · ${n}` : s.short; });
+  if (view.page === 'Effects' && view.fx) bind(`/fx/${view.fx}/type`, (v) => { $('title').lastChild.textContent = effectName(view.fx, v); });
+  const beside = (d) => () => go({ strip: S.ALL.at((S.ALL.indexOf(s) + d) % S.ALL.length), picking: false });
+  $('nav').setAttribute('aria-label', s ? 'Channel' : 'Pages');
+  $('nav').replaceChildren(...(s ? [tool('copy', 'Copy and presets', () => go({ copying: !view.copying, picking: false }), { 'aria-pressed': view.copying && !view.picking }), tool('previous', 'Previous channel', beside(-1)), tool('all', 'All channels', () => go({ picking: !view.picking }), { 'aria-pressed': view.picking }), tool('next', 'Next channel', beside(1))]
+    : Object.keys(PAGES).filter((p) => p !== 'Mix' && hasPage(p)).map((p) => tool(p, pageName(p), () => go({ page: p, strip: null, fx: 0, layering: null, adding: null, editing: null }), { 'aria-current': p === view.page && 'page' }))));
+}
 const $ = (id) => document.getElementById(id);
 function go(change) { Object.assign(view, change); render(); }
 
 function drawStatus() {
   document.body.classList.toggle('online', online());
-  $('link').textContent = ws?.readyState !== 1 ? 'No link to Faderway' : status.online ? `${status.model} ${status.name}` : status.ip ? `No answer from ${status.ip}` : 'No mixer';
+  document.body.classList.toggle('offline', offline);
+  $('link').textContent = offline ? `Offline ${offline}` : ws?.readyState !== 1 ? 'No link to OpenFOH' : status.online ? `${status.model} ${status.name}` : status.stranger ? `${status.stranger} isn’t supported` : status.ip ? `No answer from ${status.ip}` : 'No mixer';
 }
 const scrolls = {}; // where each scrolling part was, since drawing again starts at the edge
 function render() {
   subs.clear();
   meters = [];
-  $('nav').replaceChildren(...Object.keys(PAGES).map((p) => h('button', { 'aria-current': p === view.page && 'page', onclick: () => go({ page: p, strip: null }) }, p)));
+  header();
   const soloed = new Set();
   $('solo').onclick = () => { for (const a of [...soloed]) set(a, 0); };
-  for (let i = 1; i <= 80; i++) {
+  for (const i of upTo(S.SOLOS)) {
     const a = `/-stat/solosw/${S.nn(i)}`;
     bind(a, (v) => { v ? soloed.add(a) : soloed.delete(a); $('solo').hidden = !soloed.size; $('solo').textContent = `Clear solo (${soloed.size})`; });
   }
+  const talking = new Set();
+  $('talk').onclick = () => { for (const a of [...talking]) set(a, 0); };
+  for (const x of S.TALKS) {
+    const a = `/-stat/talk/${x}`;
+    bind(a, (v) => { v ? talking.add(a) : talking.delete(a); $('talk').hidden = !talking.size; $('talk').textContent = 'Talkback is on'; });
+  }
   for (const e of $('main').querySelectorAll('[data-keep]')) scrolls[e.dataset.keep] = [e.scrollLeft, e.scrollTop];
+  const at = document.activeElement?.dataset.at;
   $('main').replaceChildren(PAGES[view.page]());
+  if (at) $('main').querySelector(`[data-at="${at}"]`)?.focus({ preventScroll: true });
   for (const e of $('main').querySelectorAll('[data-keep]')) [e.scrollLeft, e.scrollTop] = scrolls[e.dataset.keep] ?? [0, 0];
   drawStatus();
 }
+document.body.insertAdjacentHTML('beforeend', `<svg class="shades" aria-hidden="true"><defs>${P.SHADES}</defs></svg>`);
 render();
 connect();

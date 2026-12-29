@@ -1,0 +1,139 @@
+# Allen & Heath dLive (S and C Class surfaces, DM and CDM MixRacks)
+
+What the desk offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from documents only. **Nobody has tried it on a real desk.**
+
+Each fact is **confirmed** (in a document of the maker) or a **guess** (ours).
+
+## Sources
+
+| Short | What | Read |
+|---|---|---|
+| **D** | Allen & Heath, dLive MIDI Over TCP/IP Protocol, firmware V2.0, 9 pages, from a PDF that the user saved | In full, every table on the page itself. All numbers here come from it |
+| **D19** | The same for firmware V1.9 | Compared with D in its text only |
+| **A** | Allen & Heath, Avantis TCP/IP Protocol, a sister desk with nearly the same messages | Only the parts on names and on how many strips it has |
+
+Everything below without another mark is **confirmed** by D.
+
+## Connection
+
+- MIDI messages over TCP to the **MixRack**, port 51325, not encrypted. OpenFOH uses this one.
+- The surface has ports of its own (51328, and 51329 encrypted), and scenes can only be recalled at the MixRack. So the address typed in must be the MixRack's.
+- Port 51327 is the MixRack's encrypted one and wants a user number and a password. OpenFOH doesn't use it, because it keeps no passwords. **Guess**: the open port works without any setting on the desk.
+- The desk can't be searched for, and tells no name, model or firmware version, as far as D lists everything. How many programs can connect at once isn't in D.
+- Firmware: D is for 2.0 or later. The messages used here look the same in D19, which wasn't checked page by page.
+
+## Finding the MIDI channel
+
+The desk uses five MIDI channels in a row. The first, N, is chosen on the desk under Utility, Control, MIDI, and can be 1 to 12. D doesn't say what it normally is, and the desk can't be asked. OpenFOH finds it, so nothing has to be set:
+
+1. It asks for the name of input 128 (number 7F) on channels 1 to 12. Only N has inputs, and nothing on the other four has a number above 55 or 65 (hex), so only N should answer. That the desk is silent on the others is a **guess**.
+2. It believes the answer when the same channel, and no other, has answered twice. If several answer, it never connects.
+
+An Avantis has only 64 inputs (A), so it isn't mistaken for a dLive.
+
+## Which buses there are
+
+- The desk has numbers for 62 mono and 31 stereo groups, auxes and matrices each, 16 mono and 16 stereo FX sends, 16 FX returns, 6 mains, 24 DCAs, 8 mute groups, and 8 UFX sends and returns. How many of the buses really exist depends on how the desk was set up, and D has no question for that.
+- **The page has a fixed layout**: 128 inputs, 12 mono and 12 stereo groups, 16 mono and 24 stereo auxes, 8 mono and 16 stereo FX sends, 16 FX returns, 12 mono and 12 stereo matrices, 6 mains, 24 DCAs, 8 mute groups. More targets than these 64 wouldn't fit beside the faders. A desk with more has buses that can't be reached from here.
+- While connecting OpenFOH asks each of these, except the inputs, for its mute, and each preamp socket for its 48 V. What doesn't answer isn't asked again until everything is read again, stays grey, and can't be moved. The strips themselves stay on the page. This only saves time: without it every page would wait for answers that never come.
+- What the desk says about a bus that isn't set up is **unknown**. If it answers anyway, that strip shows the answer and does nothing, and reading takes longer.
+- "Main 1" to "Main 6": which is left and right, mono or centre isn't in D.
+
+## Messages
+
+All numbers are hexadecimal. The desk leaves out a message type that is the same as the last one, and OpenFOH reads that. OpenFOH always sends it. `S` stands for `F0 00 00 1A 50 10 01 00`. C is the strip's MIDI channel and CH its number there. SndN and SndCH are the same two for where a send goes. MP is a preamp socket: 00 to 3F is MixRack 1 to 64, 40 to 5F is DX 1/2, 60 to 7F is DX 3/4.
+
+| What | Set | Ask | Our address |
+|---|---|---|---|
+| Mute | `9C CH 7F` or `3F`, then `9C CH 00` | `S C 05 09 CH F7` | `/ch/01/mix/on`, `/dca/01/on`, `/config/mute/1` |
+| Fader | `BC 63 CH`, `BC 62 17`, `BC 06 LV` | `S C 05 0B 17 CH F7` | `/ch/01/mix/fader`, `/dca/01/fader` |
+| Input to the main mix | as above with 18, value 7F or 00 | `… 05 0B 18 CH F7` | `/ch/01/mix/st` |
+| EQ | as above with 1A to 29 | `… 05 0B nn CH F7` | `/ch/01/eq/1/f` |
+| Low cut: frequency, switch | as above with 30, 31 | `… 05 0B 30 CH F7` | `/ch/01/preamp/hpf`, `hpon` |
+| Send level | `S C 0D CH SndN SndCH LV F7` | `S C 05 0F 0D CH SndN SndCH F7` | `/ch/01/to/bus/01/level` |
+| Send switch | the same with 0E, value 40 to 7F is on | the same with 0E | `/ch/01/to/bus/01/on`, `/ch/01/to/grp/01/on` |
+| Name | `S C 03 CH … F7` | `S C 01 CH F7`, answer `02` | `/ch/01/config/name` |
+| Colour, 0 to 7 | `S C 06 CH Col F7` | `S C 04 CH F7`, answer `05` | `/ch/01/config/color` |
+| Preamp gain | `EN MP GV` | `S N 05 0B 19 MP F7` | `/headamp/000/gain` |
+| Preamp pad | `S N 09 MP v F7` | `S N 07 MP F7`, answer `08` | `/headamp/000/pad` |
+| Preamp 48 V | `S N 0C MP v F7` | `S N 0A MP F7`, answer `0B` | `/headamp/000/phantom` |
+| Scene 1 to 500 | `BN 00 bank`, `CN SS` | – | |
+
+Strips, as C counted from N and the first CH: inputs 0, 00. Groups 1, auxes 2, matrices 3, each mono from 00 and stereo from 40. On 4: mono FX sends 00, stereo FX sends 10, FX returns 20, mains 30, DCAs 36, mute groups 4E. Our `sgrp`, `sbus`, `smtx` and `sfxsend` are the stereo ones.
+
+Not clear in D, so **guesses**:
+
+- The question for the preamp gain is printed with CH where pad and 48 V have MP. We take it to mean the socket. The answer names its socket itself, so a mistake there couldn't end up on another one.
+- The answer to a question about a send isn't printed. We expect the same message as for setting it.
+- The value that switches a send off isn't printed. We send 00. For the main mix, low cut, pad and 48 V anything from 00 to 3F is printed as off.
+- **What the desk reports by itself** when someone moves something there. D says so only for a recalled scene. We read whatever arrives in the form of the messages above. If the desk doesn't report, the page shows old values until it is read again.
+- That every step of a moving fader comes as a whole message (63, 62 and 06). If only the 06 were repeated, the page wouldn't follow until it asks again.
+- Whether it repeats our own changes to us. Either way works.
+- Whether a mute group or DCA changes the mutes of its channels. They are read again after one.
+- That 1.5 seconds is enough for a scene to settle before everything is read again.
+- Whether the desk ignores a scene number that is empty.
+
+## Values
+
+- **Levels**: 0 is off and 1 to 127 are half a dB apart, with 0 dB at 107. That is every row of the maker's table (+10 to −45 dB) exactly. For +5 dB its hexadecimal column says 74, but the decimal one (117) and the formula agree with us. Below −45 dB there are no rows, and we carry on in half dB steps down to −53 dB (**guess**).
+- **Mutes**: 7F is muted and 3F is not. For strips and DCAs our address counts the other way round (1 is on, 0 is muted). For a mute group 1 is muting.
+- The desk only keeps the nearest step. If it reads back the step that we sent, the page keeps the exact position, so a held fader doesn't twitch and very slow moves add up. A fader left below −53 dB on the page is therefore fully off on the desk.
+- **Preamp gain**: 5 to 60 dB in 127 steps. The table rounds sometimes up and sometimes down, so the page can differ from it by up to 0.4 dB.
+- **EQ gain**: −15 to +15 dB is 0 to 126. For +15 dB the table says 126 and 7F. We send 126 and read both as +15.
+- **EQ frequency**: 20 Hz to 20 kHz in 127 equal steps of an octave scale. The formula rounds down. We send the nearest step.
+- **Low cut frequency**: we use the printed formula, which goes from 20 Hz to 10 kHz. It looks wrong: 41314 is what the formula gives for 2 kHz before taking off 10699, while in the EQ's formula that number is a difference. If the desk really goes from 20 Hz to 2 kHz, our frequencies are shown too high, though the control sits in the right place. **Guess**, and easy to check.
+- **EQ width**: 25 steps from 1.5 to 1/9, taken as octaves (**guess** on the unit).
+- **EQ types**: band 1 bell, low shelf, high pass (0, 1, 4). Band 4 bell, high shelf, low pass (0, 2, 3). Bands 2 and 3 have none. The document counts bands from 0.
+- **Colours**: off, red, green, yellow, blue, purple, light blue, white, in the same order as on the page. The page also offers eight inverted ones. Those become the plain ones.
+- **Names**: up to 8 characters. That is **confirmed** for the Avantis (A) and a **guess** here. The list of characters lacks `$ : ; ^` and two more, so those are left out.
+
+## What can be sent where
+
+D gives the messages and doesn't say which combinations exist, so these are the usual ones (**guess**). One that doesn't exist stays grey.
+
+- Inputs, FX returns and groups: level to auxes and FX sends. Groups, auxes and mains: level to matrices.
+- A switch per send is only described for inputs to groups and auxes, so only there. The others have a level and no switch.
+- EQ on inputs, groups, auxes, matrices and mains, low cut and the main mix switch on inputs. D's messages would allow more strips.
+
+## Preamps
+
+They are numbered by socket, and the desk doesn't tell which channel plays which socket. So they are on pages of their own under Routing, by socket, and never on a channel. 48 V asks first.
+
+## Speed
+
+- Finding the desk takes two rounds of 0.4 seconds, and asking which buses and sockets exist three more, 100 questions each.
+- After that 2 questions go out every 10 to 16 ms, 125 to 200 a second or up to 2.8 kB. What the desk can take isn't in D. That it is this fast is a **guess**.
+- Measured against the pretend desk: 2.1 seconds until it counts as connected, then 2.8 seconds for the first screen (16 inputs and the main with their EQ, and the names of 24 sends: 354 settings). Each layer opened for the first time takes about as long.
+- On connecting and after each scene it also asks once, all in one go, for the buses and sockets that didn't answer: at most 294 questions, about 3.5 kB.
+- Everything would be about 26,000 settings if every bus existed. The page never asks for all of it, only for what is open.
+
+## MIDI strips
+
+The desk's own MIDI strips can send anything. As the maker sets them up they use channels 2 and 3, which are also our groups and auxes if N is 1.
+
+- Their faders and knobs send single controllers. OpenFOH only believes a whole setting of three in a row, so they can't move a fader on the page.
+- Their mute keys send exactly the bytes of a mute of groups 1 to 32. The page shows that for 0.3 seconds, asks the desk, and puts it right.
+
+## In the document, but not on our page
+
+| What | Why |
+|---|---|
+| Which channels are in a DCA or mute group | Can be set but not asked for, so the page couldn't show it |
+| UFX sends, returns, key, scale and units | Key, scale and units can only be set. The sends and returns could be added later |
+| Cues, Go, Next, Previous | Only at the surface's own port |
+| MIDI transport | For recording software |
+| Buses beyond the numbers above | No room |
+
+## What this connection can't do at all
+
+An EQ on/off switch, pan, polarity, gates, compressors, delay, input patching, solo, meters, effect settings, saving or naming scenes. Whether an EQ is switched on isn't told either, so the page has no switch for it and always draws the curve.
+
+## To try first on a real desk
+
+With the speakers off:
+
+1. Connect to the MixRack's address. Not connecting at all means that the guess about input 128 is wrong.
+2. Compare names, faders and mutes with the desk, then move one of each on the desk. Do they follow on the page?
+3. Which strips fill in for buses that aren't set up?
+4. Compare a send, the low cut's frequency, a width and a preamp gain.
+5. Turn on a mute group and a DCA mute, and recall a scene.

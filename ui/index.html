@@ -4,17 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#15171a">
-<title>Faderway</title>
+<title>OpenFOH</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%2315171a'/><path d='M4 2v12M8 2v12M12 2v12' stroke='%23666'/><path d='M2 10h4M6 5h4M10 8h4' stroke='%23ff9f1c' stroke-width='2.5'/></svg>">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <nav id="nav" aria-label="Views"></nav>
+  <button id="back" aria-label="Back"></button>
+  <h1 id="title"></h1>
+  <button id="talk" class="talk-on" hidden></button>
   <button id="solo" class="solo-clear" hidden></button>
   <div id="link" role="status"></div>
+  <nav id="nav"></nav>
 </header>
 <main id="main"></main>
+<dialog id="sure"><form method="dialog"><p></p><button value="">Cancel</button><button value="yes">Yes</button></form></dialog>
+<div id="said" role="status" hidden></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
