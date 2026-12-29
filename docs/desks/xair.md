@@ -95,7 +95,7 @@ Where a signal is taken (`pos`), 0 to 10: analogue in, input, before EQ, after E
 | Delete | `/-snap/delete ,i 5` | `/-snap/delete ,i 0`, and an empty name |
 
 - Names are at `/-snap/05/name`. An empty name is the only sign of an empty slot. **Reported** (S).
-- `/-snap/05/scope` has 59 characters, `+` or `-`, for what the next save or load takes along. S explains each one. OpenFOH doesn't use it.
+- `/-snap/05/scope` has 59 characters, `+` or `-`, for what the next save or load takes along. S explains each one: 1–16 channels, 17 aux return, 18–21 FX returns, 22–27 buses, 28–31 FX sends, 32 main, 33–36 DCAs, 37–40 effect slots, then the kinds of settings: 41 source, 42 preamp and insert, 43 name, automix and groups, 44 EQ, 45 gate and compressor, 46–51 sends to buses, 52–55 sends to FX, 56 fader and pan, 57 mute, and 58 routing, 59 `/config`. A strip's setting only loads if both the strip and the kind are `+`, and only what was saved with the snapshot can be loaded. OpenFOH sets it before each load, reads it back, and saves with everything. If the mixer never answered that address, it loads without it. A narrow scope stays on the mixer after the load, so another remote that doesn't set its own would load or save only that part of this number.
 - `/-snap/load`, `save` and `delete` do something when they get a number. A program that reads the whole mixer must never write to them by accident.
 
 ## Meters
@@ -139,9 +139,7 @@ All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 
 | What | Where it is |
 |---|---|
-| Automix meter and lock | meter set 7, `/config/amixlock/X` and `Y` |
-| Choosing a file to play (XR12, XR16, MR12) | `/-stat/usb/path`, `count`, `001/name` |
-| Scope of a snapshot | see above |
+| Choosing a file to play (XR12, XR16, MR12) | The list can be read: `/-stat/usb/path`, `count`, `001/name`. How to start one is **unknown**: none of our sources has an order for it |
 | Network, Wi-Fi and other settings of the mixer | `/-prefs` |
 
 ## To try first on a real mixer

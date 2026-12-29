@@ -51,6 +51,14 @@ pub fn meters(msg: OscMessage, format: u8) -> Option<super::Event> {
 pub const TAPE: &str = "/-stat/tape/state";
 pub const TAPE_SHOWN: [&str; 3] = ["/-stat/tape/file", "/-stat/tape/etime", "/-stat/usbmounted"];
 
+/// The X32's meter set 16: 44 levels, then how far automix turns channels 1 to 8 down, as log2 of the gain × 256. For the browser only those 8, as dB × 256.
+pub fn automix_gain(msg: &OscMessage) -> Option<super::Event> {
+    let Some(OscType::Blob(b)) = msg.args.first() else { return None };
+    let gains = b.get(b.len().checked_sub(16)?..).filter(|_| b.len() == 4 + 48 * 4)?;
+    let db = gains.chunks_exact(2).map(|w| (f32::from(i16::from_le_bytes([w[0], w[1]])) * 6.0206) as i16);
+    Some(super::Event::Meters([16, 1, 0, 0].into_iter().chain(db.flat_map(i16::to_le_bytes)).collect()))
+}
+
 /// One setting with its value.
 pub fn setting(msg: OscMessage) -> Option<super::Event> {
     if msg.args.len() != 1 {

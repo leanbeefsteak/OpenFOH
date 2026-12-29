@@ -227,7 +227,7 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
   - **Guess:** the kinds of FX returns and monitor are the same in the state as in the message.
   - **Unknown:** how to take away what feeds an output. Choosing "Nothing" on the page sends nothing, and the page goes back.
   - **Unknown:** whether the desk refuses this while its "Safe I/O Patching" preference is on.
-- **Linked inputs** can be read (Y): byte 308 of the record is the group, FF for none, and what is linked is 2 bytes at 90,084 + 4 × group. The desk tells about a change, but how an app asks for one is **unknown**. Not in OpenFOH.
+- **Linked inputs** can be read (Y): byte 308 of the record is the group, FF for none, and what is linked is 2 bytes at 90,084 + 4 × group. The desk tells about a change, but how an app asks for one is **unknown**. In the state of the one real SQ-5 that we have, all 48 inputs say FF, so "none" fits and a link hasn't been seen. OpenFOH shows which inputs have the same group and can't change it. It doesn't know the message about a change, so that shows when the state is read again.
 - **Changing a scene** (hrueger calls these confirmed on an SQ-5, and Y sends the same. The project by wreutz took them from hrueger and hasn't tried them on its SQ-6). ID is the scene's number less 1:
 
   | What | Message |
@@ -267,7 +267,7 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
 | Saving, renaming and deleting scenes 257 to 300, talk, the talkback's 48 V | See above |
 | Outputs on SLink, USB and the I/O Port, and taking away what feeds an output | See above |
-| Linking strips | Can be read, but nobody has seen how to change it |
+| Linking strips | The page shows linked inputs, but nobody has seen how to change it |
 
 **SQ+:** nobody has looked at its second connection, so OpenFOH doesn't open it.
 

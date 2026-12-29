@@ -34,10 +34,10 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Load a scene | ● | ● | ● | ● | ● | ● | ● |
 | Save, rename and delete scenes | ● | ◐ | ○ | ◐ | ○ | ○ | ○ |
 | Monitor and talkback | ● | ● | ● | ◐ | ○ | ◐ | ◐ |
-| Linking strips | ● | ● | – | ○ | ○ | ○ | ○ |
+| Linking strips | ● | ● | – | ◐ | ○ | ○ | ○ |
 | Automix | ● | ● | ● | ○ | ○ | ○ | ○ |
-| Recorder | ● | ● | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **100%** | **95%** | **85%** | **75%** | **65%** | **45%** | **35%** |
+| Recorder | ● | ● | ● | ○ | ○ | ○ | ○ |
+| **Total** | **100%** | **95%** | **90%** | **75%** | **65%** | **45%** | **35%** |
 
 | | DM3 | TF | dLive | DiGiCo | Qu-5, 6, 7 | SQ+ | CQ |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -70,8 +70,8 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 
 What the halves mean:
 
-- **WING**: gain reduction, but no spectrum. It has a recorder, which isn't built yet. Its channels can be stereo by themselves, so there is nothing to link.
-- **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, FX returns and three matrices, and no spectrum. 18 kinds of effects can be adjusted, but not loaded. Only the first 12 local outputs can be patched. Scenes 257 to 300 can be loaded, but not changed. Talkback can be set up, but not switched on.
+- **WING**: gain reduction, but no spectrum. Its channels can be stereo by themselves, so there is nothing to link.
+- **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, FX returns and three matrices, and no spectrum. 18 kinds of effects can be adjusted, but not loaded. Only the first 12 local outputs can be patched. Scenes 257 to 300 can be loaded, but not changed. Talkback can be set up, but not switched on. Linked inputs are shown, but can't be changed.
 - **Qu-16 to SB**: no colours, no choice of where an insert goes, no spectrum.
 - **Yamaha**: mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices.
 - **dLive**: most sends have a level but no switch. Low cut without polarity and delay. The EQ can't be switched on or off.

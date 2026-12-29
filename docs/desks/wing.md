@@ -67,7 +67,7 @@ Everything below is **confirmed by [Doc]** unless it says otherwise. Things mark
   - It spells the last choice of `hq` of the EQ E88 `HIG`. OpenFOH sends HIGH, as for `lq`.
   - SBUS is given `thr` from −48 in 81 steps, which would fit −40.
 
-The filter models MAX, AP1 and AP2 can be chosen, but their controls stay empty: their names mean something else. When another model is loaded, everything is read again.
+Each filter model has its own controls under `flt/`: TILT `tilt`, MAX `low` and `proc` (0 to 100), AP1 `freq`, AP2 `f` and `q`. The page shows those of the loaded one. When another model is loaded, everything is read again.
 
 ## Meters
 
@@ -90,11 +90,25 @@ Afterwards `$actionidx` stays at that number. [Doc] says it must be 0 for NEXT a
 
 Things that take two settings go out as one message, so the desk never has half of it: source group and number, delay unit and time, all talkback destinations. Changing from the ducker to an expander sends the model first and then the ratio. That a model keeps its ratio when it comes back: **guess**, but the ratio is sent either way.
 
+## Recorders and player
+
+All **reported** ([Doc]), none tried on a desk.
+
+- **USB recorder:** `/rec/$action` takes STOP, REC, PAUSE, and `/rec/$actstate` says STOP, REC, PAUSE or ERROR. `/rec/$time` is in seconds, `/rec/$actfile` the file. `/rec/resolution` 16 or 24, `/rec/channels` 2 or 4. NEWFILE exists too, and OpenFOH never sends it.
+- **USB player:** `/play/$action` takes STOP, PLAY, PAUSE, NEXT, PREV, and `/play/$actstate` answers. `$pos`, `$total`, `$song`, `$actfile`, and `/play/repeat`. It only works with a playlist that was opened at the desk.
+- **SD cards** (WING LIVE), 1 and 2: `/cards/wlive/1/$ctl/control` takes STOP, PPAUSE, PLAY, REC. `$ctl/opensession` 1 to 100, `gotomarker`, `setmarker 1`. Under `$stat/`: `state`, `sdstate` (NONE, READY, PROTECT, ERASE, ERROR), `etime` and `sessionlen` in ms, `sessions`, `sessionpos`, `markers`, `markerpos`, `errormessage`. `cfg/rectracks` 32, 16 or 8, `cfg/playmode` PLAY, A->B, LOOP. `deletesession`, `deletemarker` and `formatsdcard` are never sent.
+
+OpenFOH asks for all of these states again every 4 seconds, so the clock can move in jumps.
+
+## Smaller controls
+
+`wid` lin −150:150 % and `in/set/bal` lin −9:9 dB on every strip. `eq/mix` lin 0:125 %, and `eq/tilt` lin −6:6 dB on buses, mains and matrices, both only with the model STD (the others have a mix of their own). `proc` on channels is the order of gate (G), EQ (E), dynamics (D) and insert 1 (I), such as `GEDI`, 24 in all. The compressor of an aux is `dyn/on`, `thr`, `depth`, `fast`, `peak`, `ingain`, `cpeak`, `cmode` COMP/LIM, and has no other models. Sends of a bus: `send/1..16/on`, `lvl`, `pre` to other buses. Channel and aux to matrix: `send/MX1..8/` with `mode` and `pan` as to a bus. **Reported** ([Doc]).
+
 ## Documented, but not possible yet
 
 - **More of scenes.** There is no way to save or delete one, and the full list of names needs the description of the node (`?`), whose layout isn't given.
 - **Which DCA or mute group a strip is in.** It is kept in `tags`. `#D1` to `#D16` are for the DCAs, but how several tags are separated and what mute groups use isn't written.
-- **Sends** from channels to matrices and from bus to bus, and `pre`, `plink`, `pon`.
-- **Recorder and player**: `/rec/$action` STOP, REC, PAUSE, NEWFILE, `/rec/$actstate`, `/play/$action`, and `/cards/wlive/1/$ctl/control` for the SD card.
-- The spectrum, controls of the filter models MAX, AP1 and AP2, aux compressors, process order, the EQ before the sends, EQ mix and tilt, width, balance, icons, and the Rack's `main/5..8`.
+- **`plink` and `pon`** of a send.
+- **Choosing a song.** `/play/$songs` gives only the first name, and the description of the node (`?`) isn't explained.
+- The spectrum, icons, and the Rack's `main/5..8`.
 - System, network, surface and preference settings (`/$syscfg`, `/$ctl` …) are never read or written, except to load a scene.

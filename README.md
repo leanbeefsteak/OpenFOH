@@ -35,16 +35,17 @@ To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only wor
 - All 8 effect racks with input and output meters. Tap one to open its front panel, laid out like the X32's, where every knob, fader and switch works. Phones and small windows get the same controls in a larger, simpler layout. The three dots with an arrow open the list of effects, sorted by kind, with pictures
 - **Tap** on the delay effects sets the delay time to the beat you tap
 - Input, output, AES50, card, Ultranet and user routing
-- **Automix** on the Config page of channels 1 to 8: group, weight and the two groups' switches
-- **Recorders** under Monitor: record, pause, play and stop on a USB stick or the X-LIVE card. Stopping a recording asks first
-- Scenes, snippets and cues: load, save, rename and delete them, copy a scene to another number, and choose the safes (what a scene leaves alone). For a snippet you pick which settings and channels it holds; for a cue, the scene and snippet it loads
+- **Automix** on the Config page of channels 1 to 8: group, weight, the two groups' switches, and how far it turns the channel down right now
+- **Recorders** under Monitor: record, pause, play and stop on a USB stick or the X-LIVE card. Pick a WAV file in the open folder, or a recording and a marker on the card. Stopping a recording asks first
+- **Signal generator** under Monitor. Switching it on asks first
+- Scenes, snippets and cues: load, save, rename and delete them, copy a scene or cue to another number, and choose the safes (what a scene leaves alone). For a snippet you pick which settings and channels it holds; for a cue, the scene and snippet it loads and what it sends over MIDI. Channel, effect and routing presets can be copied to a free place
 - Monitor and headphone level, source, dim and delay, solo modes, and talkback A and B. A red button at the top shows while talkback is on
 - Stereo linking, and delay and polarity for each output
 - **Offline mode** (under Connect, or after picking a mixer series): choose the model, and the mix, effects, routing and monitor controls work without a mixer, for practice. Each model keeps its own mix. Scenes and snapshots need a mixer, linked strips don't follow each other, and mute groups don't mute their channels. It stays in that browser and never reaches a desk. Mic gains start turned right down, at −12 dB
 
 The mixer menu also lists the Allen & Heath Avantis, GLD and iLive, the Midas HD and others. Those are places kept for later and say **Not supported yet**.
 
-Not included yet on the X32: choosing which recording to play, and MIDI on cues. Snippets can't be copied to another number, because the desk has no command for it.
+Not included on the X32: loading and saving presets, and opening another folder on the USB stick. Snippets can't be copied to another number, because the desk has no command for it.
 
 ### Desk by desk
 
@@ -56,7 +57,7 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 |---|---|---|---|---|---|---|---|---|---|---|
 | Behringer X32, Midas M32 | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 8 racks | Yes | Yes |
 | Behringer X Air, Midas M Air | **95%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
-| Behringer WING | **85%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
+| Behringer WING | **90%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
 | Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, main, 3 matrices | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **65%** | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
 | Yamaha DM5, DM7 | **45%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
@@ -73,20 +74,20 @@ OpenFOH sees which mixer answers and changes its screens to match. Most of the l
 
 - The model decides the inputs, the 48 V switches and the aux outputs shown. All show 16 channels (also the XR12, as in X AIR Edit), 6 buses, 4 FX sends, 4 FX returns, 4 DCAs, 4 mute groups and 4 effect racks
 - Buses and the main mix can switch their EQ to a 31-band graphic one
-- **Snapshots** replace scenes: load, save and delete the 64 on the mixer. There are no snippets, cues, safes or talkback
+- **Snapshots** replace scenes: load, save and delete the 64 on the mixer, and choose which parts Load brings back. There are no snippets, cues, safes or talkback
 - On the 18-channel models a channel can play from USB instead of its input, with its own trim. Routing covers the main, phones, aux, Ultranet and USB outputs. The XR12 and XR16 only have main, phones and aux
 
-Automix works on all 16 channels. The XR12, XR16 and MR12 also have the USB recorder.
+Automix works on all 16 channels, with a lock for each group. The XR12, XR16 and MR12 also have the USB recorder.
 
-Left out on the X Air: which parts of a snapshot load (its scope), renaming a snapshot, and the mixer's own network and Wi-Fi settings.
+Left out on the X Air: choosing the file to play (nobody has written down how), renaming a snapshot, and the mixer's own network and Wi-Fi settings.
 
 ### All other desks: untested
 
 These can't be searched for, so type the desk's IP address.
 
-- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Every gate, EQ and compressor model has its controls, but the maker's document has slips there, so some may stay empty. A scene loads by its place in the show that is open on the desk. The meters use a second connection, to port 2222. Its recorder and the spectrum are left out. It is the only one of these with nearly all effects and full routing.
+- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Every gate, EQ and compressor model has its controls, but the maker's document has slips there, so some may stay empty. A scene loads by its place in the show that is open on the desk. The meters use a second connection, to port 2222. The USB recorder and player and the SD cards are under Monitor; open a playlist at the desk first. The spectrum is left out. It is the only one of these with nearly all effects and full routing.
 - **dLive**: needs firmware 2.0 or later, and the address of the MixRack, not of the surface. It has no pan here. Buses that aren't set up on the desk stay grey.
-- **SQ**: names, input sources, the first 12 local outputs, preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, talkback and signal generator setup and the controls of 18 kinds of effects use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. The numbers of 15 of the effects only come from the desk's firmware, and some of their choices only show as 1, 2, 3. Loading effects, the settings of direct outs (they can be sent to an output), all other outputs, what an insert goes to, the talk key and scenes above 256 (except loading them) stay at the desk. Saving, renaming and deleting scenes hasn't been tried on a real desk, so back up your show first. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
+- **SQ**: names, input sources, the first 12 local outputs, preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, linked inputs (only to look at), talkback and signal generator setup and the controls of 18 kinds of effects use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. The numbers of 15 of the effects only come from the desk's firmware, and some of their choices only show as 1, 2, 3. Loading effects, the settings of direct outs (they can be sent to an output), all other outputs, what an insert goes to, the talk key and scenes above 256 (except loading them) stay at the desk. Saving, renaming and deleting scenes hasn't been tried on a real desk, so back up your show first. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
 - **Qu-16, 24, 32, Pac and SB**: need firmware 1.9 or later. The desk takes one such connection at a time, so close A&H MIDI Control.
 - **DiGiCo**: the least certain of all. The desk must first be told about this computer; the steps are in the menu. OpenFOH takes the place of the iPad app. A change made at the desk can take several seconds to show. Not for the S21 and S31.
@@ -122,6 +123,8 @@ Mute the PA, then check these, because the emulator can't prove them:
 - The spectrum follows the channel you open, and matches the analyser on the desk's own screen.
 - Stereo-linked channels move together in the browser.
 - Record a minute on a spare USB stick or SD card, then stop and play it. Copy a spare scene to an empty number.
+- On a stick with a few WAV files: Play on one of them starts that file and no other. With the speakers down, the signal generator goes where the page says.
+- Copy a channel preset, then compare its number and contents with the desk's library. If it is one off, please open an issue.
 - Automix with two microphones: group, weight and the two groups' switches do the same here and at the desk.
 
 On an X Air or M Air, also check:
@@ -130,7 +133,7 @@ On an X Air or M Air, also check:
 - **Mic gain and 48 V first, with nothing plugged in**: each one moves the same socket in X AIR Edit. On the XR12 and XR16, check the gain of every line input too.
 - Meters, gain reduction and the spectrum follow the sound on the right strip.
 - A mute group mutes its channels here and on the mixer, and linked channels and buses move together.
-- Save a snapshot in a spare number, move a few faders, load it and delete it. Compare with the list in X AIR Edit.
+- Save a snapshot in a spare number, move a few faders, load it and delete it. Compare with the list in X AIR Edit. Then load only the EQ of one channel: does everything else stay?
 - Each effect you use, aux outputs, and USB as a channel's source.
 
 On any other desk, with the PA muted and nothing plugged into the preamps you try. Each of the notes linked above ends with what to try first on that desk:
@@ -139,7 +142,7 @@ On any other desk, with the PA muted and nothing plugged into the preamps you tr
 - Move one fader and one mute at the desk, then the same ones here. Both sides must show the same dB. On an SQ or Qu-5, 6 or 7, do it again after changing the fader law.
 - Load a scene at the desk, and one from OpenFOH if it can. Everything on the page must follow within a few seconds.
 - Where the desk has them: a name, a send, an EQ band, a solo. Then mic gain, in small steps. 48 V last.
-- WING: the meters and gain reduction next to the desk's own. Load a scene of a spare show by its number, the first one too. Then one gate, EQ and compressor of another model: does every control show a value?
+- WING: the meters and gain reduction next to the desk's own. Load a scene of a spare show by its number, the first one too. Then one gate, EQ and compressor of another model: does every control show a value? Record and play a minute on a spare stick and card.
 - WING and the older Qu: change a channel's source at the desk, then check that its mic gain here moves the new socket.
 - Yamaha: move one side of a linked pair, and compare the other.
 

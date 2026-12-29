@@ -127,7 +127,7 @@ const KINDS = Object.fromEntries(Object.entries({
 // ---- Strips ----
 let solos = 0;
 const strips = (n, type, id, short) => range(n, (i) => ({ id: `${id}${i}`, type, n: i, base: `/${type}/${nn(i)}`, short: `${short} ${i}`, solo: ++solos }));
-const CH = strips(40, 'ch', 'ch', 'Ch'), AUX = strips(8, 'auxin', 'aux', 'Aux'), BUS = strips(16, 'bus', 'bus', 'Bus'), MAINS = strips(4, 'main', 'main', 'Main'), MTX = strips(8, 'mtx', 'mtx', 'Mtx'), DCA = strips(16, 'dca', 'dca', 'DCA');
+const CH = strips(40, 'ch', 'ch', 'Ch'), AUX = strips(8, 'auxin', 'aux', 'Aux'), BUS = strips(16, 'bus', 'bus', 'Bus'), MAINS = strips(4, 'main', 'main', 'Main'), MTX = strips(8, 'mtx', 'mtx', 'Mtx').map((s) => ({ ...s, send: 16 + s.n })), DCA = strips(16, 'dca', 'dca', 'DCA');
 const input = (s) => ['ch', 'auxin'].includes(s.type), output = (s) => ['bus', 'main', 'mtx'].includes(s.type), steps = (n, spec) => ({ ...spec, step: 1 / (n - 1) });
 
 // ---- Inputs ----
@@ -148,8 +148,23 @@ const DELAY = [['delay/on', 'Delay', toggle()], ['delay/time', 'Delay time', lin
 const FILTER = [
   ['preamp/hpon', 'Low cut', toggle()], ['preamp/hpf', 'Low cut frequency', log(20, 2000, 'Hz')], ['preamp/hpslope', 'Low cut slope', pick('6 dB/oct', '12 dB/oct', '18 dB/oct', '24 dB/oct')],
   ['preamp/lpon', 'High cut', toggle()], ['preamp/lpf', 'High cut frequency', log(50, 20000, 'Hz')], ['preamp/lpslope', 'High cut slope', pick('6 dB/oct', '12 dB/oct')],
-  ['preamp/toolon', 'Tool filter', toggle()], ['preamp/tool', 'Tool', pick('Tilt', 'Maximiser', 'All-pass 90°', 'All-pass 180°')], ['preamp/tilt', 'Tilt', steps(49, lin(-6, 6, 'dB'))], ...DELAY,
+  ['preamp/toolon', 'Tool filter', toggle()], ['preamp/tool', 'Tool', pick('Tilt', 'Maximiser', 'All-pass 90°', 'All-pass 180°')], ...DELAY,
 ];
+/** The controls of each tool filter, in the order above. */
+const TOOLS = [
+  ['Tilt', [['preamp/tilt', 'Tilt', steps(49, lin(-6, 6, 'dB'))]]], ['Maximiser', [['preamp/maxlow', 'Low', lin(0, 100, '%')], ['preamp/maxproc', 'Process', lin(0, 100, '%')]]],
+  ['All-pass 90°', [['preamp/ap1f', 'Frequency', log(100, 10000, 'Hz')]]], ['All-pass 180°', [['preamp/ap2f', 'Frequency', log(100, 10000, 'Hz')], ['preamp/ap2q', 'Q', log(0.442, 10)]]],
+].map(([title, list], i) => [title, list, ['preamp/tool', i]]);
+/** The desk's codes for what comes first: gate, EQ, dynamics, insert. */
+const ORDERS = 'GEDI GEID GIED IGED GDEI GDIE GIDE IGDE EGDI EGID EIGD IEGD EDGI EDIG EIDG IEDG DEGI DEIG DIEG IDEG DGEI DGIE DIGE IDGE'.split(' ');
+const ORDER = [['config/order', 'Order', pick(ORDERS.map((o) => [...o].map((c) => ({ G: 'Gate', E: 'EQ', D: 'Comp', I: 'Insert 1' })[c]).join(', ')))]];
+const STEREO = [['mix/width', 'Width', steps(61, lin(-150, 150, '%'))], ['preamp/balance', 'Left / right balance', steps(181, lin(-9, 9, 'dB'))]];
+/** The compressor of an aux is one fixed kind, so it has a panel instead of the usual page. */
+const COMBO = [
+  ['combo/on', 'Compressor', toggle()], ['combo/thr', 'Extractor threshold', steps(97, lin(-36, 12, 'dB'))], ['combo/depth', 'Extractor depth', steps(41, lin(0, 20, 'dB'))], ['combo/fast', 'Extractor fast', toggle()], ['combo/peak', 'Extractor peak', toggle()],
+  ['combo/gain', 'Leveler gain', lin(0, 100)], ['combo/reduce', 'Leveler peak reduction', lin(0, 100)], ['combo/limit', 'Leveler mode', pick('Compress', 'Limit')],
+];
+const extrasFor = (s) => (s.type === 'dca' ? [] : [['Stereo', STEREO], ...(s.type === 'ch' ? [['Processing order', ORDER], ...TOOLS] : s.type === 'auxin' ? [['Source extractor and leveler', COMBO]] : [])]);
 const KEY = (part) => [[`${part}/filter/type`, 'Key filter', pick('Off', 'Low pass 12', 'High pass 12', 'Band pass')], [`${part}/filter/f`, 'Key frequency', log(20, 20000, 'Hz')], [`${part}/filter/q`, 'Key Q', log(0.442, 10)]];
 const GATE = [
   ['gate/on', 'Gate', toggle()], ['gate/model', 'Model', pick('Gate / expander', 'Ducker', ...others({}, 'gate').map(([name]) => name))],
@@ -165,11 +180,15 @@ const COMP = [
   ['dyn/knee', 'Knee', steps(6, lin(0, 5))], ['dyn/mgain', 'Make-up gain', steps(37, lin(-6, 12, 'dB'))], ['dyn/attack', 'Attack', lin(0, 120, 'ms')], ['dyn/hold', 'Hold', lin(1, 200, 'ms')], ['dyn/release', 'Release', log(4, 4000, 'ms')],
   ['dyn/mix', 'Mix', lin(0, 100, '%')], ['dyn/auto', 'Auto time', toggle()], ['dyn/det', 'Detector', pick('Peak', 'RMS')], ['dyn/env', 'Envelope', pick('Linear', 'Logarithmic')], ...KEY('dyn'),
 ];
+/** What can be sent to. A bus can't be sent to itself. */
+const TARGETS = [...BUS, ...MTX], FROMBUS = BUS.map((b) => TARGETS.filter((t) => t !== b));
 const SLOTS = pick('None', range(16, (i) => `FX ${i}`));
 const insertFor = (s) => (s.type === 'dca' ? [] : [['insert/on', 'Insert 1', toggle()], ['insert/sel', 'Insert 1 goes to', SLOTS],
   ...(s.type === 'auxin' ? [] : [['insert/on2', 'Insert 2', toggle()], ['insert/sel2', 'Insert 2 goes to', SLOTS]]), ...(s.type === 'ch' ? [['insert/mode2', 'Insert 2 is', pick('An effect', 'Automix X', 'Automix Y')]] : [])]);
 const SHELVES = ['Bell', 'Low shelf', 'High shelf'], CUTS = [...SHELVES, 'Low cut', 'High cut'];
 const SLOPES = [...CUTS, 'Butterworth 6', 'Butterworth 12', 'Bessel 12', 'Linkwitz-Riley 12', 'Butterworth 18', 'Butterworth 24', 'Bessel 24', 'Linkwitz-Riley 24', 'Butterworth 48', 'Linkwitz-Riley 48'];
+/** The other EQ models have a mix of their own, and none of them tilts. */
+const eqMoreFor = (s) => (s.type === 'dca' ? [] : [['eq/mix', 'EQ mix', steps(126, lin(0, 125, '%'))], ...(output(s) ? [['eq/tilt', 'Tilt', steps(49, lin(-6, 6, 'dB'))]] : [])]);
 const TYPES = { ch: pick(SHELVES), auxin: pick(CUTS) }, WIDE = pick(SLOPES);
 
 // ---- Routing, monitor and talkback ----
@@ -180,6 +199,20 @@ const monitor = (n, full) => [
   ['dim', 'dim', DIM], ['pfldim', 'dim on PFL', DIM], ['limit', 'limiter', steps(41, lin(-40, 0, 'dB'))], ['delay', 'delay', toggle()], ['metres', 'delay time', lin(0.1, 100, 'm')],
 ].map(([a, label, spec]) => [`/config/mon/${n}/${a}`, `Monitor ${n} ${label}`, spec]);
 const LISTEN = pick('PFL (before fader)', 'AFL (after fader)');
+/** In the server's numbers: 0 stop, 1 pause, 2 play, 3 record, 4 error. */
+const DOES = ['Stopped', 'Paused', 'Playing', 'Recording', 'Error, look at the desk'];
+const RECORDERS = [
+  { title: 'USB recorder', state: '/-stat/rec/state', states: DOES, rec: 3, hold: 1, play: false, time: '/-stat/rec/time', perSecond: 1, details: ['/-stat/rec/file'],
+    settings: [['/config/rec/channels', 'Tracks', pick('2', '4')], ['/config/rec/resolution', 'Bits', pick('16', '24')]], note: 'Needs a USB stick in the desk. Choose what it records under Routing, USB recorder.' },
+  { id: 'usb', title: 'USB player', state: '/-stat/play/state', states: DOES, time: '/-stat/play/time', total: '/-stat/play/length', perSecond: 1, details: ['/-stat/play/song', '/-stat/play/file'], skip: true,
+    settings: [['/config/play/repeat', 'Repeat', toggle()]], note: 'Open a playlist on the desk first. Without one it does nothing.' },
+  ...[1, 2].map((n) => {
+    const at = (k) => `/-stat/card${n}/${k}`;
+    return { id: `card${n}`, title: `SD card ${n}`, state: at('state'), states: DOES, rec: 3, ready: [at('ready')], none: 'No SD card, or no WING LIVE card in the desk', time: at('time'), total: at('length'), perSecond: 1000, details: [at('error')],
+      settings: [[`/config/card${n}/tracks`, 'Tracks', pick('32', '16', '8')], [`/config/card${n}/mode`, 'Playback', pick('Once', 'A to B', 'Loop')]],
+      takes: { count: at('sessions'), now: at('session'), markers: at('markers'), marker: at('marker') }, note: 'Choose what it records under Routing, Card.' };
+  }),
+];
 /** The order of the meters. */
 const placeOf = (s) => [...CH, ...AUX, ...BUS, ...MAINS, ...MTX].indexOf(s);
 
@@ -199,11 +232,15 @@ function start(a, get) {
   if (kind === 'outputs') return id === 'LCL' ? 448 + +part : 0;
   if (kind === 'headamp') return last === 'gain' ? 3 / 48.5 : 0;
   if (a.startsWith('/config/mon')) return { source: 1, level: 0.375, srclevel: 0.75, dim: 0.5, pfldim: 0.3, pan: 0.5, limit: 1 }[last] ?? 0;
-  if (kind === 'config' || kind === '-stat') return last === 'busmode' ? 1 : 0;
+  if (kind === 'config' || kind === '-stat') return ['busmode', 'resolution'].includes(last) ? 1 : 0;
+  if (part === 'combo') return sub === 'thr' ? 0.75 : 0;
+  const whole = { 'mix/width': 250 / 300, 'preamp/balance': 0.5, 'eq/mix': 0.8, 'eq/tilt': 0.5, 'preamp/maxlow': 0, 'preamp/maxproc': 0, 'preamp/ap1f': 0.5, 'preamp/ap2f': 0.5, 'preamp/ap2q': EQ.q.from(1) }[p.slice(3).join('/')];
+  if (whole !== undefined) return whole;
   if (part === 'eq' && p.length === 6) {
     const bands = ['ch', 'auxin'].includes(kind) ? 6 : 8, hz = [80.2, 200, 601.4, 1499.8, 3990.5, 6000, 8000];
     return { type: sub === '1' ? 1 : +sub === bands ? 2 : 0, f: EQ.f.from(+sub === bands ? 11999.3 : hz[sub - 1]), g: 0.5, q: EQ.q.from(0.998) }[last];
   }
+  if (part === 'mtx' && last === 'pan') return 0.5;
   if (part === 'mix' && p.length === 6) return { type: sub < 9 ? 0 : sub < 11 ? 2 : 1, pan: 0.5 }[last] ?? 0;
   if (part === 'main') return last === 'level' ? 0.75 : +(sub === '1');
   const source = kind === 'ch' ? (n <= 24 ? n : 0) : 208 + n;
@@ -234,7 +271,7 @@ function tablesFor(full) {
     ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', steps(98, lin(-3, 45.5, 'dB'))], hasPhantom: (n) => n >= 0,
     trimOf: () => INPUT.pre[0], sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (input(s) ? SOURCE.names[get('config/source')] ?? '–' : '–'),
 
-    filterFor: (s) => (s.type === 'ch' ? FILTER : s.type === 'dca' ? [] : DELAY), gateFor: (s) => (s.type === 'ch' ? GATE : []), compFor: (s) => (s.type === 'ch' || output(s) ? COMP : []), insertFor, pluginOf,
+    filterFor: (s) => (s.type === 'ch' ? FILTER : s.type === 'dca' ? [] : DELAY), gateFor: (s) => (s.type === 'ch' ? GATE : []), compFor: (s) => (s.type === 'ch' || output(s) ? COMP : []), insertFor, pluginOf, extrasFor, eqMoreFor, RECORDERS,
     INSERTNOTE: 'An effect can only be in one place at a time.',
     DYN_GROUPS: {
       gate: [['Gate', ['on', 'model', 'mode']], ['Level', ['thr', 'range', 'accent']], ['Time', ['attack', 'hold', 'release']], ['Key filter', ['filter/type', 'filter/f', 'filter/q']]],
@@ -242,9 +279,9 @@ function tablesFor(full) {
     },
     RATIOS, EQ, eqTypes: (s) => TYPES[s.type] ?? WIDE, eqBands: (s) => (input(s) ? 6 : output(s) ? 8 : 0), eqShape: (type) => [2, 1, 4, 0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 13][type],
 
-    TARGETS: BUS, targetsOf: (s) => ({ ch: BUS, auxin: BUS, bus: MTX, main: MTX })[s.type],
+    TARGETS, targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, bus: FROMBUS[s.n - 1], main: MTX })[s.type],
     sendOf: (s, t) => {
-      const at = `${s.base}/${input(s) ? 'mix' : 'mtx'}/${nn(t.n)}`;
+      const at = `${s.base}/${t.type === 'mtx' ? 'mtx' : 'mix'}/${nn(t.n)}`;
       return { level: `${at}/level`, on: `${at}/on`, tap: input(s) ? [`${at}/type`, `${t.short} tap`, pick('Before fader', 'After fader', 'Group')] : [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')], pan: input(s) ? [`${at}/pan`, t.short] : null };
     },
     mainsOf: (s) => (input(s) || s.type === 'bus' ? MAINS.map((to) => ({ to, level: `main/${to.n}/level`, on: `main/${to.n}/on`, lamp: `M${to.n}` })) : null),

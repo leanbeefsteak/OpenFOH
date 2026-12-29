@@ -130,6 +130,112 @@ test('a recorder only offers what it can do, and asks before a recording is stop
   assert.equal(page.vals.get(STATE), 0);
 });
 
+/** Connected to a pretend mixer that only says what the test says. */
+function connected(family, model, at) {
+  page.goOffline('');
+  page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model, family, found: [] } });
+  page.go({ ...HOME, ...at() }); // the strips are only there once the mixer is known
+  page.draw();
+  page.socket().sent.length = 0;
+}
+const buttonNamed = (label, k = 0) => page.main.querySelectorAll('button').filter((b) => b.textContent === label)[k];
+const answer = async (yes) => { page.ids.sure.returnValue = yes; page.ids.sure.close(); await sleep(5); };
+const said = (what) => page.socket().sent.filter((o) => o[what]).map((o) => o[what]);
+
+test('files, recordings and markers can only be chosen when that is safe', () => {
+  connected('x32', 'X32', () => ({ page: 'Monitor' }));
+  const dir = (n) => `/-usb/dir/00${n}/name`;
+  page.tell({ v: { '/-usb/path': '/Show', '/-usb/dir/maxpos': 3 } });
+  page.tell({ v: { [dir(1)]: '[...]', [dir(2)]: 'Main.scn', [dir(3)]: 'Candy.wav', '/-stat/usbmounted': 1, '/-stat/tape/state': 0, '/-urec/sd1state': 1, '/-stat/urec/state': 0, '/-urec/sessionmax': 2, '/-urec/sessionpos': 2, '/-urec/markermax': 1, '/-urec/markerpos': 1, '/-urec/session/002/name': 'Friday' } });
+  page.draw();
+  const shown = page.main.querySelector('.files').querySelectorAll('div.row').filter((l) => !l.hidden);
+  assert.deepEqual(shown.map((l) => l.querySelector('b').textContent), ['Candy.wav']);
+  shown[0].querySelector('button').onclick();
+  buttonNamed('Next').onclick(); buttonNamed('Open').onclick(); buttonNamed('Go to marker').onclick();
+  assert.deepEqual(said('play'), [['usb', 'file', 3, 'Candy.wav'], ['usb', 'skip', 1], ['card', 'session', 2], ['card', 'marker', 1]]);
+  assert.ok(buttonNamed('Add marker').disabled); // nothing runs
+  page.tell({ v: { '/-stat/tape/state': 4, '/-stat/urec/state': 3 } });
+  assert.ok(shown[0].querySelector('button').disabled && buttonNamed('Next').disabled && buttonNamed('Open').disabled && buttonNamed('Go to marker').disabled && !buttonNamed('Add marker').disabled);
+});
+
+test('the signal generator asks before it starts, and automix shows how far it turns a channel down', async () => {
+  connected('x32', 'X32', () => ({ page: 'Monitor' }));
+  page.tell({ v: { '/-stat/osc/on': 0 } });
+  buttonNamed('Off').onclick();
+  assert.match(page.ids.sure.textContent, /signal generator/);
+  await answer('no');
+  assert.equal(page.vals.get('/-stat/osc/on'), 0);
+  connected('x32', 'X32', () => ({ page: 'Mix', strip: S.CH[1], stage: 'Config' }));
+  const set = new DataView(new ArrayBuffer(4 + 16));
+  set.setUint8(0, 16); set.setUint8(1, 1); set.setInt16(6, -6 * 256, true);
+  page.tell(set.buffer);
+  assert.match(page.text(), /−6\.0 dB/);
+});
+
+test('a WING shows the player without Record, and only the controls of the loaded tool filter', () => {
+  connected('wing', 'WING', () => ({ page: 'Monitor' }));
+  page.tell({ v: { '/-stat/play/state': 2, '/-stat/rec/state': 4 } });
+  assert.match(page.text(), /Error, look at the desk/);
+  assert.equal(page.main.querySelectorAll('button').filter((b) => b.textContent === 'Record').length, 3); // the USB recorder and two cards
+  assert.equal(page.main.querySelectorAll('button').filter((b) => b.textContent === 'Play').length, 3); // the USB player and two cards
+  connected('wing', 'WING', () => ({ page: 'Mix', strip: S.CH[0], stage: 'Config' }));
+  const panels = () => page.main.querySelectorAll('.panel').filter((p) => /^(Tilt|Maximiser|All-pass)/.test(p.textContent) && !p.hidden).map((p) => p.textContent.match(/^(Tilt|Maximiser|All-pass \d+°)/)[1]);
+  assert.deepEqual(panels(), []);
+  page.tell({ v: { '/ch/01/preamp/tool': 3 } });
+  assert.deepEqual(panels(), ['All-pass 180°']);
+});
+
+test('only chosen parts of a snapshot are loaded, and never half a choice', async () => {
+  connected('xair', 'XR18', () => ({ page: 'Scenes' }));
+  const load = () => page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === 'Load snapshot 5').onclick(), none = (title) => page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === `${title}: all or none`).onclick();
+  page.tell({ v: { '/-snap/05/name': 'Friday' } });
+  load(); await answer('yes');
+  assert.deepEqual(said('snap'), [['load', 5]]); // the mixer never spoke of parts, so it is loaded as before
+  for (const t of ['From these strips', 'DCAs and effects', 'Whole mixer']) none(t);
+  load();
+  assert.match(page.ids.said.textContent, /choose which strips/);
+  buttonNamed('Ch 2').onclick(); load();
+  assert.match(page.ids.said.textContent, /only a part/);
+  page.tell({ v: { '/-snap/05/scope': '+'.repeat(59) } });
+  load();
+  assert.match(page.ids.sure.textContent, /the chosen parts of snapshot 5/);
+  await answer('yes');
+  assert.deepEqual(said('snap')[1], ['load', 5, `-+${'-'.repeat(38)}${'+'.repeat(17)}--`]);
+});
+
+test('a preset is only offered a free place, and a copied cue keeps what it holds', async () => {
+  connected('x32', 'X32', () => ({ page: 'Scenes', show: 'Presets' }));
+  const at = (n, name) => ({ [`/-libs/ch/00${n}/name`]: name, [`/-libs/ch/00${n}/hasdata`]: +!!name });
+  page.tell({ v: { ...at(1, 'Vocal'), ...at(2, 'Kick'), ...at(3, ''), ...at(4, '') } });
+  page.draw();
+  page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === 'Copy preset 1').onclick();
+  assert.match(page.ids.sure.textContent, /preset 1 “Vocal” to number 4/);
+  await answer('yes');
+  assert.deepEqual(said('copy'), [['ch', 1, 4]]);
+
+  connected('x32', 'X32', () => ({ page: 'Scenes', show: 'Cues', editing: 'cue 100' }));
+  const cue = (i, name, numb, rest = {}) => Object.fromEntries(Object.entries({ name, numb, scene: -1, bit: -1, skip: 0, miditype: 0, midichan: 1, midipara1: 0, midipara2: 0, ...rest }).map(([k, v]) => [`/-show/showfile/cue/${String(i).padStart(3, '0')}/${k}`, v]));
+  page.tell({ v: Object.assign(cue(0, 'Opening', 100, { scene: 4, miditype: 1, midipara1: 42 }), ...Array.from({ length: 499 }, (_, i) => cue(i + 1, '', 0))) });
+  page.draw();
+  const box = page.main.querySelector('.edit'), input = box.querySelectorAll('input').find((e) => e.attrs['aria-label'] === 'Copy to cue number');
+  assert.equal(box.querySelectorAll('input').find((e) => e.attrs['aria-label'] === 'MIDI channel').value, 1); // as the mixer says it
+  input.value = '2';
+  const done = box.querySelectorAll('button').find((b) => b.textContent === 'Copy').onclick();
+  assert.deepEqual(said('add'), [[200, 'Opening']]);
+  page.tell({ v: cue(1, 'Opening', 200) });
+  await done;
+  await sleep(120);
+  assert.deepEqual(said('set').flat().sort(), [['/-show/showfile/cue/001/midipara1', 42], ['/-show/showfile/cue/001/miditype', 1], ['/-show/showfile/cue/001/scene', 4]]);
+});
+
+test('an SQ shows which inputs are linked, and gives nothing to press', () => {
+  connected('sq', 'SQ-5', () => ({ page: 'Mix', strip: S.CH[0], stage: 'Config' }));
+  const panel = () => page.main.querySelectorAll('.panel').find((p) => p.textContent.startsWith('Linked inputs'));
+  page.tell({ v: Object.fromEntries(S.CH.map((c, i) => [S.linkedAt(c), i < 2 ? 3 : i === 2 ? 1 : 0])) });
+  assert.match(panel().textContent, /Linked with Ch 2\. /);
+  assert.equal(panel().querySelectorAll('button').length, 0);
+});
+
 test('a scene is copied to a number that was read, and replacing one asks first', async () => {
   page.goOffline('');
   page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'X32', family: 'x32', found: [] } });

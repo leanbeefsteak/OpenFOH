@@ -49,6 +49,15 @@ test('the effects are the documented ones, in the desk’s order', () => {
   }
 });
 
+test('the processing orders and send numbers are the desk’s, and a bus isn’t sent to itself', () => {
+  S.use('wing', 'WING');
+  const [, [[, , spec]]] = S.extrasFor(S.CH[0]).find(([title]) => title === 'Processing order'), short = { Gate: 'G', EQ: 'E', Comp: 'D', 'Insert 1': 'I' };
+  assert.deepEqual(spec.names.map((n) => n.split(', ').map((x) => short[x]).join('')), desk()['/ch/1/proc'].list);
+  assert.equal(new Set(S.TARGETS.map(S.sendNo)).size, 24);
+  assert.ok(S.canSend(S.CH[0]) && S.canSend(S.AUX[0]) && !S.canSend(S.BUS[0]));
+  for (const b of S.BUS) assert.ok(!S.targetsOf(b).includes(b) && S.targetsOf(b).length === 23);
+});
+
 test('the EQ is drawn with the filters the desk has', () => {
   S.use('wing', 'WING');
   const names = S.eqTypes(S.BUS[0]).names, low = (name, f) => S.bandGain(S.eqShape(names.indexOf(name)), 100, 6, 1, f, 1);

@@ -94,11 +94,16 @@ function tablesFor(model) {
       outs('aux', auxOuts, 'Aux outputs', 'Aux', small ? BUSES : [...BUSES, ...USB18]),
       ...(small ? [] : [outs('p16', 16, 'Ultranet', 'Ultranet', [...BUSES, ...USB18]), outs('usb', 18, 'USB sends', 'USB', BUSES)]),
     ],
-    automixFor: (s) => (s.type === 'ch' ? automix(s) : []), RECORDERS: small ? [{ ...TAPE, note: 'Records in stereo. Choose the file to play at the mixer.' }] : [], // the others have an audio interface there
+    automixFor: (s) => (s.type === 'ch' ? [...automix(s), ...[...'XY'].map((x) => [`/config/amixlock/${x}`, `Lock group ${x}`, toggle()])] : []), automixMeterOf: (s) => [7, s.n - 1], RECORDERS: small ? [{ ...TAPE, note: 'Records in stereo. Choose the file to play at the mixer.' }] : [], // the others have an audio interface there
     MONITOR: X32.MONITOR.filter(([a]) => !a.includes('/delay')).map(([a, label, spec]) => [a, label, a.endsWith('/source')
       ? pick('Off', 'Main LR', 'Main LR (PFL)', 'Main LR (AFL)', small ? 'USB' : 'Aux', 'USB 17–18', range(6, (i) => `Bus ${i}`), 'Buses 1–2', 'Buses 3–4', 'Buses 5–6') : spec]),
     SOLO: [['/config/solo/chmode', 'Channels', LISTEN], ['/config/solo/busmode', 'Buses', LISTEN]],
-    SNAPSHOTS: { count: 64, note: 'If X AIR Edit set a scope for a snapshot, only that part is loaded.' },
+    SNAPSHOTS: { count: 64, note: 'If a snapshot was saved with only some parts, only those can be loaded.', scope: [
+      ['From these strips', [...range(16, (i) => `Ch ${i}`), 'Aux in', ...range(4, (i) => `FX return ${i}`), ...range(6, (i) => `Bus ${i}`), ...range(4, (i) => `FX send ${i}`), 'Main']],
+      ['DCAs and effects', [...range(4, (i) => `DCA ${i}`), ...range(4, (i) => `Effect ${i}`)]],
+      ['These settings of those strips', ['Source', 'Preamp, insert', 'Name, groups', 'EQ', 'Gate, comp.', ...range(6, (i) => `Send to bus ${i}`), ...range(4, (i) => `Send to FX ${i}`), 'Fader, pan', 'Mute']],
+      ['Whole mixer', ['Routing', 'Configuration']],
+    ] },
     EFFECTS: X32.EFFECTS, KINDS: X32.KINDS, effectsFor: () => FX14, rackIn: () => 'switch',
 
     start(a, get) {

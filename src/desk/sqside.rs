@@ -464,6 +464,8 @@ enum What {
     Groups(u8, u8, usize),
     /// The state doesn't have it: it comes with the meters.
     Solo(u8),
+    /// Which group of linked inputs an input is in, counted from 1, or 0 for none. Nobody has seen how an app changes it, so it can only be looked at.
+    Linked(u8),
     /// What the compressor of an input listens to: 0 is itself, then the inputs, then anything else.
     Key(u8),
     /// The strip and where it is. A DCA has no strip: it can only be looked at.
@@ -499,6 +501,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
             }
             if name == "ch" {
                 all.insert(format!("{base}/dyn/keysrc"), What::Key(strip));
+                all.insert(format!("{base}/config/linked"), What::Linked(strip));
             }
             if name == "bus" {
                 all.extend(EXTERNAL.iter().map(|s| (format!("{base}/{}", s.0), set(s, 0))));
@@ -558,7 +561,7 @@ pub fn has(addr: &str) -> bool {
 
 /// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene))
+    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene))
 }
 
 pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
@@ -723,6 +726,11 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
             }
             What::Groups(.., at) => Val::Int(p[*at].into()),
             What::Solo(_) | What::Scene => return None,
+            What::Linked(strip) => match record(strip)[308] {
+                0xff => Val::Int(0),
+                group @ 0..48 => Val::Int(i32::from(group) + 1),
+                _ => return None,
+            },
             What::Key(strip) => match record(strip)[36..39] {
                 [_, _, 0] => Val::Int(0),
                 [from, _, 0x0d] => key(*strip, from),
@@ -894,9 +902,9 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 49 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 12, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 12, 91, 80 * 2));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
-        assert_eq!(looked.len(), 16 + 16 + 300);
+        assert_eq!(looked.len(), 16 + 16 + 48 + 300);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
     }
 

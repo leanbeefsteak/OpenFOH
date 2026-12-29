@@ -71,8 +71,13 @@ export let filterFor, gateFor, compFor, insertFor, INSERTNOTE;
 /** How the gate and compressor pages group their controls, and the compressor's ratios as numbers. */
 export let DYN_GROUPS, RATIOS;
 /** The EQ: { f, g, q } specs, types (of a strip and band, or nothing if that can't change) and number of bands per strip, the number bandGain() uses for a type (and band),
- *  which strips can switch to a 31-band graphic one, and whether each band has a bypass. geqFor: a graphic EQ after the other one, as its switch and then its bands. */
-export let EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, EQBYPASS, EQSWITCH;
+ *  which strips can switch to a 31-band graphic one, and whether each band has a bypass. geqFor: a graphic EQ after the other one, as its switch and then its bands.
+ *  eqMoreFor: settings of the whole EQ, beside its switch. */
+export let EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, EQBYPASS, EQSWITCH;
+/** More panels on a strip's Config page: [title, settings, [address, value]]. The third part is optional: the panel only shows while that address has that value. */
+export let extrasFor;
+/** The address of the group of linked strips that a strip is in, where that can only be looked at. 0 is none. */
+export let linkedAt;
 
 /** Strips that the faders can be switched to send to, and what one strip can send to. */
 export let TARGETS, targetsOf;
@@ -90,12 +95,18 @@ export let silentAt, HARDMUTE;
 export let ROUTING;
 /** pluginOf(strip, 'gate', 'eq' or 'dyn'): where the mixer has other models with controls of their own. */
 export let pluginOf;
-/** automixFor: a strip's automix settings with their whole addresses. RECORDERS: the recorders in the mixer, see recorder() in app.js. */
-export let automixFor, RECORDERS;
+/** automixFor: a strip's automix settings with their whole addresses, and automixMeterOf where the gain it gives that strip is in the meters: [set, index].
+ *  RECORDERS: the recorders in the mixer, see recorder() in app.js. */
+export let automixFor, automixMeterOf, RECORDERS;
+/** More panels on the Monitor page: [title, settings]. */
+export let PANELS;
 export let MONITOR, SOLO, TALKBACK, TALK, TALKDEST;
-/** SHOWFILE: scenes, snippets and cues as on the X32. SNAPSHOTS: a plain numbered list instead: { count, note }. Or, for a desk that can only load:
+/** SHOWFILE: scenes, snippets and cues as on the X32. SNAPSHOTS: a plain numbered list instead: { count, note, scope }, where scope is the parts that can be loaded by themselves,
+ *  in the mixer's order: strips, other things, settings of those strips and the rest, each as [title, names]. Or, for a desk that can only load:
  *  { load: { min, max, step, lists }, note }, with silent: true if it doesn't answer, names: how many scenes it can tell the names of, and edit: how many can be saved, renamed and deleted. */
 export let SHOWFILE, SAFES, SNIPPET, SNAPSHOTS;
+/** Kinds of presets the mixer keeps, 100 of each: [name, what its addresses call it]. */
+export let PRESETS;
 /** Effects by code, the chooser's categories, the codes a slot can hold in the mixer's order, and where a slot gets its sound: "sources", "insert" or "switch". */
 export let EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE;
 /** The address of an effect's control (slot, code, number from 0) and of what the mixer calls the setting that is loaded, and the tempo that all effects can share, as [address, label, spec].
@@ -111,9 +122,9 @@ const NOTHING = {
   COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White', 'Off inverted', 'Red inverted', 'Green inverted', 'Yellow inverted', 'Blue inverted', 'Magenta inverted', 'Cyan inverted', 'White inverted'],
   meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, rtaAt: empty, rtaName: () => 'another source', linkOf: none,
   inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, hasPad: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
-  filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, EQBYPASS: false, EQSWITCH: true,
+  filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, EQBYPASS: false, EQSWITCH: true,
   TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
-  pluginOf: none, automixFor: empty, RECORDERS: [], ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
+  pluginOf: none, automixFor: empty, automixMeterOf: none, RECORDERS: [], PANELS: [], ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, PRESETS: [], EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
   parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, TEMPO: undefined,
 };
 let now;
@@ -126,8 +137,8 @@ export function use(family, model = '') {
   ({
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed,
     meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, rtaAt, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
-    filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
-    pluginOf, automixFor, RECORDERS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
+    filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
+    pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
   } = { ...NOTHING, ...tables });
   return true;
 }
@@ -176,7 +187,7 @@ export const eqBand = (s, i) => [...(eqTypes(s, i) ? [['type', 'Type', eqTypes(s
 /** What can be copied between strips. Levels, mutes, preamps, inserts and groups stay out, because those belong to one input. */
 export const COPYABLE = (s) => ({
   ...(gateFor(s).length ? { Gate: gateFor(s) } : {}),
-  ...(eqBands(s) ? { EQ: [...(EQSWITCH ? [['eq/on', 'EQ', toggle()]] : []), ...range(eqBands(s), (i) => eqBand(s, i).map(([p, label, spec]) => [`eq/${i}/${p}`, label, spec])).flat(), ...(hasGeq(s) ? [EQMODE, ...GEQBANDS] : [])] } : {}),
+  ...(eqBands(s) ? { EQ: [...(EQSWITCH ? [['eq/on', 'EQ', toggle()]] : []), ...range(eqBands(s), (i) => eqBand(s, i).map(([p, label, spec]) => [`eq/${i}/${p}`, label, spec])).flat(), ...(hasGeq(s) ? [EQMODE, ...GEQBANDS] : []), ...eqMoreFor(s)] } : {}),
   ...(compFor(s).length ? { Compressor: compFor(s) } : {}),
 });
 /** A part fits only a strip with exactly the same controls. Half an EQ would sound wrong without anyone noticing. */

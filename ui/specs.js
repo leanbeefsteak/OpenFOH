@@ -34,5 +34,5 @@ export function show(spec, v) {
   return spec.unit ? `${s} ${spec.unit}` : s;
 }
 
-/** The number of a send as the mixer counts them. */
-export const sendNo = (t) => (t.type === 'fxsend' ? 6 + t.n : t.n);
+/** The number of a send as the mixer counts them. A strip can bring its own, where buses and matrices would have the same. */
+export const sendNo = (t) => t.send ?? (t.type === 'fxsend' ? 6 + t.n : t.n);

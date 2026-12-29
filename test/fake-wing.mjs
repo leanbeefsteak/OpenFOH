@@ -37,7 +37,7 @@ const GEQ = '20 25 31 40 50 63 80 100 125 160 200 250 315 400 500 630 800 1k 1k2
 const MODELS = {
   gate: { GATE: { ...GATE, acc: linf(0, 100, 21), ratio: str('1:1.5, 1:2, 1:3, 1:4, gate', '1:3') }, DUCK: { ...GATE, rel: linf(20, 4000, 130, 200) }, WAVE: { att: linf(-100, 100, 201) } },
   dyn: { COMP, EXP: COMP, LA: { peak: linf(0, 100, 101) } },
-  flt: { TILT: { tilt: linf(-6, 6, 49) } },
+  flt: { TILT: { tilt: linf(-6, 6, 49) }, MAX: { low: linf(0, 100, 101), proc: linf(0, 100, 101) }, AP1: { freq: logf(100, 10000, 100, 1000) }, AP2: { f: logf(100, 10000, 100, 1000), q: logf(0.442, 10, 181, 1) } },
   fx: {
     NONE: {},
     HALL: { pdel: int(0, 200, 20), size: int(0, 100, 50), dcy: logf(0.2, 5, 101, 2), damp: logf(1000, 20000, 51, 5000), lc: logf(20, 400, 51, 80), hc: logf(200, 20000, 51, 8000), shp: linf(0, 50, 51, 20), sprd: int(0, 50, 30), diff: int(1, 30, 20), mspd: int(0, 100, 20) },
@@ -101,6 +101,7 @@ const MDLS = {
 };
 MDLS.fx2 = `NONE, EXT, ${MDLS.fx.slice(MDLS.fx.indexOf('GEQ'))}`;
 
+const PROC = 'GEDI, GEID, GIED, IGED, GDEI, GDIE, GIDE, IGDE, EGDI, EGID, EIGD, IEGD, EDGI, EDIG, EIDG, IEDG, DEGI, DEIG, DIEG, IDEG, DGEI, DGIE, DIGE, IDGE';
 function settings(size) {
   const d = {}, put = (base, o) => { for (const [k, v] of Object.entries(o)) d[`${base}/${k}`] = v; };
   const face = (long = 16) => ({ name: text(long), col: int(1, 12), icon: int(0, 999), led: sw(1) });
@@ -132,13 +133,14 @@ function settings(size) {
     plug(b, 'gate', 'GATE'); side(b, 'gatesc', 'SELF');
     plug(b, 'eq', 'STD', { ...std(4, 'PEQ, SHV'), mix: linf(0, 125, 126, 100) });
     plug(b, 'dyn', 'COMP'); side(b, 'dynsc', 'SELF');
+    d[`${b}/proc`] = str(PROC);
     put(`${b}/postins`, { on: sw(), mode: str('FX, AUTO_X, AUTO_Y'), ins: str(FX), w: linf(-12, 12, 241) });
   }
   for (const n of count(8)) {
     input(`/aux/${n}`, 'USB', n);
-    plug(`/aux/${n}`, 'eq', 'STD', std(4, 'PEQ, SHV, CUT'));
+    plug(`/aux/${n}`, 'eq', 'STD', { ...std(4, 'PEQ, SHV, CUT'), mix: linf(0, 125, 126, 100) });
     d[`/aux/${n}/eq/mdl`] = str(MDLS.eq.replace(', MACH4', ''));
-    put(`/aux/${n}/dyn`, { on: sw(), thr: linf(-36, 12, 97), depth: linf(0, 20, 41) });
+    put(`/aux/${n}/dyn`, { on: sw(), thr: linf(-36, 12, 97), depth: linf(0, 20, 41), fast: sw(), peak: sw(), ingain: linf(0, 100, 101), cpeak: linf(0, 100, 101), cmode: str('COMP, LIM') });
   }
   for (const n of count(16)) {
     output(`/bus/${n}`, true);
@@ -169,6 +171,15 @@ function settings(size) {
   put('/$ctl/OSC', { ronly: sw() });
   for (const [a, o] of Object.entries(d)) if (/^\/(bus|main|mtx)\/\d+\/eq\/mdl$/.test(a)) o.list = MDLS.eq.replace('MACH4', 'PIA').split(', ');
   put('/cfg/amix', { x: sw(), y: sw() });
+  const secs = () => linf(0, 35999, 36000), ms = () => linf(0, 36e6, 36000001);
+  put('/rec', { $actstate: ro(str('STOP, REC, PAUSE, ERROR')), $actfile: ro(text(256)), $action: str('STOP, REC, PAUSE, NEWFILE'), path: text(256), resolution: str('16, 24', '24'), channels: str('2, 4'), $time: ro(secs()) });
+  put('/play', { $actstate: ro(str('STOP, PLAY, PAUSE, ERROR')), $actfile: ro(text(256)), $song: ro(text(64)), $pos: secs(), $total: ro(secs()), $action: str('IDLE, STOP, PLAY, PAUSE, NEXT, PREV, PLAYFILE'), $actidx: ro(int(1, 999)), repeat: sw() });
+  for (const n of count(2)) {
+    put(`/cards/wlive/${n}/$ctl`, { control: str('STOP, PPAUSE, PLAY, REC'), opensession: int(0, 100), gotomarker: int(0, 101), setmarker: sw(), deletesession: int(0, 100), formatsdcard: sw() });
+    put(`/cards/wlive/${n}/cfg`, { rectracks: str('32, 16, 8'), playmode: str('PLAY, A->B, LOOP') });
+    put(`/cards/wlive/${n}/$stat`, { state: ro(str('STOP, PPAUSE, PLAY, REC')), etime: ro(ms()), sdstate: ro(str('NONE, READY, PROTECT, ERASE, ERROR', n === 1 ? 'READY' : 'NONE')), sessions: ro(int(0, 100, n === 1 ? 3 : 0)), sessionpos: ro(int(0, 100)), sessionlen: ro(ms()),
+      markers: ro(int(0, 100)), markerpos: ro(int(0, 100)), errormessage: ro(text(32)) });
+  }
   put('/$ctl/lib', { $actidx: ro(int(0, 999)), $actionidx: int(0, 16384), $action: str('IDLE, GOPREV, GONEXT, GO, PREV, NEXT, GOTAG') });
   return d;
 }
@@ -220,7 +231,7 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
     return o.min + (Math.round(((x - o.min) / (o.max - o.min)) * n) / n) * (o.max - o.min);
   }
   function load(a) { // another model has other controls
-    const [, base, kind] = a.match(/^(.*?\/(\w+)(?:\/\d+)?)\/mdl$/), models = kind !== 'eq' ? MODELS[kind] : { ...MODELS.eq, STD: std(base.startsWith('/ch') || base.startsWith('/aux') ? 4 : 6, base.startsWith('/ch') ? 'PEQ, SHV' : base.startsWith('/aux') ? 'PEQ, SHV, CUT' : SLOPES) };
+    const [, base, kind] = a.match(/^(.*?\/(\w+)(?:\/\d+)?)\/mdl$/), models = kind !== 'eq' ? MODELS[kind] : { ...MODELS.eq, STD: { ...std(base.startsWith('/ch') || base.startsWith('/aux') ? 4 : 6, base.startsWith('/ch') ? 'PEQ, SHV' : base.startsWith('/aux') ? 'PEQ, SHV, CUT' : SLOPES), mix: linf(0, 125, 126, 100), ...(!/^\/(ch|aux)/.test(base) && { tilt: linf(-6, 6, 49) }) } };
     for (const m of Object.values(models)) for (const k of Object.keys(m)) delete desk[`${base}/${k}`];
     for (const [k, o] of Object.entries(structuredClone(models[desk[a].v] ?? {}))) desk[`${base}/${k}`] = o;
   }
@@ -274,6 +285,16 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
     if (x === undefined) return bad(`${addr} = ${v}`);
     me.wrote.push([addr, x]);
     put(addr, x); // never told to the one who did it
+    if (addr === '/rec/$action' || (addr === '/play/$action' && ['STOP', 'PLAY', 'PAUSE'].includes(x))) desk[addr.replace('action', 'actstate')].v = x;
+    if (addr === '/play/$action' && ['NEXT', 'PREV'].includes(x)) { desk['/play/$actidx'].v = Math.max(1, desk['/play/$actidx'].v + (x === 'NEXT' ? 1 : -1)); desk['/play/$song'].v = `Song ${desk['/play/$actidx'].v}`; }
+    const card = addr.match(/^(\/cards\/wlive\/\d)\/\$ctl\/(\w+)$/);
+    if (card) {
+      const stat = (k) => desk[`${card[1]}/$stat/${k}`];
+      if (card[2] === 'control') stat('state').v = x;
+      if (card[2] === 'opensession' && x <= stat('sessions').v) { stat('sessionpos').v = x; stat('markers').v = 2; stat('sessionlen').v = 60000 * x; }
+      if (card[2] === 'gotomarker' && x <= stat('markers').v) stat('markerpos').v = x;
+      if (card[2] === 'setmarker') stat('markers').v++;
+    }
     if (addr === '/$ctl/lib/$action' && x === 'GO') {
       const n = desk['/$ctl/lib/$actionidx'].v;
       desk['/$ctl/lib/$actidx'].v = n;

@@ -24,6 +24,7 @@ const desk = (feeds) => {
     NAMES: 6, MUTES: 8, SNAPSHOTS: { load: { min: 1, max: 300, step: 1 }, silent: true, note: 'The desk doesn’t tell the names of its scenes. An empty number does nothing.' }, CH, FXR, BUS, FXS, MTX, DCA, MAIN, ALL: [...CH, ...GRP, ...FXR, ...BUS, ...FXS, ...MTX, ...DCA, MAIN], TARGETS,
     LAYERS: { 'Ch 1–24': CH.slice(0, 24), 'Ch 25–48': CH.slice(24), Groups: GRP, 'FX return': FXR, 'Aux/FX': TARGETS, Matrix: MTX, Main: [MAIN], DCA },
     hasPan: (s) => !['dca', 'fxs'].includes(s.type) && !(s.type === 'mtx' && s.n > 19),
+    linkedAt: (s) => (s.type === 'ch' ? `${s.base}/config/linked` : null),
     targetsOf: (s) => ({ ch: TARGETS, fxrtn: TARGETS, grp: FROMGRP[s.n - 1], bus: TOMTX, main: TOMTX })[s.type],
     sendOf: (s, t) => { const at = `${s.base}/mix/${nn(t.n)}`; return { level: `${at}/level`, on: `${at}/on`, pan: t.type === 'fxs' ? null : [`${at}/pan`, t.short] }; },
     ROUTING: [

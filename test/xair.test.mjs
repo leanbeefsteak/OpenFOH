@@ -90,6 +90,13 @@ test('only the small X Airs have a recorder, and only channels have automix', ()
   assert.deepEqual([S.ALL.filter((s) => S.automixFor(s).length), S.RECORDERS.length], [S.CH.slice(0, 8), 2]);
 });
 
+test('the parts of a snapshot are the mixer’s 59, in its order', () => {
+  S.use('xair', 'XR18');
+  const all = S.SNAPSHOTS.scope.flatMap(([, names]) => names);
+  assert.equal(all.length, 59);
+  assert.deepEqual([1, 17, 18, 22, 28, 32, 33, 37, 41, 46, 52, 56, 57, 58, 59].map((n) => all[n - 1]), ['Ch 1', 'Aux in', 'FX return 1', 'Bus 1', 'FX send 1', 'Main', 'DCA 1', 'Effect 1', 'Source', 'Send to bus 1', 'Send to FX 1', 'Fader, pan', 'Mute', 'Routing', 'Configuration']);
+});
+
 test('X Air effects have the controls the mixer has, in the same order', () => {
   S.use('xair', 'XR18');
   assert.deepEqual(S.effectsFor(1), Object.keys(FXTAGS));

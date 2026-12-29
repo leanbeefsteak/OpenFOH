@@ -59,6 +59,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
   state.set([10, 0xa5, 0xa5, 0xa5], 83096);
   state.set([13, 0xa5, 0xa5, 0xa5], 87400);
   state[36828] = 3;
+  for (let i = 0; i < 48; i++) state[STRIP(i) + 308] = 0xff; // not linked
   // Auxes 1 to 10 on the first outputs, then the main mix.
   for (let i = 0; i < 12; i++) state.set(i < 10 ? [88 + i, 0, 0x0f, 0xfe] : [104, 0, 0x0f + i - 10, 0xfe], 81292 + 4 * i);
   const list = Array(300).fill(null);
@@ -68,6 +69,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     levels: {}, taken: {}, soloed, meters: true,
     full, strange, slow, deaf: 0, clients, heard: [], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
     get(strip, what) { const [, , at, size] = PLACES[what]; return state.readUIntLE(STRIP(strip) + at, size); },
+    /** Links inputs at the desk. No app is known to do that, nor what the desk says about it. */
+    link(group, ...strips) { for (const s of strips) state[STRIP(s) + 308] = group; },
     put(strip, what, v) { const [, , at, size] = PLACES[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
     /** The names of the scenes, or null. The desk says that a scene changed, and has to be asked which. */
     list, listed: 0,

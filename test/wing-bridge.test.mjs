@@ -18,7 +18,7 @@ function settingsOf(list) {
     const dca = s.type === 'dca', { source = [], pre = [] } = S.inputOf(s) ?? {};
     add(s.base, [['config/name', '', S.text], ['config/color', '', S.pick(Array(8).fill(''))], [dca ? 'fader' : 'mix/fader', '', S.level], [dca ? 'on' : 'mix/on', '', S.toggle()], ...source, ...pre]);
     if (S.hasPan(s)) add(s.base, [['mix/pan', '', S.pan]]);
-    add(s.base, [...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s)]);
+    add(s.base, [...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s), ...S.eqMoreFor(s), ...S.extrasFor(s).filter(([, , when]) => !when?.[1]).flatMap(([, rows]) => rows)]); // the other tool filters aren't loaded
     add('', S.automixFor(s));
     if (S.pluginOf(s, 'eq')) add('', [[S.pluginOf(s, 'eq').at, '', S.pluginOf(s, 'eq').spec]]);
     if (S.eqBands(s)) add(s.base, [['eq/on', '', S.toggle()]]);
@@ -29,7 +29,7 @@ function settingsOf(list) {
   }
   return out;
 }
-const common = () => [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SOLO, ...S.TALKBACK, ...[...S.TALKS].flatMap((x) => [[`/-stat/talk/${x}`, '', S.toggle()], ...S.TALK.map(([a, l, spec]) => [`/config/talk/${x}/${a}`, l, spec]), [`/config/talk/${x}/destmap`, '', { kind: 'bits' }]]),
+const common = () => [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SOLO, ...S.RECORDERS.flatMap((r) => r.settings), ...S.TALKBACK, ...[...S.TALKS].flatMap((x) => [[`/-stat/talk/${x}`, '', S.toggle()], ...S.TALK.map(([a, l, spec]) => [`/config/talk/${x}/${a}`, l, spec]), [`/config/talk/${x}/destmap`, '', { kind: 'bits' }]]),
   ...S.range(S.MUTES, (n) => [`/config/mute/${n}`, '', S.toggle()]), ...S.range(168, (n) => [[`${S.ampPath(n - 1)}/gain`, ...S.gainOf(0)], [`${S.ampPath(n - 1)}/phantom`, '', S.toggle()]]).flat()].map(([a, , spec]) => [a, spec]);
 
 test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
@@ -117,6 +117,56 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     assert.deepEqual([real('/io/out/LCL/3/grp'), real('/io/out/LCL/3/in'), real('/io/out/A/48/grp'), real('/io/out/A/48/in')], ['BUS', 4, 'LCL', 1]);
     assert.ok(Math.abs(real('/ch/1/fdr') + 2) < 0.1 && Math.abs(real('/ch/1/gate/thr') + 64) < 0.6 && Math.abs(real('/ch/1/in/set/dly') - 350) < 1);
     assert.equal(real('/ch/1/in/set/dlymode'), 'MS');
+  });
+
+  await t.test('every tool filter gets its own controls, and never those of another', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const TOOL = '/ch/11/preamp/tool';
+    await page.see([TOOL]);
+    for (const [title, rows, [, i]] of S.extrasFor(S.CH[10]).filter(([, , when]) => when)) {
+      page.press(TOOL, i);
+      await until(() => real('/ch/11/flt/mdl') === ['TILT', 'MAX', 'AP1', 'AP2'][i], title);
+      await sleep(500);
+      const list = rows.map(([a]) => `/ch/11/${a}`);
+      await page.see(list, title);
+      for (const a of list) page.press(a, 0.25);
+      await sleep(500);
+      for (const a of list) assert.ok(near(page.v[a], 0.25, 0.02), `${a} became ${page.v[a]}`);
+    }
+    assert.ok(Math.abs(real('/ch/11/flt/f') - 316) < 10 && Math.abs(real('/ch/11/flt/q') - 0.964) < 0.03);
+    const before = mixer.wrote.length;
+    page.send({ set: [['/ch/11/preamp/tilt', 0.9]], t: page.stamp }); // not loaded any more
+    await sleep(200);
+    assert.deepEqual([mixer.wrote.length, [...mixer.unknown]], [before, []]);
+  });
+
+  await t.test('the recorders and the player do what the page says, and the page shows what they do', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    const REC = '/-stat/rec/state', PLAY = '/-stat/play/state', CARD = '/-stat/card1/state';
+    await page.see([REC, PLAY, CARD, '/-stat/card1/ready', '/-stat/card2/ready', '/-stat/card1/sessions', '/-stat/card1/session', '/-stat/card1/markers', '/-stat/card1/marker', '/-stat/play/song', '/-stat/rec/time']);
+    assert.deepEqual([page.v[REC], page.v[PLAY], page.v[CARD], page.v['/-stat/card1/ready'], page.v['/-stat/card2/ready'], page.v['/-stat/card1/sessions']], [0, 0, 0, 1, 0, 3]);
+    for (const [a, n, at, want] of [[REC, 3, '/rec/$actstate', 'REC'], [REC, 1, '/rec/$actstate', 'PAUSE'], [REC, 0, '/rec/$actstate', 'STOP'], [PLAY, 2, '/play/$actstate', 'PLAY'], [PLAY, 1, '/play/$actstate', 'PAUSE'],
+      [CARD, 3, '/cards/wlive/1/$stat/state', 'REC'], [CARD, 1, '/cards/wlive/1/$stat/state', 'PPAUSE'], [CARD, 0, '/cards/wlive/1/$stat/state', 'STOP']]) {
+      page.press(a, n);
+      await until(() => real(at) === want, `${at} ${want}`);
+      await sleep(450);
+      assert.equal(page.v[a], n);
+    }
+    const before = mixer.wrote.length;
+    for (const [a, v] of [[REC, 2], [REC, 4], [PLAY, 3], [CARD, 4], [CARD, -1]]) page.send({ set: [[a, v]], t: page.stamp }); // it can't do these
+    for (const o of [['usb', 'skip', 5], ['usb', 'PLAYFILE', 1], ['card1', 'session', 0], ['card1', 'session', 101], ['card3', 'session', 1], ['card1', 'formatsdcard', 1], ['card1', 'marker']]) page.send({ play: o, t: page.stamp });
+    await sleep(300);
+    assert.equal(mixer.wrote.length, before);
+    page.send({ play: ['usb', 'skip', 1], t: page.stamp });
+    await until(() => page.v['/-stat/play/song'] === 'Song 2', 'the next song');
+    page.send({ play: ['card1', 'session', 2], t: page.stamp });
+    await until(() => page.v['/-stat/card1/session'] === 2 && page.v['/-stat/card1/markers'] === 2, 'the open recording');
+    page.send({ play: ['card1', 'mark'], t: page.stamp }); page.send({ play: ['card1', 'marker', 1], t: page.stamp });
+    await until(() => page.v['/-stat/card1/marker'] === 1 && page.v['/-stat/card1/markers'] === 3, 'the markers');
+    mixer.desk['/rec/$actstate'].v = 'ERROR'; mixer.desk['/rec/$time'].v = 75; // and nobody told us
+    await until(() => page.v[REC] === 4 && page.v['/-stat/rec/time'] === 75, 'the error', 6000);
+    mixer.desk['/rec/$actstate'].v = 'STOP';
+    assert.deepEqual([...mixer.unknown], []);
   });
 
   await t.test('EQ types only exist where the desk has them', async () => {

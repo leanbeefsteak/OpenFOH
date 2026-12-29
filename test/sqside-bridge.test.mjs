@@ -406,10 +406,16 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   });
   await t.test('a scene brings its own names and EQ', async () => {
     const asked = side.asked;
+    const links = [1, 2, 3].map((n) => `/ch/0${n}/config/linked`);
+    page.send({ get: links });
+    await until(() => links.every((a) => page.v[a] === 0), 'no links');
+    side.link(0, 0, 1); side.link(200, 2); // and a group that can't be
     side.rename(0, 'Vox'); side.put(0, 'lm gain', 0x8000);
     desk.scene(3, { 'mute Ip1': 1 });
     await until(() => pages.every((p) => p.v[NAME] === 'Vox' && near(p.v[GAIN], 0.5) && p.v[ON] === 0), 'the scene');
     assert.ok(side.asked > asked);
+    await until(() => page.v[links[0]] === 1 && page.v[links[1]] === 1, 'linked inputs');
+    assert.ok(page.v[links[2]] !== 201);
   });
   await t.test('a question that gets no answer is asked again', async () => {
     side.deaf = 1;
@@ -422,7 +428,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   });
   await t.test('nothing that isn’t offered can be sent', async () => {
     const before = side.heard.length;
-    for (const a of ['/headamp/000/gain', '/headamp/000/phantom', '/headamp/033/phantom', '/headamp/177/phantom', '/grp/01/preamp/trim', '/bus/01/mix/17/pre', '/ch/01/mix/17/pre', '/-stat/solosw/92', '/main/st/grp/dca', '/ch/01/dyn/type', '/dca/1/config/name', '/fxrtn/01/dyn/on', '/grp/01/config/source', '/dca/1/config/color', '/fx/1/type', '/-snap/01/name', '/config/talk/phantom', '/fx/1/par/SMR/25']) page.press(a, 1);
+    for (const a of ['/ch/01/config/linked', '/headamp/000/gain', '/headamp/000/phantom', '/headamp/033/phantom', '/headamp/177/phantom', '/grp/01/preamp/trim', '/bus/01/mix/17/pre', '/ch/01/mix/17/pre', '/-stat/solosw/92', '/main/st/grp/dca', '/ch/01/dyn/type', '/dca/1/config/name', '/fxrtn/01/dyn/on', '/grp/01/config/source', '/dca/1/config/color', '/fx/1/type', '/-snap/01/name', '/config/talk/phantom', '/fx/1/par/SMR/25']) page.press(a, 1);
     page.press(GATE, 'x'); page.press(NAME, 5); page.press(TYPE, 7);
     page.send({ set: [[GATE, 0]], t: page.stamp - 1500 });
     await sleep(600);

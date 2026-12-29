@@ -37,6 +37,8 @@ enum Kind {
     Delay(&'static str),
     Talk,
     GateMode,
+    /// What a recorder does, as the page counts it: stop, pause, play, record, error. It is read where the row says. Orders go to this address, in these words, and an empty one is never sent.
+    Does([&'static str; 5], &'static str, [&'static str; 4]),
     /// As it is.
     Number,
 }
@@ -75,6 +77,11 @@ const MODELS: [(&str, &[&str]); 4] = [
 ];
 const RATIOS: [&str; 17] =
     ["1.1", "1.2", "1.3", "1.5", "1.7", "2.0", "2.5", "3.0", "3.5", "4.0", "5.0", "6.0", "8.0", "10", "20", "50", "100"];
+/// What a channel goes through first: G gate, E EQ, D compressor, I insert 1.
+const ORDERS: [&str; 24] = [
+    "GEDI", "GEID", "GIED", "IGED", "GDEI", "GDIE", "GIDE", "IGDE", "EGDI", "EGID", "EIGD", "IEGD", "EDGI", "EDIG", "EIDG", "IEDG", "DEGI", "DEIG", "DIEG", "IDEG",
+    "DGEI", "DGIE", "DIGE", "IDGE",
+];
 const SLOPES: [&str; 10] = ["BW6", "BW12", "BS12", "LR12", "BW18", "BW24", "BS24", "LR24", "BW48", "LR48"];
 /// In the order of `gate/mode` on the page. The fifth is another model.
 const GATES: [&str; 6] = ["1:2", "1:3", "1:4", "gate", "", "1:1.5"];
@@ -196,6 +203,8 @@ fn table() -> Table {
                 at("delay/on", "dly/on", Switch);
                 at("delay/time", "dly", Delay("mode"));
             }
+            at("mix/width", "wid", lin(-150.0, 150.0));
+            at("preamp/balance", "in/set/bal", lin(-9.0, 9.0));
             at("preamp/trim", "in/set/trim", lin(-18.0, 18.0));
             at("preamp/invert", "in/set/inv", Switch);
             let slots = list(&["NONE", "FX1", "FX2", "FX3", "FX4", "FX5", "FX6", "FX7", "FX8", "FX9", "FX10", "FX11", "FX12", "FX13", "FX14", "FX15", "FX16"]);
@@ -218,11 +227,35 @@ fn table() -> Table {
                     at(&format!("mix/{s:02}/type"), &format!("send/{s}/mode"), list(&["PRE", "POST", "GRP"]));
                     at(&format!("mix/{s:02}/pan"), &format!("send/{s}/pan"), lin(-100.0, 100.0));
                 }
-            } else if theirs != "mtx" {
-                for s in 1..=8 {
-                    at(&format!("mtx/{s:02}/level"), &format!("send/MX{s}/lvl"), Level);
-                    at(&format!("mtx/{s:02}/on"), &format!("send/MX{s}/on"), Switch);
+            }
+            for s in (1..=16).filter(|s| theirs == "bus" && *s != n) {
+                at(&format!("mix/{s:02}/level"), &format!("send/{s}/lvl"), Level);
+                at(&format!("mix/{s:02}/on"), &format!("send/{s}/on"), Switch);
+                at(&format!("mix/{s:02}/pre"), &format!("send/{s}/pre"), Switch);
+            }
+            for s in (1..=8).filter(|_| theirs != "mtx") {
+                at(&format!("mtx/{s:02}/level"), &format!("send/MX{s}/lvl"), Level);
+                at(&format!("mtx/{s:02}/on"), &format!("send/MX{s}/on"), Switch);
+                if input {
+                    at(&format!("mtx/{s:02}/type"), &format!("send/MX{s}/mode"), list(&["PRE", "POST", "GRP"]));
+                    at(&format!("mtx/{s:02}/pan"), &format!("send/MX{s}/pan"), lin(-100.0, 100.0));
+                } else {
                     at(&format!("mtx/{s:02}/pre"), &format!("send/MX{s}/pre"), Switch);
+                }
+            }
+            if theirs == "aux" {
+                // Its compressor is one fixed kind, with controls of its own.
+                for (page, desk, kind) in [
+                    ("on", "on", Switch),
+                    ("thr", "thr", lin(-36.0, 12.0)),
+                    ("depth", "depth", lin(0.0, 20.0)),
+                    ("fast", "fast", Switch),
+                    ("peak", "peak", Switch),
+                    ("gain", "ingain", lin(0.0, 100.0)),
+                    ("reduce", "cpeak", lin(0.0, 100.0)),
+                    ("limit", "cmode", list(&["COMP", "LIM"])),
+                ] {
+                    at(&format!("combo/{page}"), &format!("dyn/{desk}"), kind);
                 }
             }
             if theirs == "ch" {
@@ -235,6 +268,7 @@ fn table() -> Table {
                 at("preamp/lpf", "flt/hcf", log(50.0, 20000.0));
                 at("preamp/lpslope", "flt/hcs", list(&["6", "12"]));
                 at("preamp/toolon", "flt/tf", Switch);
+                at("config/order", "proc", list(&ORDERS));
             }
             put(format!("/-stat/solosw/{solo:02}"), format!("{d}/$solo"), Solo, None, false);
             if input {
@@ -263,7 +297,14 @@ fn table() -> Table {
                     put(format!("{p}/{page}"), format!("{d}/{part}/{desk}"), kind, Some((format!("{d}/{part}/mdl"), models)), false);
                 };
                 match *part {
-                    "flt" => on(&["TILT"], "preamp/tilt", "tilt", lin(-6.0, 6.0)),
+                    "flt" => {
+                        on(&["TILT"], "preamp/tilt", "tilt", lin(-6.0, 6.0));
+                        on(&["MAX"], "preamp/maxlow", "low", lin(0.0, 100.0));
+                        on(&["MAX"], "preamp/maxproc", "proc", lin(0.0, 100.0));
+                        on(&["AP1"], "preamp/ap1f", "freq", log(100.0, 10000.0));
+                        on(&["AP2"], "preamp/ap2f", "f", log(100.0, 10000.0));
+                        on(&["AP2"], "preamp/ap2q", "q", log(0.442, 10.0));
+                    }
                     "gate" => {
                         const BOTH: &[&str] = &["GATE", "DUCK"];
                         on(BOTH, "gate/thr", "thr", lin(-80.0, 0.0));
@@ -289,6 +330,11 @@ fn table() -> Table {
                         on(BOTH, "dyn/auto", "auto", Switch);
                     }
                     _ => {
+                        // The other models have a mix of their own, among their controls.
+                        on(&["STD"], "eq/mix", "mix", lin(0.0, 125.0));
+                        if !input {
+                            on(&["STD"], "eq/tilt", "tilt", lin(-6.0, 6.0));
+                        }
                         let last = if input { 6 } else { 8 };
                         for b in 1..=last {
                             let (key, kind, freq) = match b {
@@ -378,10 +424,49 @@ fn table() -> Table {
     for n in 1..=16 {
         at(format!("/fx/{n}/type"), format!("/fx/{n}/mdl"), List(models_for(n)));
     }
+    at("/-stat/rec/state".into(), "/rec/$actstate".into(), Does(["STOP", "PAUSE", "", "REC", "ERROR"], "/rec/$action", ["STOP", "PAUSE", "", "REC"]));
+    at("/config/rec/resolution".into(), "/rec/resolution".into(), list(&["16", "24"]));
+    at("/config/rec/channels".into(), "/rec/channels".into(), list(&["2", "4"]));
+    at("/-stat/play/state".into(), "/play/$actstate".into(), Does(["STOP", "PAUSE", "PLAY", "", "ERROR"], "/play/$action", ["STOP", "PAUSE", "PLAY", ""]));
+    at("/config/play/repeat".into(), "/play/repeat".into(), Switch);
+    for n in 1..=2 {
+        let (page, desk) = (format!("/-stat/card{n}"), format!("/cards/wlive/{n}"));
+        at(format!("{page}/state"), format!("{desk}/$stat/state"), Does(["STOP", "PPAUSE", "PLAY", "REC", ""], CONTROL[n - 1], ["STOP", "PPAUSE", "PLAY", "REC"]));
+        at(format!("/config/card{n}/tracks"), format!("{desk}/cfg/rectracks"), list(&["32", "16", "8"]));
+        at(format!("/config/card{n}/mode"), format!("{desk}/cfg/playmode"), list(&["PLAY", "A->B", "LOOP"]));
+    }
+    for (page, desk, kind) in RECORDERS_SHOWN {
+        put(page.to_string(), desk.to_string(), kind.clone(), None, true);
+    }
+    for n in 1..=2 {
+        for (page, desk, kind) in [
+            ("time", "etime", Number),
+            ("length", "sessionlen", Number),
+            ("ready", "sdstate", list(&["NONE", "READY", "PROTECT", "ERASE", "ERROR"])),
+            ("sessions", "sessions", Number),
+            ("session", "sessionpos", Number),
+            ("markers", "markers", Number),
+            ("marker", "markerpos", Number),
+            ("error", "errormessage", Text(32)),
+        ] {
+            put(format!("/-stat/card{n}/{page}"), format!("/cards/wlive/{n}/$stat/{desk}"), kind, None, true);
+        }
+    }
     put("/config/alt".into(), "/io/altsw".into(), Switch, None, true);
     put(WANTED.into(), NEXT_SCENE.into(), Number, None, true);
     t
 }
+/// Of the USB recorder and player: what is only looked at.
+const RECORDERS_SHOWN: &[(&str, &str, Kind)] = &[
+    ("/-stat/rec/time", "/rec/$time", Number),
+    ("/-stat/rec/file", "/rec/$actfile", Text(256)),
+    ("/-stat/play/time", "/play/$pos", Number),
+    ("/-stat/play/length", "/play/$total", Number),
+    ("/-stat/play/song", "/play/$song", Text(64)),
+    ("/-stat/play/file", "/play/$actfile", Text(256)),
+];
+const CONTROL: [&str; 2] = ["/cards/wlive/1/$ctl/control", "/cards/wlive/2/$ctl/control"];
+
 /// The lowest or highest EQ band's type. The page has one list for all bands: bell, low shelf, high shelf, low cut, high cut, and the crossover slopes.
 fn shelf(strip: &str, high: bool) -> Kind {
     let mut names = if high { vec!["PEQ", "", "SHV", "", "CUT"] } else { vec!["PEQ", "SHV", "", "CUT", ""] };
@@ -475,6 +560,7 @@ impl Kind {
                 Val::Int(names.iter().position(|n| !n.is_empty() && same(n))? as i32)
             }
             Number => Val::Int(said.number()? as i32),
+            Does(states, ..) => Val::Int(states.iter().position(|s| !s.is_empty() && s.eq_ignore_ascii_case(&said.text))? as i32),
             Text(_) => Val::Text(said.text.clone()),
             Colour => Val::Int(*SEEN_AS.get((said.number()? as usize).checked_sub(1)?).unwrap_or(&7)),
             _ => return None,
@@ -652,7 +738,11 @@ impl Desk for Wing {
     }
     /// The subscription lasts 10 seconds. Another program may have taken it, so it is asked for more often than that needs.
     fn keep_alive(&self) -> Vec<Vec<u8>> {
-        ["/*s", "/cfg/solo/mode", "/io/altsw", SCENE].map(|a| osc::message(a, vec![])).to_vec()
+        // What the recorders do is asked again, so that a lost message can't leave the page saying that it records. Nor is it known if the desk tells the time by itself.
+        let shown = RECORDERS_SHOWN.iter().map(|(_, desk, _)| desk.to_string()).chain(["/rec/$actstate".into(), "/play/$actstate".into()]);
+        let cards = (1..3).flat_map(|n| ["state", "etime", "sdstate", "sessions", "sessionpos", "sessionlen", "markers", "markerpos"].map(|k| format!("/cards/wlive/{n}/$stat/{k}")));
+        let must = ["/*s", "/cfg/solo/mode", "/io/altsw", SCENE].map(String::from);
+        must.into_iter().chain(shown).chain(cards).map(|a| osc::message(&a, vec![])).collect()
     }
     /// Only which models are loaded, because without that the rest of a section can't be read. Everything else is asked for when it is shown.
     fn read_all(&self) -> Vec<Vec<u8>> {
@@ -681,6 +771,10 @@ impl Desk for Wing {
             (Patch(group, number, outputs), Val::Int(i)) => source_name(*i, *outputs).map(|(g, n)| one(&desk, osc::text(format!("{group}={g},{number}={n}")))).into_iter().collect(),
             (Delay(unit), Val::Float(f)) => vec![one(&desk, osc::text(format!("{unit}=MS,dly={:.1}", 0.5 + 499.5 * f)))],
             (Talk, Val::Int(bits)) => vec![one(&desk, osc::text(talks().enumerate().map(|(i, n)| format!("{n}={}", bits >> i & 1)).collect::<Vec<_>>().join(",")))],
+            (Does(_, to, orders), Val::Int(i)) => {
+                let order = usize::try_from(*i).ok().and_then(|i| orders.get(i)).filter(|o| !o.is_empty());
+                order.map(|o| one(to, osc::text(*o))).into_iter().collect()
+            }
             (GateMode, Val::Int(4)) if self.is(&format!("{desk}/mdl"), "GATE") => vec![one(&format!("{desk}/mdl"), osc::text("DUCK"))],
             (GateMode, Val::Int(_)) => {
                 let Some(ratio) = list(&GATES).arg(v) else { return vec![] };
@@ -744,7 +838,30 @@ impl Desk for Wing {
         16
     }
     /// {"snap": ["load", 5]}. The desk is first told the number and then to go, so a lost number would load another scene. That is why it must be read back.
+    /// Also for the recorders: {"play": ["usb", "skip", 1]} or -1, {"play": ["card1", "session", 3]}, {"play": ["card2", "marker", 5]} and {"play": ["card1", "mark"]}, which sets a marker.
     fn order(&self, v: &Value) -> Option<Order> {
+        if let Some(what) = v["play"][0].as_str() {
+            let (op, n) = (v["play"][1].as_str()?, v["play"][2].as_i64());
+            let (addr, arg, again) = if what == "usb" {
+                let to = match (op, n) {
+                    ("skip", Some(1)) => "NEXT",
+                    ("skip", Some(-1)) => "PREV",
+                    _ => return None,
+                };
+                ("/play/$action".to_string(), osc::text(to), vec!["/-stat/play/state".into(), "/-stat/play/song".into(), "/-stat/play/file".into(), "/-stat/play/length".into()])
+            } else {
+                let card = ["card1", "card2"].iter().position(|c| *c == what)? + 1;
+                let numbered = n.filter(|n| (1..=100).contains(n)).map(|n| n as i32);
+                let (name, arg) = match op {
+                    "session" => ("opensession", numbered?),
+                    "marker" => ("gotomarker", numbered?),
+                    "mark" => ("setmarker", 1),
+                    _ => return None,
+                };
+                (format!("/cards/wlive/{card}/$ctl/{name}"), OscType::Int(arg), ["session", "length", "markers", "marker", "time"].map(|k| format!("/-stat/card{card}/{k}")).to_vec())
+            };
+            return Some(Order { first: vec![], send: vec![osc::message(&addr, vec![arg])], only_if: None, then: Then::ReadAgain(again) });
+        }
         let n = v["snap"][1].as_i64().filter(|n| v["snap"][0] == "load" && (1..1000).contains(n))?;
         Some(Order {
             first: vec![osc::message(NEXT_SCENE, vec![OscType::Int(n as i32)])],
@@ -1091,12 +1208,26 @@ mod tests {
     #[test]
     fn only_mix_settings_can_be_written() {
         let w = Wing::default();
+        let recorder = |r: &Row| ["/rec/", "/play/", "/cards/wlive/"].iter().any(|p| r.desk.starts_with(p));
         for a in ["/$syscfg/tcplock", "/$ctl/OSC/ronly", "/ch/1/fdr", "/ch/41/mix/fader", "/config/alt", "/ch/01/config/autoalt", "/cfg/solo/mode", "/config/solo/mode", "/io/altsw", "/", "", "/dca/17/on"] {
             assert!(!w.writable(a), "{a}");
         }
         assert!(w.readable("/config/alt") && w.readable("/ch/01/config/autoalt") && !w.readable("/config/solo/mode"));
         assert!(TABLE.rows.iter().all(|r| plain_address(&r.page) && r.page.len() < 48));
-        assert!(TABLE.rows.iter().all(|r| ["/ch/", "/aux/", "/bus/", "/main/", "/mtx/", "/dca/", "/mgrp/", "/fx/", "/io/", "/cfg/"].iter().any(|p| r.desk.starts_with(p)) || (r.fixed && r.desk == NEXT_SCENE)));
+        assert!(TABLE.rows.iter().all(|r| ["/ch/", "/aux/", "/bus/", "/main/", "/mtx/", "/dca/", "/mgrp/", "/fx/", "/io/", "/cfg/"].iter().any(|p| r.desk.starts_with(p)) || (r.fixed && r.desk == NEXT_SCENE) || recorder(r)));
+        // Of the recorders only this can be set. Never a new file, deleting or formatting.
+        let can: Vec<_> = TABLE.rows.iter().filter(|r| recorder(r) && !r.fixed).map(|r| r.page.as_str()).collect();
+        let cards = (1..3).flat_map(|n| [format!("/-stat/card{n}/state"), format!("/config/card{n}/tracks"), format!("/config/card{n}/mode")]);
+        let want: Vec<_> = ["/-stat/rec/state", "/config/rec/resolution", "/config/rec/channels", "/-stat/play/state", "/config/play/repeat"].map(String::from).into_iter().chain(cards).collect();
+        assert_eq!(can, want);
+        assert_eq!(sent(&w, "/-stat/rec/state", Val::Int(3)), [msg("/rec/$action", osc::text("REC"))]);
+        assert_eq!(sent(&w, "/-stat/card2/state", Val::Int(1)), [msg("/cards/wlive/2/$ctl/control", osc::text("PPAUSE"))]);
+        for (a, n) in [("/-stat/rec/state", 2), ("/-stat/rec/state", 4), ("/-stat/play/state", 3), ("/-stat/card1/state", 4), ("/-stat/card1/state", -1)] {
+            assert!(sent(&w, a, Val::Int(n)).is_empty(), "{a} {n}");
+        }
+        for bad in [json!(["card1", "deletesession", 1]), json!(["card1", "formatsdcard", 1]), json!(["usb", "NEWFILE", 1]), json!(["card1", "session", 0]), json!(["card3", "session", 1])] {
+            assert!(w.order(&json!({ "play": bad })).is_none(), "{bad}");
+        }
     }
 
     #[test]

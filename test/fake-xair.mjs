@@ -77,7 +77,7 @@ function settings(model) {
   for (const n of count(6)) put(`/routing/aux/${n2(n)}`, { src: i(25 + n, 55), pos: i(10, 10) });
   for (const n of count(16)) put(`/routing/p16/${n2(n)}`, { src: i(n - 1, 55), pos: i(10, 10) });
   for (const n of count(18)) put(`/routing/usb/${n2(n)}`, { src: i(n - 1, 37), pos: i(0, 10) });
-  for (const n of count(64)) d[`/-snap/${n2(n)}/name`] = s('', 31);
+  for (const n of count(64)) put(`/-snap/${n2(n)}`, { name: s('', 31), scope: s('+'.repeat(59), 59) });
   put('/-snap', { index: i(1, 64), name: s('', 31) });
   // Only these three have a recorder. The others record through their audio interface.
   if (/12|16/.test(model)) { put('/-stat/tape', { state: i(0, 6), file: s('', 64), etime: i(0, 1e6), rtime: i(0, 1e6) }); d['/-stat/usbmounted'] = sw(1); }
@@ -120,16 +120,19 @@ export function fakeXair({ model = 'XR18', host = '127.0.0.1', port = 10024, ech
     if (mute && !desk['/-prefs/hardmute'].v) for (const k of Object.keys(desk)) if (k.endsWith('/grp/mute') && desk[k].v & (1 << (mute[1] - 1))) me.change(k.replace('grp/mute', 'mix/on'), 1 - desk[a].v);
     if (a.startsWith('/-stat/solosw/')) { const any = +count(54).some((n) => desk[`/-stat/solosw/${n2(n)}`].v); if (desk['/-stat/solo'].v !== any) me.change('/-stat/solo', any); }
   }
+  /** Which of the 59 parts a setting belongs to: a strip, and a kind of setting. Only for the ones the test uses: everything else counts as the whole mixer's configuration. */
+  const partsOf = (a) => { const [, n, what] = a.match(/^\/ch\/(\d\d)\/mix\/(fader|on)$/) ?? []; return n ? [n - 1, what === 'on' ? 56 : 55] : [58]; };
   const kept = (a) => !/^\/-(snap|stat|prefs)/.test(a);
   const snap = {
-    save(n) { stored[n] = Object.fromEntries(Object.entries(desk).filter(([a]) => kept(a)).map(([a, o]) => [a, { ...o }])); tellAll(osc('/-snap/save', 'i', 0)); me.change(`/-snap/${n2(n)}/name`, desk['/-snap/name'].v); me.change('/-snap/index', n); },
+    save(n) { stored[n] = Object.fromEntries(Object.entries(desk).filter(([a]) => kept(a)).map(([a, o]) => [a, { ...o }])); tellAll(osc('/-snap/save', 'i', 0)); me.change(`/-snap/${n2(n)}/name`, desk['/-snap/name'].v); me.change('/-snap/index', n); stored[n].scope = desk[`/-snap/${n2(n)}/scope`].v; },
     load(n) {
       tellAll(osc('/-snap/load', 'i', 0));
       if (!stored[n]) return;
-      for (const [a, o] of Object.entries(stored[n])) if (desk[a].v !== o.v || desk[a].t !== o.t) { desk[a] = { ...o }; tellAll(value(a)); }
+      const { scope, ...all } = stored[n], now = desk[`/-snap/${n2(n)}/scope`].v;
+      for (const [a, o] of Object.entries(all)) if (partsOf(a).every((i) => scope[i] === '+' && now[i] === '+') && (desk[a].v !== o.v || desk[a].t !== o.t)) { desk[a] = { ...o }; tellAll(value(a)); }
       me.change('/-snap/index', n); me.change('/-snap/name', desk[`/-snap/${n2(n)}/name`].v);
     },
-    delete(n) { delete stored[n]; tellAll(osc('/-snap/delete', 'i', 0)); me.change(`/-snap/${n2(n)}/name`, ''); },
+    delete(n) { delete stored[n]; tellAll(osc('/-snap/delete', 'i', 0)); me.change(`/-snap/${n2(n)}/name`, ''); me.change(`/-snap/${n2(n)}/scope`, '+'.repeat(59)); },
   };
   udp.on('message', (b, from) => {
     if (me.silent || (me.lose && Math.random() < me.lose)) return;

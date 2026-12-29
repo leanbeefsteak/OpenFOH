@@ -17,7 +17,7 @@ impl Desk for XAir {
         vec![osc::message("/xinfo", vec![])]
     }
     fn keep_alive(&self) -> Vec<Vec<u8>> {
-        let sets = [1, 3, 4, 6].map(|set| osc::message("/meters", vec![osc::text(format!("/meters/{set}"))]));
+        let sets = [1, 3, 4, 6, 7].map(|set| osc::message("/meters", vec![osc::text(format!("/meters/{set}"))]));
         // What the recorder does is asked again, so that a lost message can't leave the page saying that it records.
         ["/xremote", osc::TAPE].map(|a| osc::message(a, vec![])).into_iter().chain(sets).collect()
     }
@@ -49,7 +49,7 @@ impl Desk for XAir {
         a == osc::TAPE || plain_address(a) && OK.iter().any(|p| a.starts_with(p))
     }
     fn readable(&self, a: &str) -> bool {
-        self.writable(a) || a == "/-prefs/hardmute" || a == "/-snap/index" || osc::TAPE_SHOWN.contains(&a) || snapshot_name(a)
+        self.writable(a) || a == "/-prefs/hardmute" || a == "/-snap/index" || osc::TAPE_SHOWN.contains(&a) || snapshot_field(a)
     }
     fn longest_name(&self) -> usize {
         16
@@ -63,18 +63,31 @@ impl Desk for XAir {
         changed.starts_with("/config/mute/") && other.ends_with("/mix/on")
     }
     /// Snapshots 1 to 64: {"snap": ["load", 5]}, {"snap": ["save", 5, "name"]}, {"snap": ["delete", 5]}. The name goes first, then the order itself.
+    /// Load and save can end with a scope: which parts of the snapshot take part, as 59 times + or -. The mixer keeps that per number, so it is set and read back before the order goes.
     fn order(&self, v: &Value) -> Option<Order> {
         let (n, orders) = snapshot_message(v)?;
         let then = if orders[0].0 == LOAD { Then::Reload { hold: true } } else { Then::ReadAgain(vec![format!("/-snap/{n:02}/name"), "/-snap/index".into()]) };
-        Some(Order { first: vec![], send: orders.into_iter().map(|(a, arg)| osc::message(a, vec![arg])).collect(), only_if: None, then })
+        let scope = match v["snap"][0].as_str()? {
+            "load" => &v["snap"][2],
+            _ => &v["snap"][3],
+        };
+        let mut first = vec![];
+        let mut only_if = None;
+        if !scope.is_null() {
+            let text = scope.as_str().filter(|s| s.len() == 59 && s.contains('+') && s.bytes().all(|b| b == b'+' || b == b'-'))?;
+            let at = format!("/-snap/{n:02}/scope");
+            first.push(osc::message(&at, vec![osc::text(text)]));
+            only_if = Some((at, scope.clone()));
+        }
+        Some(Order { first, send: orders.into_iter().map(|(a, arg)| osc::message(a, vec![arg])).collect(), only_if, then })
     }
 }
 
 const LOAD: &str = "/-snap/load";
 
-/// /-snap/07/name. The neighbouring /-snap/load, save and delete are orders and never settings.
-fn snapshot_name(a: &str) -> bool {
-    a.strip_prefix("/-snap/").and_then(|s| s.strip_suffix("/name")).is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()))
+/// /-snap/07/name and /-snap/07/scope. The neighbouring /-snap/load, save and delete are orders and never settings.
+fn snapshot_field(a: &str) -> bool {
+    a.strip_prefix("/-snap/").and_then(|s| s.strip_suffix("/name").or(s.strip_suffix("/scope"))).is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn snapshot_message(v: &Value) -> Option<(i32, Vec<(&'static str, OscType)>)> {
@@ -112,6 +125,19 @@ mod tests {
     #[test]
     fn a_mute_group_reads_the_mutes_again() {
         assert!(XAir.also_changes("/config/mute/1", "/ch/01/mix/on") && !XAir.also_changes("/config/mute/1", "/ch/01/mix/fader") && !XAir.also_changes("/ch/01/mix/on", "/ch/02/mix/on"));
+    }
+
+    #[test]
+    fn a_scope_is_set_first_and_must_be_whole() {
+        let some = format!("{}{}", "+".repeat(40), "-".repeat(19));
+        let order = |v: Value| XAir.order(&json!({ "snap": v }));
+        let load = order(json!(["load", 5, some])).unwrap();
+        assert_eq!((osc::parse(&load.first[0]).unwrap().addr.as_str(), load.only_if), ("/-snap/05/scope", Some(("/-snap/05/scope".into(), json!(some)))));
+        assert_eq!(order(json!(["save", 5, "A", some])).unwrap().first.len(), 1);
+        assert!(order(json!(["load", 5])).unwrap().first.is_empty());
+        for bad in [json!("+"), json!("-".repeat(59)), json!("+".repeat(60)), json!(format!("{}x", "+".repeat(58))), json!(5)] {
+            assert!(order(json!(["load", 5, bad])).is_none(), "{bad}");
+        }
     }
 
     #[test]

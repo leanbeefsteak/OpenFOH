@@ -7,6 +7,9 @@ use serde_json::Value;
 /// The recorder of the X-LIVE card: 0 stop, 1 pause, 2 play, 3 record.
 const CARD: &str = "/-stat/urec/state";
 const CARD_SHOWN: [&str; 5] = ["/-stat/urec/etime", "/-urec/sd1state", "/-urec/sd2state", "/-urec/sd1info", "/-urec/sd2info"];
+/// The folder that is open on the USB stick. The names in it mean something else once another one is opened.
+const STICK: [&str; 2] = ["/-usb/path", "/-usb/dir/maxpos"];
+const CARD_AT: [&str; 5] = ["/-urec/sessionmax", "/-urec/sessionpos", "/-urec/sessionlen", "/-urec/markermax", "/-urec/markerpos"];
 const CUES: &str = "/-show/showfile/cue/";
 
 pub struct X32;
@@ -22,9 +25,9 @@ impl Desk for X32 {
         vec![osc::message("/xinfo", vec![])]
     }
     fn keep_alive(&self) -> Vec<Vec<u8>> {
-        let sets = [1, 2, 3, 9, 15].map(|set| osc::message("/meters", vec![osc::text(format!("/meters/{set}")), OscType::Int(0), OscType::Int(0), OscType::Int(1)]));
+        let sets = [1, 2, 3, 9, 15, 16].map(|set| osc::message("/meters", vec![osc::text(format!("/meters/{set}")), OscType::Int(0), OscType::Int(0), OscType::Int(1)]));
         // What the recorders do is asked again, so that a lost message can't leave the page saying that it records.
-        ["/xremote", osc::TAPE, CARD].map(|a| osc::message(a, vec![])).into_iter().chain(sets).collect()
+        ["/xremote", osc::TAPE, CARD].into_iter().chain(STICK).chain(CARD_AT).map(|a| osc::message(a, vec![])).chain(sets).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
         Some(osc::message(addr, vec![]))
@@ -53,6 +56,7 @@ impl Desk for X32 {
             "/add" => vec![done("add")],
             "/delete" => vec![done("delete")],
             "/rename" => vec![done("rename")],
+            "/meters/16" => osc::automix_gain(&msg).into_iter().collect(),
             a if a.starts_with("/meters/") => osc::meters(msg, 0).into_iter().collect(),
             _ => osc::setting(msg).into_iter().collect(),
         })
@@ -60,14 +64,15 @@ impl Desk for X32 {
     /// Only mix parameters, scene safes, what a cue loads, which strip the spectrum analyser listens to, and what the recorders do.
     /// Leaves out scene load/delete, console preferences and shutdown. Also choosing a file on the stick, because that loads it if it is a scene.
     fn writable(&self, a: &str) -> bool {
-        const OK: [&str; 14] = [
+        const OK: [&str; 15] = [
             "/ch/", "/auxin/", "/fxrtn/", "/bus/", "/mtx/", "/main/", "/dca/", "/fx/", "/config/", "/outputs/", "/headamp/",
-            "/-stat/solosw/", "/-stat/talk/", "/-show/showfile/show/",
+            "/-stat/solosw/", "/-stat/talk/", "/-stat/osc/", "/-show/showfile/show/",
         ];
         ["/-stat/rtasource", osc::TAPE, CARD].contains(&a) || cue_setting(a).is_some() || plain_address(a) && OK.iter().any(|p| a.starts_with(p)) && a != "/-show/showfile/show/name"
     }
     fn readable(&self, a: &str) -> bool {
-        self.writable(a) || a == "/-prefs/hardmute" || osc::TAPE_SHOWN.contains(&a) || CARD_SHOWN.contains(&a) || plain_address(a) && (a.starts_with("/-ha/") || a.starts_with("/-show/showfile/"))
+        self.writable(a) || a == "/-prefs/hardmute" || osc::TAPE_SHOWN.contains(&a) || CARD_SHOWN.contains(&a) || STICK.contains(&a) || CARD_AT.contains(&a)
+            || plain_address(a) && ["/-ha/", "/-show/showfile/", "/-usb/dir/", "/-urec/session/", "/-urec/marker/", "/-libs/"].iter().any(|p| a.starts_with(p))
     }
     fn longest_name(&self) -> usize {
         12
@@ -78,9 +83,28 @@ impl Desk for X32 {
         if changed.starts_with("/config/mute/") {
             return other.ends_with("/mix/on");
         }
+        if STICK.contains(&changed) {
+            return other.starts_with("/-usb/dir/") && other.ends_with("/name");
+        }
+        if changed == CARD_AT[1] || changed == CARD_AT[3] {
+            return other.starts_with("/-urec/marker/"); // another recording has other markers
+        }
+        if changed == CARD_AT[0] {
+            return other.starts_with("/-urec/session/");
+        }
         (changed.ends_with("/config/source") || changed.starts_with("/config/routing/") || changed.starts_with("/config/userrout/in/")) && other.starts_with("/-ha/")
     }
     fn order(&self, v: &Value) -> Option<Order> {
+        if let Some((addr, arg, only_if)) = play_message(&v["play"]) {
+            return Some(Order { first: vec![], send: vec![osc::message(addr, vec![OscType::Int(arg)])], only_if, then: Then::ReadAgain(CARD_AT.map(String::from).to_vec()) });
+        }
+        if let Some((from, slot, to)) = preset_copy(&v["copy"]) {
+            let send = vec![osc::message("/copy", vec![osc::text(slot.0), OscType::Int(from), OscType::Int(to)])];
+            let at = |n| format!("/-libs/{}/{n:03}", slot.1);
+            // Also the place before it: if the mixer counts from 1 after all, the copy is there, and the page must show it.
+            let again = [to, to + 1].into_iter().filter(|n| *n > 0).flat_map(|n| [format!("{}/name", at(n)), format!("{}/hasdata", at(n))]).collect();
+            return Some(Order { first: vec![], send, only_if: Some((format!("{}/hasdata", at(to + 1)), Value::from(0))), then: Then::ReadAgain(again) });
+        }
         if let Some((addr, args)) = recall_message(&v["recall"]) {
             let only_if = (addr == GO_CUE).then(|| cue_check(v["recall"][1].as_i64(), &v["numb"]));
             return Some(Order { first: vec![], send: vec![osc::message(addr, args)], only_if, then: Then::Reload { hold: false } });
@@ -113,11 +137,36 @@ impl Desk for X32 {
 /// The position of a cue in /-show/showfile/cue/004/scene and the like. "bit" is the mixer's word for a cue's snippet.
 fn cue_setting(a: &str) -> Option<&str> {
     let (n, k) = a.strip_prefix(CUES)?.split_once('/')?;
-    (n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit()) && ["skip", "scene", "bit"].contains(&k)).then_some(n)
+    (n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit()) && ["skip", "scene", "bit", "miditype", "midichan", "midipara1", "midipara2"].contains(&k)).then_some(n)
 }
 /// Is the cue the browser means still at this position?
 fn cue_check(n: Option<i64>, numb: &Value) -> (String, Value) {
     (format!("{CUES}{:03}/numb", n.unwrap_or(-1)), numb.clone())
+}
+
+/// For the recorders: {"play": ["usb", "skip", 1]} or -1, {"play": ["usb", "file", 6, "Candy.wav"]}, {"play": ["card", "session", 2]}, {"play": ["card", "marker", 3]} and {"play": ["card", "mark"]}, which sets a marker.
+/// Choosing a file on the stick also does what the file is for, so a scene would load. That is why it must be a recording, and still be the one the person saw.
+fn play_message(v: &Value) -> Option<(&'static str, i32, Option<(String, Value)>)> {
+    let n = v[2].as_i64().and_then(|n| i32::try_from(n).ok());
+    let upto = |most| n.filter(|n| (1..=most).contains(n));
+    match (v[0].as_str()?, v[1].as_str()?) {
+        ("usb", "skip") => Some(("/-action/playtrack", n.filter(|n| [-1, 1].contains(n))?, None)),
+        ("usb", "file") => {
+            let (n, name) = (upto(999)?, v[3].as_str().filter(|s| s.to_ascii_lowercase().ends_with(".wav"))?);
+            Some(("/-action/recselect", n, Some((format!("/-usb/dir/{n:03}/name"), Value::from(name)))))
+        }
+        ("card", "session") => Some(("/-action/selsession", upto(100)?, None)),
+        ("card", "marker") => Some(("/-action/selmarker", upto(100)?, None)),
+        ("card", "mark") => Some(("/-action/addmarker", 1, None)),
+        _ => None,
+    }
+}
+/// {"copy": ["ch", 5, 7]} copies channel preset 5 to the free place 7. Also "fx" and "r", for routing. The lists count from 1, and the order from 0.
+fn preset_copy(v: &Value) -> Option<(i32, (&'static str, &'static str), i32)> {
+    let kind = [("libchan", "ch"), ("libfx", "fx"), ("librout", "r")].into_iter().find(|(_, k)| v[0] == *k)?;
+    let at = |i: usize| v[i].as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| (1..=100).contains(n)).map(|n| n - 1);
+    let (from, to) = (at(1)?, at(2)?);
+    (from != to).then_some((from, kind, to))
 }
 
 const GO_CUE: &str = "/-action/gocue";
@@ -200,6 +249,12 @@ mod tests {
         for a in ["/ch/01/mix/fader", "/config/routing/OUT/1-4", "/-stat/solosw/01", "/-stat/rtasource", "/-stat/talk/A", "/-show/showfile/show/inputs", "/-show/showfile/cue/012/scene", "/-show/showfile/cue/499/bit"] {
             assert!(X32.writable(a), "{a}");
         }
+        for a in ["/-stat/osc/on", "/config/osc/dest", "/config/tape/autoplay", "/-show/showfile/cue/012/midipara2"] {
+            assert!(X32.writable(a), "{a}");
+        }
+        for a in ["/-usb/path", "/-usb/dir/006/name", "/-urec/session/002/name", "/-urec/marker/001/time", "/-libs/ch/001/name"] {
+            assert!(X32.readable(a) && !X32.writable(a), "{a}");
+        }
         // The recorders: only what they do, and never winding or choosing a file, which could load a scene.
         let to = |a, i| X32.write(a, &Val::Int(i)).len();
         assert!(X32.writable(osc::TAPE) && X32.writable(CARD) && X32.readable("/-stat/tape/file") && X32.readable("/-urec/sd1state"));
@@ -238,6 +293,40 @@ mod tests {
         }
         let is_link = |a| X32.is_link(a);
         assert!(is_link("/config/chlink/1-2") && !is_link("/config/linkcfg/eq") && !is_link("/config/mono/link"));
+    }
+
+    #[test]
+    fn a_file_is_only_played_if_it_is_a_recording_and_still_the_same_one() {
+        let play = |v: Value| play_message(&v);
+        assert_eq!(play(json!(["usb", "file", 6, "Candy.WAV"])), Some(("/-action/recselect", 6, Some(("/-usb/dir/006/name".into(), json!("Candy.WAV"))))));
+        assert_eq!((play(json!(["usb", "skip", -1])), play(json!(["card", "session", 100])), play(json!(["card", "mark"]))), (Some(("/-action/playtrack", -1, None)), Some(("/-action/selsession", 100, None)), Some(("/-action/addmarker", 1, None))));
+        for bad in [
+            json!(["usb", "file", 6, "Main.scn"]), json!(["usb", "file", 6, "[Songs.wav]"]), json!(["usb", "file", 6]), json!(["usb", "file", 0, "a.wav"]), json!(["usb", "file", 1000, "a.wav"]), json!(["usb", "skip", 0]), json!(["usb", "session", 1]),
+            json!(["card", "session", 0]), json!(["card", "marker", 101]), json!(["card", "formatcard", 1]), json!(["card", "delsession", 1]), json!(null),
+        ] {
+            assert_eq!(play(bad.clone()), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_preset_is_only_copied_to_a_free_place() {
+        let order = X32.order(&json!({"copy": ["fx", 5, 7]})).unwrap();
+        assert_eq!((order.only_if, osc::parse(&order.send[0]).unwrap().args), (Some(("/-libs/fx/007/hasdata".into(), json!(0))), vec![OscType::String("libfx".into()), OscType::Int(4), OscType::Int(6)]));
+        for bad in [json!(["ch", 5, 5]), json!(["ch", 0, 5]), json!(["ch", 5, 101]), json!(["mon", 1, 2]), json!(["ch", 1])] {
+            assert!(X32.order(&json!({"copy": bad})).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn automix_gain_becomes_db() {
+        let mut blob = vec![48, 0, 0, 0];
+        blob.extend([0x7f; 44 * 4]);
+        for x in [0i16, -256, -512, 0, 0, 0, 0, -128] {
+            blob.extend(x.to_le_bytes());
+        }
+        let Some(Event::Meters(m)) = X32.decode(&osc::message("/meters/16", vec![OscType::Blob(blob)])).unwrap().pop() else { panic!() };
+        assert_eq!(m[..4], [16, 1, 0, 0]);
+        assert_eq!(m[4..].chunks(2).map(|w| (f32::from(i16::from_le_bytes([w[0], w[1]])) / 25.6).round() / 10.0).collect::<Vec<_>>(), [0.0, -6.0, -12.0, 0.0, 0.0, 0.0, 0.0, -3.0]);
     }
 
     #[test]

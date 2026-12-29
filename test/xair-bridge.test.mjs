@@ -140,6 +140,17 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
     mixer.change(FADER, 0.25);
     await until(() => near(page.v[FADER], 0.25), 'the level for the next snapshot');
     await sleep(1300); // the 0.3 is read back first
+    // Only a part of it: channel 1's fader comes back, and its mute and channel 2 stay as they are.
+    const part = (...on) => Array.from({ length: 59 }, (_, i) => (on.includes(i) ? '+' : '-')).join('');
+    for (const [a, v] of [[FADER, 0.6], [ON, 0], ['/ch/02/mix/fader', 0.7]]) mixer.change(a, v);
+    page.show = undefined;
+    page.send({ snap: ['load', 5, part(0, 55)], t: page.stamp });
+    await until(() => page.show?.ok && near(real(FADER), 0.25), 'the part');
+    assert.deepEqual([real(ON), near(real('/ch/02/mix/fader'), 0.7)], [0, true]);
+    await sleep(2500);
+    page.send({ snap: ['save', 5, 'Soundcheck', '+'.repeat(59)], t: page.stamp }); // or only that part would be saved
+    await until(() => mixer.desk['/-snap/05/scope'].v === '+'.repeat(59), 'the whole mixer');
+    await sleep(300);
     page.send({ snap: ['delete', 5], t: page.stamp });
     await until(() => page.v[NAME] === '' && page.show.done === 'delete', 'the empty slot');
   });
@@ -160,7 +171,7 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
     await sleep(200);
     const before = mixer.wrote.length, unknown = mixer.unknown.size;
     page.send({ snap: ['load', 6], t: page.stamp - 1500 });
-    for (const bad of [['load', 0], ['load', 65], ['format', 1], ['save', 5]]) page.send({ snap: bad, t: page.stamp });
+    for (const bad of [['load', 6, '+'], ['load', 6, '-'.repeat(59)], ['load', 0], ['load', 65], ['format', 1], ['save', 5]]) page.send({ snap: bad, t: page.stamp });
     page.send({ recall: ['scene', 1], t: page.stamp }); page.send({ save: [7, 'a', 'b'], t: page.stamp });
     page.send({ set: [['/-snap/load', 5], [NAME, 'x'], ['/-prefs/name', 'x']], t: page.stamp });
     await sleep(500);

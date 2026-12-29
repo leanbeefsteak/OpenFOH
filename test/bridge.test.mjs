@@ -26,8 +26,13 @@ const desk = { [ON]: ['i', 1], [FADER]: ['f', 0.5], [LOST]: ['i', 1], [PARTNER]:
 // Cues sit in number order, so adding or deleting one moves those after it.
 let cues = [{ numb: 100, name: 'Opening', scene: 1 }, { numb: 200, name: 'Second', scene: -1 }];
 const CUE = '/-show/showfile/cue', SNIPPET = '/-show/showfile/snippet/005', BITS = ['eventtyp', 'channels', 'auxbuses', 'maingrps'];
-const layCues = () => { cues.sort((a, b) => a.numb - b.numb); for (let i = 0; i < 5; i++) for (const [k, t, none] of [['numb', 'i', 0], ['name', 's', ''], ['scene', 'i', -1]]) desk[`${CUE}/00${i}/${k}`] = [t, cues[i]?.[k] ?? none]; };
+const layCues = () => { cues.sort((a, b) => a.numb - b.numb); for (let i = 0; i < 5; i++) for (const [k, t, none] of [['numb', 'i', 0], ['name', 's', ''], ['scene', 'i', -1], ['miditype', 'i', 0], ['midipara1', 'i', 0]]) desk[`${CUE}/00${i}/${k}`] = [t, cues[i]?.[k] ?? none]; };
 layCues();
+const FILES = ['[...]', 'Main.scn', 'Candy.wav'], PRESETS = ['Vocal', 'Kick', '', ''], PRESET = '/-libs/ch', acted = [];
+const layFiles = () => FILES.forEach((name, i) => { desk[`/-usb/dir/00${i + 1}/name`] = ['s', name]; });
+layFiles();
+Object.assign(desk, { '/-usb/path': ['s', '/Show'], '/-usb/dir/maxpos': ['i', FILES.length], '/-stat/osc/on': ['i', 0], '/-urec/sessionmax': ['i', 2], '/-urec/sessionpos': ['i', 1], '/-urec/markermax': ['i', 0] },
+  Object.fromEntries(PRESETS.flatMap((name, i) => [[`${PRESET}/00${i + 1}/name`, ['s', name]], [`${PRESET}/00${i + 1}/hasdata`, ['i', +!!name]]])));
 Object.assign(desk, { [`${SNIPPET}/name`]: ['s', ''], [`${SNIPPET}/hasdata`]: ['i', 0] }, Object.fromEntries(BITS.map((k) => [`${SNIPPET}/${k}`, ['i', 0]])));
 let refuse = false, recalled;
 let loads = 0, quiet = false, takes = 400; // quiet: the mixer does what it is told but its answer to /load gets lost
@@ -50,6 +55,17 @@ udp.on('message', (b, from) => {
     if (kind === 'cue') setTimeout(layCues, 300); // a real mixer needs a moment too
     return reply(osc(addr, 'si', kind, 1));
   }
+  if (addr === '/copy' && readText(b, p)[0] === 'libchan') { // these count from 0, and the list from 1
+    const [, i] = readText(b, p), [from, to] = [b.readInt32BE(i), b.readInt32BE(i + 4)].map((n) => `${PRESET}/00${n + 1}`);
+    for (const k of ['name', 'hasdata']) desk[`${to}/${k}`][1] = desk[`${from}/${k}`][1];
+    return reply(osc('/copy', 'si', 'libchan', 1));
+  }
+  if (addr.startsWith('/-action/') && addr !== '/-action/gocue') {
+    const n = b.readInt32BE(p);
+    acted.push([addr.slice(9), n]);
+    if (addr.endsWith('selsession')) [desk['/-urec/sessionpos'][1], desk['/-urec/markermax'][1]] = [n, 3];
+    return;
+  }
   if (addr === '/copy') { // ,sii: what, from, to
     const [kind, i] = readText(b, p), [from, to] = [b.readInt32BE(i), b.readInt32BE(i + 4)].map((n) => `/-show/showfile/${kind}/${String(n).padStart(3, '0')}`);
     setTimeout(() => { for (const k of ['name', 'hasdata']) desk[`${to}/${k}`][1] = desk[`${from}/${k}`][1]; }, 700); // the answer comes before it is done
@@ -69,7 +85,7 @@ udp.on('message', (b, from) => {
   const own = desk[addr];
   if (!own) return;
   if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p), addr === LINK && own[1] && (desk[PARTNER][1] = desk[FADER][1]); // a desk never echoes a change to its sender
-  if (tags.length > 1 && addr.startsWith(CUE)) cues[+addr.split('/')[4]].scene = own[1];
+  if (tags.length > 1 && addr.startsWith(CUE)) cues[+addr.split('/')[4]][addr.split('/')[5]] = own[1];
   if (tags.length > 1) return;
   if (addr !== LOST || loseReads-- <= 0) reply(osc(addr, ...own));
 });
@@ -105,6 +121,7 @@ test('screen and mixer stay in step', { timeout: 60000 }, async (t) => {
     if (m.reset || m.status?.online) { for (const a in page) delete page[a]; send({ get: Object.keys(desk) }); }
     Object.assign(page, m.v);
   };
+  const get = (...list) => send({ get: list });
   const press = (a, v) => { send({ set: [[a, v]], t: stamp }); page[a] = v; }; // the real page also shows its own change at once
 
   await t.test('a lost reply is asked for again', () => until(() => page[LOST] === 1, 'a value whose first two replies were lost'));
@@ -150,6 +167,41 @@ test('screen and mixer stay in step', { timeout: 60000 }, async (t) => {
     desk[TAPE][1] = 0; // stopped at the mixer, and the message about it got lost
     await until(() => page[TAPE] === 0, 'stopped', 6000);
   });
+  await t.test('only a recording is played from the stick, and only if it is still that file', async () => {
+    const file = '/-usb/dir/003/name';
+    get('/-usb/path', '/-usb/dir/maxpos', file, '/-usb/dir/002/name');
+    await until(() => page[file] === 'Candy.wav' && page['/-usb/dir/002/name'] === 'Main.scn', 'the files');
+    send({ play: ['usb', 'file', 2, 'Main.scn'], t: stamp }); // this would load a scene
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    await until(() => acted.length, 'the file');
+    assert.deepEqual(acted.splice(0), [['recselect', 3]]);
+    [FILES[1], FILES[2]] = ['Candy.wav', 'Main.scn']; layFiles(); // somebody changed the stick, and nobody told us
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    await until(() => page[file] === 'Main.scn', 'the new name');
+    assert.deepEqual(acted, []);
+    FILES[1] = 'Other.wav'; layFiles(); desk['/-usb/path'][1] = '/Show/Two';
+    await until(() => page['/-usb/dir/002/name'] === 'Other.wav', 'the files of the other folder', 8000);
+    send({ play: ['usb', 'skip', 1], t: stamp }); send({ play: ['card', 'session', 2], t: stamp }); send({ play: ['card', 'formatcard', 1], t: stamp });
+    get('/-urec/sessionpos', '/-urec/markermax');
+    await until(() => page['/-urec/sessionpos'] === 2 && page['/-urec/markermax'] === 3, 'the open recording');
+    assert.deepEqual(acted.splice(0), [['playtrack', 1], ['selsession', 2]]);
+  });
+  await t.test('the signal generator can be switched', async () => {
+    get('/-stat/osc/on');
+    await until(() => page['/-stat/osc/on'] === 0, 'off');
+    press('/-stat/osc/on', 1);
+    await until(() => desk['/-stat/osc/on'][1] === 1, 'on');
+  });
+  await t.test('a preset is copied to a free place, and never over another one', async () => {
+    const at = (n) => `${PRESET}/00${n}/name`;
+    get(at(1), at(2), at(4));
+    await until(() => page[at(1)] === 'Vocal' && page[at(4)] === '', 'the presets');
+    send({ copy: ['ch', 1, 2], t: stamp });
+    await sleep(700);
+    send({ copy: ['ch', 1, 4], t: stamp });
+    await until(() => page[at(4)] === 'Vocal', 'the copy');
+    assert.equal(desk[at(2)][1], 'Kick');
+  });
   await t.test('a scene can be renamed and deleted, and a refusal is reported', async () => {
     send({ rename: ['scene', 7, 'Main set', 'Friday'], t: stamp });
     await until(() => show?.done === 'rename' && show.ok && page[`${SCENE}/name`] === 'Main set', 'the new name');
@@ -183,6 +235,10 @@ test('screen and mixer stay in step', { timeout: 60000 }, async (t) => {
     press(`${CUE}/001/scene`, 7);
     send({ rename: ['cue', 1, 'Bridge', ''], numb: 150, t: stamp });
     await until(() => page[`${CUE}/001/name`] === 'Bridge' && cues[1].scene === 7, 'the changed cue');
+    get(`${CUE}/001/miditype`, `${CUE}/001/midipara1`);
+    await until(() => page[`${CUE}/001/midipara1`] === 0, 'what it sends over MIDI');
+    press(`${CUE}/001/miditype`, 1); press(`${CUE}/001/midipara1`, 42);
+    await until(() => cues[1].miditype === 1 && cues[1].midipara1 === 42, 'the program change');
     send({ recall: ['cue', 2], numb: 200, t: stamp });
     await until(() => recalled === 'Second', 'the right cue to load');
     delete page[`${CUE}/001/numb`]; // comes back once everything is read again

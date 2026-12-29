@@ -997,8 +997,9 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
             let to = {
                 let mut m = app.lock();
                 let to = m.to().filter(|_| m.online && !m.is_stuck() && !m.loading && m.desk.family() == family);
-                if let (Some(_), Some(n)) = (&to, want.as_i64()) {
-                    m.cache.insert(a.clone(), Val::Int(n as i32)); // what it should be now, for `unmoved` to compare with
+                let should = want.as_i64().map(|n| Val::Int(n as i32)).or_else(|| want.as_str().map(|s| Val::Text(s.into())));
+                if let (Some(_), Some(val)) = (&to, should) {
+                    m.cache.insert(a.clone(), val); // what it should be now, for `unmoved` to compare with
                 }
                 to
             };
@@ -1011,7 +1012,8 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
             None => true,
         };
         if two && !go {
-            app.tell(Out::Only(id, json!({"show": {"done": "load", "ok": false}}).to_string()));
+            let done = v["snap"][0].as_str().unwrap_or("load");
+            app.tell(Out::Only(id, json!({"show": {"done": done, "ok": false}}).to_string()));
         }
         let to = {
             let mut m = app.lock();
