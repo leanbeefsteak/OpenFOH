@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as S from '../ui/schema.js';
 import { fakeSq } from './fake-sq.mjs';
-import { fakeSqSide } from './fake-sqside.mjs';
+import { FXRANGES, fakeSqSide } from './fake-sqside.mjs';
 import { sleep, until } from './wait.mjs';
 
 const PORT = 8061, [IP, FULL, STRANGE, PLUS] = [34, 35, 36, 37].map((n) => `127.0.0.${n}`);
@@ -203,7 +203,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     side.load(0, 0x02, 'Hall', { 3: 0x8b9a }); side.load(1, 0x23, 'Slap', { 0: 500, 12: 0x8040 }); side.load(2, 0x55, 'Chorus', {});
     await restart(() => page.send({ resync: true }));
     await until(() => page.v['/fx/1/type'] === 1, 'the reverb');
-    assert.deepEqual(await read(['/fx/1/name', '/fx/2/type', '/fx/3/type', '/fx/4/type', '/fx/2/name', TAPD(2, 'Time L'), TAPD(2, 'Division R')]), ['Hall', 2, 4, 0, 'Slap', page.v[TAPD(2, 'Time L')], 4]);
+    assert.deepEqual(await read(['/fx/1/name', '/fx/2/type', '/fx/3/type', '/fx/4/type', '/fx/2/name', TAPD(2, 'Time L'), TAPD(2, 'Division R')]), ['Hall', 2, S.effectsFor(1).indexOf('other'), 0, 'Slap', page.v[TAPD(2, 'Time L')], 4]);
     assert.ok(near(page.v[TAPD(2, 'Time L')], 495 / 2695));
     assert.deepEqual([await does(SMR(1, 'Decay'), 1), await does(TAPD(2, 'Link'), 1), await does(TAPD(2, 'Time R'), 495 / 2695), await does(S.TEMPO[0], 450 / 1950)], [['fx 1', 3, 0xa2e9], ['fx 2', 9, 0x8010], ['fx 2', 1, 500], ['tap tempo', 500]]);
     side.turn(1, 3, 0x8140); // the feedback of this one, and the decay of the reverb
@@ -218,6 +218,31 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await sleep(300);
     assert.equal(page.v[SMR(1, 'Decay')], undefined);
     assert.deepEqual(side.wrong, []);
+  });
+  await t.test('effects known from the firmware: every control goes to both ends of what the desk takes', async () => {
+    const codes = ['SMRH', 'SMRE', 'SMRR', 'FLGR', 'CHOR', 'SYMP', 'SUBH', 'GVRB', 'PHSR', 'DSSR', 'DYEQ', 'MBC4', 'MBC3', 'BBDL', 'SQEC'], bytes = [3, 4, 5, 7, 8, 12, 13, 14, 16, 21, 28, 29, 30, 34, 36], order = S.effectsFor(1);
+    assert.deepEqual([[...bytes].sort((a, b) => a - b), order.slice(4, -1)], [Object.keys(FXRANGES).map(Number), codes]);
+    for (let from = 0; from < codes.length; from += 8) {
+      const now = codes.slice(from, from + 8);
+      now.forEach((_, i) => side.load(i, bytes[from + i], 'Preset', {}));
+      await restart(() => page.send({ resync: true }));
+      await until(() => now.every((c, i) => page.v[`/fx/${i + 1}/type`] === order.indexOf(c)), 'the effects');
+      for (const [i, code] of now.entries()) {
+        const ranges = Object.entries(FXRANGES[bytes[from + i]]), controls = S.EFFECTS[code][1], at = controls.map((_, k) => S.parOf(i + 1, code, k));
+        assert.equal(controls.length, ranges.length, code);
+        await read(at);
+        for (const end of [1, 0]) {
+          controls.forEach(([, spec], k) => page.press(at[k], end && spec.kind !== 'num' ? (spec.names?.length ?? 2) - 1 : end));
+          await until(() => ranges.every(([n, r]) => side.param(i, +n) === r[end]), () => `${code} at ${end}: ${ranges.filter(([n, r]) => side.param(i, +n) !== r[end]).map(([n]) => n)}`);
+        }
+      }
+    }
+    assert.deepEqual(side.wrong, []);
+    // A note can be in between two.
+    side.load(0, 0x23, 'Wide', { 11: 0x8075, 12: 0x8049 });
+    await restart(() => page.send({ resync: true }));
+    await until(() => page.v['/fx/1/type'] === 2, 'the delay');
+    assert.deepEqual(await read([S.parOf(1, 'TAPD', 4), S.parOf(1, 'TAPD', 5)]), [7, 4]);
   });
   await t.test('the names of scenes come by themselves, also after a scene was loaded', async () => {
     const [ONE, LAST] = ['/-snap/01/name', '/-snap/300/name'], listed = side.listed, connections = side.connections;

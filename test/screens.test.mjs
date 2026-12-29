@@ -268,6 +268,21 @@ test('another effect starts with its own settings, also in the racks with two di
   page.goOffline('');
 });
 
+test('every effect of the SQ has all its controls, only the bands it has, and says so if nobody tried it', () => {
+  page.goOffline('SQ');
+  page.media.matches = false;
+  for (const [i, code] of S.effectsFor(1).entries()) {
+    page.set('/fx/1/type', i);
+    page.go({ ...HOME, page: 'Effects', fx: 1 });
+    const bands = page.main.querySelector('.five')?.children.length ?? 0;
+    assert.equal(bands, { DYEQ: 4, MBC4: 4, MBC3: 3 }[code] ?? 0, code);
+    assert.equal(/Not tried on a real desk/.test(page.main.textContent), !['none', 'SMR', 'TAPD', 'ADT', 'other'].includes(code), code);
+    assert.ok(S.EFFECTS[code][1].every((_, k) => page.subs.has(S.parOf(1, code, k))), code);
+  }
+  page.media.matches = true;
+  page.goOffline('');
+});
+
 test('an effect panel is not built again when the mixer repeats which effect it is', () => {
   page.goOffline('X32');
   for (const wide of [true, false]) {

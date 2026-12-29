@@ -65,9 +65,11 @@ test('only the SQ has names, EQ and dynamics, and its offline mode starts them a
   assert.deepEqual([value(S.compFor(ch), 'dyn/thr'), value(S.compFor(ch), 'dyn/attack'), value(S.compFor(ch), 'dyn/dry'), S.RATIOS[S.start('/ch/01/dyn/ratio')], S.show(S.EQ.q, S.start('/ch/01/eq/1/q')), S.start('/ch/16/config/source'), S.start('/ch/17/config/source'), S.start('/bus/01/config/source')], ['−6.0 dB', '4.60 ms', '−∞ dB', 3, '1.10', 16, 0, 0]);
   // Every effect has a kind, and the ones we know show what a real desk showed.
   const fx = (code, name, v) => S.show(S.EFFECTS[code][1].find(([n]) => n === name)[1], v);
-  assert.deepEqual([S.effectsFor(1), S.EFFECTS.SMR[1].length, S.EFFECTS.TAPD[1].length, S.EFFECTS.ADT[1].length, S.start('/fx/2/type'), S.start('/fx/8/type')], [['none', 'SMR', 'TAPD', 'ADT', 'other'], 24, 13, 6, 2, 0]);
+  assert.deepEqual([S.effectsFor(1), S.EFFECTS.SMR[1].length, S.EFFECTS.TAPD[1].length, S.EFFECTS.ADT[1].length, S.start('/fx/2/type'), S.start('/fx/8/type')], [Object.keys(S.EFFECTS), 24, 13, 6, 2, 0]);
   assert.deepEqual([fx('SMR', 'Lo cut', 0), fx('SMR', 'Lo cut', 1), fx('SMR', 'Echo 1 level', 0), fx('SMR', 'Echo 1 level', 1), fx('TAPD', 'Time L', 495 / 2695), S.show(S.TEMPO[2], 450 / 1950)], ['Off', '400 Hz', '−∞ dB', '0.0 dB', '500 ms', '500 ms']);
   assert.equal(S.RATIOS.length, 41);
+  assert.deepEqual([fx('SMRE', 'Decay', 0), fx('SMRE', 'Decay delay', 1), fx('GVRB', 'Lo cut', 0), fx('MBC4', 'Band 4 threshold', 0), fx('MBC3', 'Band 1 attack', 1), fx('DYEQ', 'Band 1 freq', 0), fx('SQEC', 'Mode', 0.5)], ['0.40 s', '40.0', 'Off', '−46.0 dB', '300 ms', '40.0 Hz', '4.00']);
+  assert.ok(Object.values(S.EFFECTS).every(([, controls]) => new Set(controls.map(([n]) => n)).size === controls.length)); // no name twice
   assert.deepEqual([1, 10, 11, 12].map((n) => { const [a, , spec] = S.ROUTING.find((g) => g.title === 'Local outputs').rows[n - 1]; return spec.names[S.start(a)]; }), ['Aux 1 L', 'Aux 10 L', 'Main L', 'Main R']);
   assert.deepEqual([S.start('/-stat/solosw/01'), S.start('/ch/01/mix/01/pre'), S.start('/ch/01/mix/01/on'), S.SOLOS, S.ALL.filter((s) => s.solo).length], [0, 0, 1, 91, 91]);
   assert.deepEqual([S.geqFor(S.MAIN).length, S.geqFor(ch).length, S.insertFor(ch).length, S.start('/main/st/geq/1k'), S.start('/headamp/001/gain'), S.start('/headamp/001/phantom'), S.start('/ch/01/preamp/trim')], [29, 0, 1, 0.5, 0, 0, 0.5]);

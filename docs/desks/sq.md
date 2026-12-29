@@ -19,6 +19,7 @@ Each fact is **confirmed** (in a document of the maker), **reported** (by people
 | **D** | The first 41,880 bytes of a real SQ-5's state, which J publishes for its tests | Read with OpenFOH's own code: every setting has a value, except the preamps, which come after its end, and the names are right. The file isn't in this project. To repeat it: `SQ_STATE=file cargo test real_state` |
 | **Y** | The notes of [yurividal/Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls), read 2026-12-29 | Its author recorded a real SQ-5 with firmware 1.6.0 and a stage box. GPL, so only facts were taken and no code |
 | **W** | Mixing Station 3.3.1, watched on 2026-12-29 while it was connected to a pretend desk that sent D | What it sent for each control, and what it showed when a byte of the state was changed. No real desk was involved |
+| **F** | The firmware of the SQ-5, version 1.6.5, looked at on 2026-12-29 | For facts only: the number, name, controls and ranges of each effect. Nothing else of it is in this project. No desk was involved |
 
 ## Connection
 
@@ -210,7 +211,14 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
 - Talkback, solo and tap tempo have their value **where the others have the strip**. The generator doesn't.
 - Two more marks have to be there: `0A A5 A5 A5` at 83,096 for the audio setup, and `0D A5 A5 A5` at 87,400 for the effects and the tempo. Without one of them that part stays empty.
 - **Colours:** the desk takes any colour. OpenFOH offers 8, and shows the nearest of them. Which ones the desk itself offers is **unknown**.
-- **Effects:** the controls of 3 kinds are known: SMR reverb (type 02), stereo tap delay (23) and ADT doubler (09). The others show as "Another effect". How to load one is **unknown**, and so is what the desk says when someone does. That is why the state (97 kB) is read again every 5 seconds. That a desk doesn't mind this is a **guess**. For up to 5 seconds after someone loads an effect at the desk, the page still shows the old one, and a move then changes whatever has the same number in the new one. So don't adjust an effect here while someone loads one there. The desk's dials for feedback go from 0 to 10 (Y). That the doubler's do too is a **guess**.
+- **Effects:** 18 kinds are known. SMR reverb (type 02), stereo tap delay (23) and ADT doubler (09) come from W, and F has the same ranges for them. The other 15 only come from F: SMR hall (03), EMT (04) and room (05), flanger (07), chorus (08), symphonic chorus (0C), sub harmonics (0D), gated reverb (0E), phaser (10), de-esser (15), dynamic EQ (1C), 4-band (1D) and 3-band compressor (1E), bucket brigade delay (22) and echo (24). A type that isn't in this list shows as "Another effect".
+  - `KINDS` in [sqside.rs](../../src/desk/sqside.rs) has the controls of each by the desk's own number, with the lowest and highest value.
+  - **Guess:** that those 15 work over the network the way the first three do.
+  - **Guess:** their units. dB and most plain numbers go in steps of 16 around 8000, as the first three do. Dials from 0 to 10 are taken from the doubler and the tap delay.
+  - **Unknown:** what the choices are called that show as 1, 2, 3, and what 0 to 48 for the cut or boost of the dynamic EQ and 0 to 52 for the ratio of the compressors stand for.
+  - **Unknown:** the last two of the 15 notes of the tap delays. W only showed 13.
+  - Left out, because they look internal or no preset of the desk uses them: the type and mode of the modulation effects, the phaser's distortion and its low and high cut, the de-esser's type, the side chain of the dynamic EQ and the link state of the compressors.
+- **Loading an effect:** how is **unknown**, and so is what the desk says when someone does. That is why the state (97 kB) is read again every 5 seconds. That a desk doesn't mind this is a **guess**. For up to 5 seconds after someone loads an effect at the desk, the page still shows the old one, and a move then changes whatever has the same number in the new one. So don't adjust an effect here while someone loads one there. The desk's dials for feedback go from 0 to 10 (Y). That the doubler's do too is a **guess**.
 - **Scenes** count from 0 in the messages and from 1 on the desk (Y). They are still loaded over the first connection. Saving, renaming and deleting go over this one, see below.
 - **Outputs:** they count from 0. Kinds: 0F left (or mono), 10 right, 16 and 17 an FX return's left and right with its number from 0 where the strip is, 11 the monitor (0 and 1 solo, 2 to 4 listen left, right and mono, 5 talkback), and in the state 01 one of the desk's own inputs and 00 nothing. 1A means the desk's own outputs. hrueger has 1B for a personal mixer system, 1C SLink, 1D USB and 1E the I/O Port.
   - The table has 436 places. That the first 12 are the desk's own XLR outputs is Y's **guess**, and the others are **unknown**. OpenFOH only offers those 12. An SQ-6 and SQ-7 have more.
@@ -253,7 +261,7 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 
 | What | Why |
 |---|---|
-| Loading an effect, and the controls of the other kinds | Nobody knows the messages |
+| Loading an effect | Nobody knows the message |
 | The level of direct outs, where they are taken and what they follow | W shows what to send, but not where the state has it. Sending one to an output works as above |
 | Where an insert goes | W shows what to send, but not where the state has it |
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
@@ -290,7 +298,8 @@ Turn the speakers off, and use a scene you don't need.
 21. **Speakers and amplifiers off:** under Routing, Local outputs, compare all 12 with the desk's own patch page. Then change one, also to a right side, an FX return and a direct out. Did only that output change, and to the right thing? What does an aux do that isn't set up?
 22. Key a compressor from another input. Choose "None" as the source of an input nobody uses.
 23. Leave it connected for 10 minutes, with an SQ-MixPad too. Do the desk and the app stay as quick as before?
-24. Open as many SQ-MixPads as the desk takes, then connect: does the page say that there is no place left?
+24. Turned down low, because the feedback of the bucket brigade delay goes further than that of the others: load each of the 15 effects from F at the desk and move a few controls here. Do the same ones move, with the same values, and what are the choices called that show as 1, 2, 3?
+25. Open as many SQ-MixPads as the desk takes, then connect: does the page say that there is no place left?
 
 ## What an SQ+ can't do at all, and an SQ can't do over its first connection
 

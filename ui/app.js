@@ -992,16 +992,16 @@ function front(n, code) {
   // Long lists get rows of equal length, at most 7 wide.
   const block = (list) => h('div', { class: 'tiles', style: `--per:${Math.ceil(list.length / Math.ceil(list.length / 7))}` }, ...knobs(list));
   const group = ([side, list], k) => {
-    const own = list.filter(([, l]) => !/^Band \d /.test(l)), half = Math.ceil(own.length / 2), num = own.filter(([, , spec]) => spec.kind === 'num'), bands = [1, 2, 3, 4, 5].map((b) => list.filter(([, l]) => l.startsWith(`Band ${b} `)));
+    const own = list.filter(([, l]) => !/^Band \d /.test(l)), half = Math.ceil(own.length / 2), num = own.filter(([, , spec]) => spec.kind === 'num'), bands = [1, 2, 3, 4, 5].map((b) => list.filter(([, l]) => l.startsWith(`Band ${b} `))).filter((l) => l.length);
     return h('div', { class: 'group', role: 'group', 'aria-label': side ? `Side ${side}` : name }, side ? h('b', {}, side) : null,
       ...(has === 'faders' ? [h('div', { class: 'slides' }, ...slides(num)), block(own.filter((c) => !num.includes(c)))]
         : has === 'needle' ? [block(own.slice(0, half)), needle(n, side ? k : undefined), block(own.slice(half))] : [block(own)]),
-      bands[0].length ? h('div', { class: 'five' }, ...bands.map((l, b) => h('div', { class: 'tiles', role: 'group', 'aria-label': `Band ${b + 1}` }, h('b', {}, `Band ${b + 1}`), ...l.map(([i, label, spec]) => {
+      bands.length ? h('div', { class: 'five' }, ...bands.map((l, b) => h('div', { class: 'tiles', role: 'group', 'aria-label': `Band ${b + 1}` }, h('b', {}, `Band ${b + 1}`), ...l.map(([i, label, spec]) => {
         const short = label.slice(7);
         return tile(at(i), short[0].toUpperCase() + short.slice(1), spec);
       })))) : null);
   };
-  return h('section', { class: `front ${look}` }, h('div', { class: 'brand' }, h('h2', {}, name), has === 'screen' ? glass(n, code) : null, tapper(n, code)), h('div', { class: 'board' }, ...sides.map(group)));
+  return h('section', { class: `front ${look}` }, h('div', { class: 'brand' }, h('h2', {}, name), has === 'screen' ? glass(n, code) : null, tapper(n, code)), h('div', { class: 'board' }, ...sides.map(group)), S.EFFECTS[code][3] ? h('p', { class: 'dim' }, S.EFFECTS[code][3]) : null);
 }
 /** A switch with more than two positions. It looks like a knob and opens the list of choices. */
 function rotary(a, label, spec) {

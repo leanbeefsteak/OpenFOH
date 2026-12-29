@@ -82,18 +82,43 @@ const input = (s) => s.type === 'ch', output = (s) => ['grp', 'bus', 'mtx', 'mai
 const START = { f: [63, 220, 2500, 10000], preamp: { hpf: 100, hpslope: 0 }, gate: { thr: -30, range: 20, attack: 0.15, release: 200, hold: 150, f: 50 }, dyn: { thr: -6, attack: 4.6, release: 184, f: 50 } };
 
 // ---- The desk's effects, in the order of KINDS in src/desk/sqside.rs ----
-const zero = (spec) => ({ ...spec, to: (v) => (v <= 0 ? -Infinity : spec.to(v)) }), OFFHZ = { ...log(20, 400, 'Hz'), text: (v) => (v <= 0 ? 'Off' : `${Math.round(20 * 20 ** v)} Hz`) };
-const DIVISIONS = '[1/16r;1/16;1/8r;1/16.;1/8;1/4r;1/8.;1/4;1/2r;1/4.;1/2;1r;1/2.]';
+const zero = (spec) => ({ ...spec, to: (v) => (v <= 0 ? -Infinity : spec.to(v)) }), offAt = (spec) => ({ ...spec, text: (v) => (v <= 0 ? 'Off' : `${Math.round(spec.to(v))} Hz`) }), OFFHZ = offAt(log(20, 400, 'Hz'));
+const DIVISIONS = '[1/16r;1/16;1/8r;1/16.;1/8;1/4r;1/8.;1/4;1/2r;1/4.;1/2;1r;1/2.;Note 14;Note 15]';
+const SMR = [['Lo cut', OFFHZ], ...parse(`Hi cut 2000~20000 Hz | Pre delay 0:170 ms | Decay 0.1~10 s | Hi decay 2000~20000 Hz | Hi slope 1:10 | Diffusion 0:20 | Size 1:10 | Shape 1:20 | Detail 0:20 |
+  Echo 1 20:170 ms | Echo 1 level -40:0 dB | Echo 2 20:170 ms | Echo 2 level -40:0 dB | Body diffusion 0:20 | Tail diffusion 0:20 | Mod depth 1:20 | Mod speed 1:20 | Lo decay -10:5 | Lo crossover 20~1000 Hz | Colour -10:5 | Colour freq 500~15000 Hz |
+  Reflections -40:0 dB | Decay level -40:0 dB`).map(([name, spec]) => [name, spec.unit === 'dB' ? zero(spec) : spec])];
+/** Choices that are only numbers: the firmware doesn't say what they are. */
+const CHORUS = 'LFO shape [1;2;3;4;5] | LFO phase [1;2] | Speed 0:10 | Depth 0:10 | Wide [on] | Voices [1;2] | Pan speed 0:10 | Pan depth 0:10 | Pre delay 0:10';
+const perBand = (many, c) => range(many, (b) => `Band ${b} ${c}`).join(' | ');
+const multiband = (many) => `${['threshold -46:18 dB', 'in [on]', 'gain -12:36 dB', 'ratio 0:52'].map((c) => perBand(many, c)).join(' | ')} | ${range(many - 1, (i) => `Crossover ${i} 20~18000 Hz`).join(' | ')} |
+  Slope [1;2;3] | Trim -24:24 dB | Type [1;2;3;4;5;6] | Soft knee [on] | Bypass [on] | ${perBand(many, 'attack 0.3~300 ms')} | ${perBand(many, 'release 50~2000 ms')}`;
+/** The desk's delay times go in whole ms. */
+const fine = ([name, spec]) => [name, spec.unit === 'ms' ? { ...spec, step: 1 / 2695 } : spec];
 const EFFECTS = {
   none: ['Empty', [], ''],
-  SMR: ['SMR Reverb', [['Lo cut', OFFHZ], ...parse(`Hi cut 2000~20000 Hz | Pre delay 0:170 ms | Decay 0.1~10 s | Hi decay 2000~20000 Hz | Hi slope 1:10 | Diffusion 0:20 | Size 1:10 | Shape 1:20 | Detail 0:20 |
-    Echo 1 20:170 ms | Echo 1 level -40:0 dB | Echo 2 20:170 ms | Echo 2 level -40:0 dB | Body diffusion 0:20 | Tail diffusion 0:20 | Mod depth 1:20 | Mod speed 1:20 | Lo decay -10:5 | Lo crossover 20~1000 Hz | Colour -10:5 | Colour freq 500~15000 Hz |
-    Reflections -40:0 dB | Decay level -40:0 dB`).map(([name, spec]) => [name, spec.unit === 'dB' ? zero(spec) : spec])], 'Reverb'],
+  SMR: ['SMR Reverb', SMR, 'Reverb'],
   TAPD: ['Stereo Tap Delay', parse(`Time L 5:2700 ms | Time R 5:2700 ms | Link [on] | Tempo from [Itself;Shared tap] | Division L ${DIVISIONS} | Division R ${DIVISIONS} | Feedback 0:10 | Width 0:10 | Scatter [on] | Lo cut 20~8000 Hz | Hi cut 400~20000 Hz |
-    Feedback freq 1000~20000 Hz | Feedback slope 1:10`).map(([name, spec]) => [name, spec.unit === 'ms' ? { ...spec, step: 1 / 2695 } : spec]), 'Delay'],
+    Feedback freq 1000~20000 Hz | Feedback slope 1:10`).map(fine), 'Delay'],
   ADT: ['ADT Doubler', parse('Tracks [Double;Quad] | Separation 0:10 | Thickness 0:10 | Wide [on] | Pan speed 0:10 | Pan depth 0:10'), 'Modulation'],
+  SMRH: ['SMR Hall Reverb', SMR.filter(([n]) => n !== 'Shape'), 'Reverb'],
+  SMRE: ['SMR EMT Reverb', SMR.filter(([n]) => !['Diffusion', 'Size', 'Detail'].includes(n)).map((c) => ({ Decay: parse('Decay 0.4~4.5 s')[0], Shape: parse('Decay delay 0:40')[0] })[c[0]] ?? c), 'Reverb'],
+  SMRR: ['SMR Room Reverb', SMR.filter(([n]) => n !== 'Shape'), 'Reverb'],
+  FLGR: ['Flanger', parse('LFO shape [1;2;3;4;5] | LFO phase [1;2] | Speed 0:10 | Depth 0:10 | Wide [on] | Feedback 0:10 | Pan speed 0:10 | Pan depth 0:10 | Pre delay 0:10 | Manual 0:256'), 'Modulation'],
+  CHOR: ['Chorus', parse(CHORUS), 'Modulation'],
+  SYMP: ['Symphonic Chorus', parse(CHORUS), 'Modulation'],
+  SUBH: ['Sub Harmonics', parse('Bell gain -6:12 dB | Level 1 1:20 | Level 2 1:20 | Frequency 63~173 Hz | Phase [1;2]'), 'EQ'],
+  GVRB: ['Gated Reverb', parse('Pre delay 0:170 ms | Pattern [1;2;3] | Attack 0:500 ms | Hold 0:500 ms | Release 0:500 ms | Width [1;2;3] | Diffusion 0:10 | Lo cut 20~6000 Hz | Hi cut 400~20000 Hz').map((c) => (c[0] === 'Lo cut' ? ['Lo cut', offAt(log(20, 6000, 'Hz'))] : c)), 'Reverb'],
+  PHSR: ['Phaser', parse('LFO shape [1;2;3;4] | LFO phase [1;2] | Speed 0:10 | Feedback 0:10 | Pan speed 0:10 | Pan depth 0:10 | Filters 1 1:6 | Filters 2 1:6 | Depth 0:512 | Offset 3:360'), 'Modulation'],
+  DSSR: ['De-esser', parse('Reduction 1 0:40 | Frequency 1 3000~8000 Hz | Response 1 1:20 | Reduction 2 0:40 | Frequency 2 3000~8000 Hz | Response 2 1:20 | Link [on]'), 'Dynamics'],
+  DYEQ: ['Dynamic EQ', parse(`${['width 0:32', 'freq 40~18000 Hz', 'cut/boost 0:48', 'threshold -50:18 dB', 'above/below [1;2]', 'release [1;2]', 'in [on]'].map((c) => perBand(4, c)).join(' | ')} | Bypass [on] | Trim -24:24 dB`), 'EQ'],
+  MBC4: ['4-band Compressor', parse(multiband(4)), 'Dynamics'],
+  MBC3: ['3-band Compressor', parse(multiband(3)), 'Dynamics'],
+  BBDL: ['Bucket Brigade Delay', parse(`Time L 5:2700 ms | Time R 5:2700 ms | Feedback 1:27 | Width 0:10 | Link [on] | Lo cut 20~8000 Hz | Hi cut 400~20000 Hz | Feedback hi cut 1000~20000 Hz | Feedback lo cut 20~8000 Hz | Distortion [1;2] | EQ L [1;2;3] | EQ R [1;2;3] | Tempo in [1;2] | Division L ${DIVISIONS} | Division R ${DIVISIONS} | Tempo from [Itself;Shared tap] | Notes [1;2]`).map(fine), 'Delay'],
+  SQEC: ['Echo', parse('Input gain -15:15 dB | Repeat rate 0:100 | Mode 1:7 | Intensity 1:32 | Bass 0:10 | Treble 0:10 | Echo volume -15:15 dB | Noise [on]').map(([name, spec]) => [name, name === 'Mode' ? { ...spec, step: 1 / 6 } : spec]), 'Delay'],
   other: ['Another effect', [], ''],
 };
+// The first three were seen on a desk.
+for (const code of Object.keys(EFFECTS).slice(4, -1)) EFFECTS[code].push('Not tried on a real desk yet, so turn it down first. Choices that only show a number are named on the desk’s own screen.');
 const CODES = Object.keys(EFFECTS), fxPar = (n, code, i) => `/fx/${n}/par/${code}/${nn(i + 1)}`;
 
 // ---- The desk's audio setup ----

@@ -117,7 +117,7 @@ enum Kind {
     Fader,
     /// Evenly from one number to another. What they mean is up to the page.
     Raw(u16, u16),
-    /// A list, or a switch with 2: 0x8000 is the first and then every 16.
+    /// A list, or a switch with 2: 0x8000 is the first and then every 16. A desk can also hold one in between.
     Steps(u16),
     /// The talkback's own switch: the message has 0x100 for on and the state has 1.
     High,
@@ -249,8 +249,8 @@ const ODD: &[(u8, u8, Setting)] = &[
 
 /// 8 effects: their kind at 1, a name at 2, and from 22 on 2 bytes for each control.
 const EFFECTS: (usize, usize) = (87_404, 154);
-/// The kinds we know: the desk's number, our code, and its controls. The page counts the kinds like this: 0 is an empty slot, then these, then all others.
-const KINDS: [(u8, &str, &[(u8, Kind)]); 3] = [
+/// The kinds we know. SMR, TAPD and ADT were seen on a desk, the numbers of the others only in its firmware. First the desk's number, our code, and its controls. The page counts the kinds like this: 0 is an empty slot, then these, then all others.
+const KINDS: [(u8, &str, &[(u8, Kind)]); 18] = [
     (0x02, "SMR", &[
         (0, Kind::Raw(0x29aa, 0x7797)), (1, Kind::Raw(0xa162, 0xdd2e)), (2, Kind::Raw(0x8000, 0x8aa0)), (3, Kind::Raw(0x745e, 0xa2e9)), (4, Kind::Raw(0xa162, 0xdd2e)), (5, Kind::Raw(0x8010, 0x80a0)),
         (6, DIAL), (7, Kind::Raw(0x8010, 0x80a0)), (8, Kind::Raw(0x8010, 0x8140)), (9, DIAL), (10, Kind::Raw(0x8140, 0x8aa0)), (11, PART), (12, Kind::Raw(0x8140, 0x8aa0)), (13, PART),
@@ -258,10 +258,86 @@ const KINDS: [(u8, &str, &[(u8, Kind)]); 3] = [
         (21, Kind::Raw(0x7d62, 0xd5b5)), (22, PART), (23, PART),
     ]),
     (0x23, "TAPD", &[
-        (0, Kind::Raw(5, 2700)), (1, Kind::Raw(5, 2700)), (9, Kind::Steps(2)), (10, Kind::Steps(2)), (11, Kind::Steps(13)), (12, Kind::Steps(13)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Raw(0x8010, 0x8140)),
+        (0, Kind::Raw(5, 2700)), (1, Kind::Raw(5, 2700)), (9, Kind::Steps(2)), (10, Kind::Steps(2)), (11, Kind::Steps(15)), (12, Kind::Steps(15)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Raw(0x8010, 0x8140)),
         (2, Kind::Steps(2)), (5, Kind::Raw(0x29cb, 0xc562)), (6, Kind::Raw(0x7797, 0xdd2e)), (7, Kind::Raw(0x8f63, 0xdd2e)), (8, Kind::Raw(0x8010, 0x80a0)),
     ]),
     (0x09, "ADT", &[(6, Kind::Steps(2)), (5, Kind::Raw(0x8010, 0x8140)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Steps(2)), (7, Kind::Raw(0x8010, 0x8140)), (8, Kind::Raw(0x8000, 0x9400))]),
+    (0x03, "SMRH", &[
+        (0, Kind::Raw(0x29aa, 0x7797)), (1, Kind::Raw(0xa162, 0xdd2e)), (2, Kind::Raw(0x8000, 0x8aa0)), (3, Kind::Raw(0x745e, 0xa2e9)), (4, Kind::Raw(0xa162, 0xdd2e)), (5, Kind::Raw(0x8010, 0x80a0)),
+        (6, DIAL), (7, Kind::Raw(0x8010, 0x80a0)), (9, DIAL), (10, Kind::Raw(0x8140, 0x8aa0)), (11, PART), (12, Kind::Raw(0x8140, 0x8aa0)),
+        (13, PART), (14, DIAL), (15, DIAL), (16, Kind::Raw(0x8010, 0x8140)), (17, Kind::Raw(0x8010, 0x8140)), (18, Kind::Raw(0x7f60, 0x8050)),
+        (19, Kind::Raw(0x29cb, 0x8f63)), (20, Kind::Raw(0x7f60, 0x8050)), (21, Kind::Raw(0x7d62, 0xd5b5)), (22, PART), (23, PART),
+    ]),
+    (0x04, "SMRE", &[
+        (0, Kind::Raw(0x29aa, 0x7797)), (1, Kind::Raw(0xa162, 0xdd2e)), (2, Kind::Raw(0x8000, 0x8aa0)), (3, Kind::Raw(0x8260, 0x9ad6)), (4, Kind::Raw(0xa162, 0xdd2e)), (5, Kind::Raw(0x8010, 0x80a0)),
+        (8, Kind::Raw(0x8000, 0x8280)), (10, Kind::Raw(0x8140, 0x8aa0)), (11, PART), (12, Kind::Raw(0x8140, 0x8aa0)), (13, PART), (14, DIAL),
+        (15, DIAL), (16, Kind::Raw(0x8010, 0x8140)), (17, Kind::Raw(0x8010, 0x8140)), (18, Kind::Raw(0x7f60, 0x8050)), (19, Kind::Raw(0x29cb, 0x8f63)), (20, Kind::Raw(0x7f60, 0x8050)),
+        (21, Kind::Raw(0x7d62, 0xd5b5)), (22, PART), (23, PART),
+    ]),
+    (0x05, "SMRR", &[
+        (0, Kind::Raw(0x29aa, 0x7797)), (1, Kind::Raw(0xa162, 0xdd2e)), (2, Kind::Raw(0x8000, 0x8aa0)), (3, Kind::Raw(0x745e, 0xa2e9)), (4, Kind::Raw(0xa162, 0xdd2e)), (5, Kind::Raw(0x8010, 0x80a0)),
+        (6, DIAL), (7, Kind::Raw(0x8010, 0x80a0)), (9, DIAL), (10, Kind::Raw(0x8140, 0x8aa0)), (11, PART), (12, Kind::Raw(0x8140, 0x8aa0)),
+        (13, PART), (14, DIAL), (15, DIAL), (16, Kind::Raw(0x8010, 0x8140)), (17, Kind::Raw(0x8010, 0x8140)), (18, Kind::Raw(0x7f60, 0x8050)),
+        (19, Kind::Raw(0x29cb, 0x8f63)), (20, Kind::Raw(0x7f60, 0x8050)), (21, Kind::Raw(0x7d62, 0xd5b5)), (22, PART), (23, PART),
+    ]),
+    (0x07, "FLGR", &[
+        (0, Kind::Steps(5)), (1, Kind::Steps(2)), (2, Kind::Raw(0x8010, 0x8140)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Steps(2)), (5, Kind::Raw(0x8010, 0x8140)),
+        (8, Kind::Raw(0x8010, 0x8140)), (9, Kind::Raw(0x8000, 0x9400)), (11, Kind::Raw(0x8010, 0x8140)), (12, Kind::Raw(0x0000, 0x0100)),
+    ]),
+    (0x08, "CHOR", &[
+        (0, Kind::Steps(5)), (1, Kind::Steps(2)), (2, Kind::Raw(0x8010, 0x8140)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Steps(2)), (5, Kind::Steps(2)),
+        (8, Kind::Raw(0x8010, 0x8140)), (9, Kind::Raw(0x8000, 0x9400)), (11, Kind::Raw(0x8010, 0x8140)),
+    ]),
+    (0x0c, "SYMP", &[
+        (0, Kind::Steps(5)), (1, Kind::Steps(2)), (2, Kind::Raw(0x8010, 0x8140)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Steps(2)), (5, Kind::Steps(2)),
+        (8, Kind::Raw(0x8010, 0x8140)), (9, Kind::Raw(0x8000, 0x9400)), (11, Kind::Raw(0x8010, 0x8140)),
+    ]),
+    (0x0d, "SUBH", &[
+        (0, Kind::Raw(0x7fa0, 0x80c0)), (1, Kind::Raw(0x8010, 0x8140)), (2, Kind::Raw(0x8010, 0x8140)), (3, Kind::Raw(0x4797, 0x61db)), (4, Kind::Steps(2)),
+    ]),
+    (0x0e, "GVRB", &[
+        (0, Kind::Raw(0x8000, 0x8aa0)), (1, Kind::Steps(3)), (2, Kind::Raw(0x8000, 0x9f40)), (3, Kind::Raw(0x8000, 0x9f40)), (4, Kind::Raw(0x8000, 0x9f40)), (5, Kind::Steps(3)),
+        (6, Kind::Raw(0x8000, 0x80a0)), (7, Kind::Raw(0x29aa, 0xbde9)), (8, Kind::Raw(0x7797, 0xdd2e)),
+    ]),
+    (0x10, "PHSR", &[
+        (0, Kind::Steps(4)), (1, Kind::Steps(2)), (2, Kind::Raw(0x8010, 0x8140)), (7, Kind::Raw(0x8010, 0x8140)), (8, Kind::Raw(0x8010, 0x8140)), (9, Kind::Raw(0x8000, 0x9400)),
+        (12, Kind::Raw(0x8010, 0x8060)), (13, Kind::Raw(0x8010, 0x8060)), (14, Kind::Raw(0x8000, 0xa000)), (15, Kind::Raw(0x8030, 0x9680)),
+    ]),
+    (0x15, "DSSR", &[
+        (0, Kind::Raw(0x8000, 0x8280)), (1, Kind::Raw(0xabea, 0xc562)), (2, Kind::Raw(0x8010, 0x8140)), (3, Kind::Raw(0x8000, 0x8280)), (4, Kind::Raw(0xabea, 0xc562)), (5, Kind::Raw(0x8010, 0x8140)),
+        (6, Kind::Steps(2)),
+    ]),
+    (0x1c, "DYEQ", &[
+        (0, Kind::Raw(0x8000, 0x8200)), (1, Kind::Raw(0x8000, 0x8200)), (2, Kind::Raw(0x8000, 0x8200)), (3, Kind::Raw(0x8000, 0x8200)), (4, Kind::Raw(0x3bcb, 0xda71)), (5, Kind::Raw(0x3bcb, 0xda71)),
+        (6, Kind::Raw(0x3bcb, 0xda71)), (7, Kind::Raw(0x3bcb, 0xda71)), (8, Kind::Raw(0x8000, 0x8300)), (9, Kind::Raw(0x8000, 0x8300)), (10, Kind::Raw(0x8000, 0x8300)), (11, Kind::Raw(0x8000, 0x8300)),
+        (12, Kind::Raw(0x7ce0, 0x8120)), (13, Kind::Raw(0x7ce0, 0x8120)), (14, Kind::Raw(0x7ce0, 0x8120)), (15, Kind::Raw(0x7ce0, 0x8120)), (16, Kind::Steps(2)), (17, Kind::Steps(2)),
+        (18, Kind::Steps(2)), (19, Kind::Steps(2)), (20, Kind::Steps(2)), (21, Kind::Steps(2)), (22, Kind::Steps(2)), (23, Kind::Steps(2)),
+        (24, Kind::Steps(2)), (25, Kind::Steps(2)), (26, Kind::Steps(2)), (27, Kind::Steps(2)), (32, Kind::Steps(2)), (33, Kind::Raw(0x7e80, 0x8180)),
+    ]),
+    (0x1d, "MBC4", &[
+        (0, Kind::Raw(0x7d20, 0x8120)), (1, Kind::Raw(0x7d20, 0x8120)), (2, Kind::Raw(0x7d20, 0x8120)), (3, Kind::Raw(0x7d20, 0x8120)), (4, Kind::Steps(2)), (5, Kind::Steps(2)),
+        (6, Kind::Steps(2)), (7, Kind::Steps(2)), (8, Kind::Raw(0x7f40, 0x8240)), (9, Kind::Raw(0x7f40, 0x8240)), (10, Kind::Raw(0x7f40, 0x8240)), (11, Kind::Raw(0x7f40, 0x8240)),
+        (12, Kind::Raw(0x8000, 0x8340)), (13, Kind::Raw(0x8000, 0x8340)), (14, Kind::Raw(0x8000, 0x8340)), (15, Kind::Raw(0x8000, 0x8340)), (20, Kind::Raw(0x29cb, 0xda71)), (21, Kind::Raw(0x29cb, 0xda71)),
+        (22, Kind::Raw(0x29cb, 0xda71)), (23, Kind::Steps(3)), (24, Kind::Raw(0x7e80, 0x8180)), (25, Kind::Steps(6)), (26, Kind::Steps(2)), (27, Kind::Steps(2)),
+        (28, Kind::Raw(0x39a7, 0x7f79)), (29, Kind::Raw(0x39a7, 0x7f79)), (30, Kind::Raw(0x39a7, 0x7f79)), (31, Kind::Raw(0x39a7, 0x7f79)), (32, Kind::Raw(0x6d5c, 0x92a5)), (33, Kind::Raw(0x6d5c, 0x92a5)),
+        (34, Kind::Raw(0x6d5c, 0x92a5)), (35, Kind::Raw(0x6d5c, 0x92a5)),
+    ]),
+    (0x1e, "MBC3", &[
+        (0, Kind::Raw(0x7d20, 0x8120)), (1, Kind::Raw(0x7d20, 0x8120)), (2, Kind::Raw(0x7d20, 0x8120)), (4, Kind::Steps(2)), (5, Kind::Steps(2)), (6, Kind::Steps(2)),
+        (8, Kind::Raw(0x7f40, 0x8240)), (9, Kind::Raw(0x7f40, 0x8240)), (10, Kind::Raw(0x7f40, 0x8240)), (12, Kind::Raw(0x8000, 0x8340)), (13, Kind::Raw(0x8000, 0x8340)), (14, Kind::Raw(0x8000, 0x8340)),
+        (20, Kind::Raw(0x29cb, 0xda71)), (21, Kind::Raw(0x29cb, 0xda71)), (23, Kind::Steps(3)), (24, Kind::Raw(0x7e80, 0x8180)), (25, Kind::Steps(6)), (26, Kind::Steps(2)),
+        (27, Kind::Steps(2)), (28, Kind::Raw(0x39a7, 0x7f79)), (29, Kind::Raw(0x39a7, 0x7f79)), (30, Kind::Raw(0x39a7, 0x7f79)), (32, Kind::Raw(0x6d5c, 0x92a5)), (33, Kind::Raw(0x6d5c, 0x92a5)),
+        (34, Kind::Raw(0x6d5c, 0x92a5)),
+    ]),
+    (0x22, "BBDL", &[
+        (0, Kind::Raw(0x0005, 0x0a8c)), (1, Kind::Raw(0x0005, 0x0a8c)), (2, Kind::Raw(0x8010, 0x81b0)), (3, Kind::Raw(0x8010, 0x8140)), (4, Kind::Steps(2)), (5, Kind::Raw(0x29cb, 0xc562)),
+        (6, Kind::Raw(0x7797, 0xdd2e)), (7, Kind::Raw(0x8f63, 0xdd2e)), (8, Kind::Raw(0x29cb, 0xc562)), (10, Kind::Steps(2)), (11, Kind::Steps(3)), (12, Kind::Steps(3)),
+        (13, Kind::Steps(2)), (14, Kind::Steps(15)), (15, Kind::Steps(15)), (16, Kind::Steps(2)), (17, Kind::Steps(2)),
+    ]),
+    (0x24, "SQEC", &[
+        (0, Kind::Raw(0x7f10, 0x80f0)), (1, Kind::Raw(0x8000, 0x8640)), (2, Kind::Raw(0x8010, 0x8070)), (3, Kind::Raw(0x8010, 0x8200)), (4, Kind::Raw(0x8000, 0x80a0)), (5, Kind::Raw(0x8000, 0x80a0)),
+        (6, Kind::Raw(0x7f10, 0x80f0)), (7, Kind::Steps(2)),
+    ]),
 ];
 const DIAL: Kind = Kind::Raw(0x8000, 0x8140);
 /// -40 dB, which is off, to 0 dB.
@@ -685,7 +761,7 @@ impl Kind {
         Some(match self {
             Kind::Switch | Kind::Bit(_) => Val::Int((n <= 1).then_some(n)?.into()),
             Kind::High => Val::Int([0, 1, 0x100].contains(&n).then_some(n != 0)?.into()),
-            Kind::Steps(many) => Val::Int(n.checked_sub(0x8000).filter(|i| i % 16 == 0 && i / 16 < many).map(|i| i / 16)?.into()),
+            Kind::Steps(many) => Val::Int(n.checked_sub(0x8000).map(|i| i / 16).filter(|i| *i < many)?.into()),
             Kind::Raw(a, b) => part(x, a.into(), b.into()),
             Kind::Fader => Val::Float(if n == 0 { 0.0 } else { db_to_level((x - 32768.0) / 256.0).max(0.001) }),
             Kind::Not => Val::Int((n <= 1).then_some(1 - n)?.into()),
@@ -795,7 +871,7 @@ mod tests {
         let moved = |kind| effect(2, &Val::Int(kind), 3, 0x8140);
         assert_eq!(one("F7 40 17 0C 02 03 40 81"), Some(Said::Effect(2, 3, 0x8140)));
         assert_eq!((moved(2), moved(3)), (Some(("/fx/3/par/TAPD/07".into(), Val::Float(1.0))), Some(("/fx/3/par/ADT/03".into(), Val::Float(1.0)))));
-        assert_eq!((moved(0), moved(4), moved(-1), effect(2, &Val::Int(1), 90, 5)), (None, None, None, None));
+        assert_eq!((moved(0), moved(KINDS.len() as i32 + 1), moved(-1), effect(2, &Val::Int(1), 90, 5)), (None, None, None, None));
         assert_eq!((send("/fx/8/par/TAPD/06", Val::Int(12)), number("/fx/1/par/SMR/01", 0.0), number("/fx/2/par/TAPD/01", 1.0)), (hex("F7 40 17 0C 07 0C C0 80"), hex("F7 40 17 0C 00 00 AA 29"), hex("F7 40 17 0C 01 00 8C 0A")));
         assert_eq!(one("F7 08 15 0C 1B 00 00 00"), None); // the desk says this for on and off alike
         // Remora's capture of a new name at the desk, and the same one sent
@@ -818,7 +894,7 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 49 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6) + 15 + 7 + 300 + 12, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 49 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 12, 91, 80 * 2));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
         assert_eq!(looked.len(), 16 + 16 + 300);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
@@ -837,7 +913,7 @@ mod tests {
                     _ => Val::Float(f32::from(i) / 100.0),
                 };
                 match (kind.read(kind.out(&v).unwrap()).unwrap(), v) {
-                    (Val::Float(a), Val::Float(b)) => assert!((a - b).abs() < if matches!(kind, Kind::Raw(..)) { 0.004 } else { 0.0011 }, "{addr} {a} {b}"),
+                    (Val::Float(a), Val::Float(b)) => assert!((a - b).abs() < if matches!(kind, Kind::Raw(..)) { 0.0065 } else { 0.0011 }, "{addr} {a} {b}"),
                     (a, b) => assert_eq!(a, b, "{addr}"),
                 }
             }
@@ -977,7 +1053,7 @@ mod tests {
         assert!(all[..8].iter().all(|(a, _)| a.ends_with("/type")), "the controls would be forgotten again");
         let at = |a: &str| all.iter().find(|(x, _)| x == a).map(|(_, v)| v.clone());
         let is = |a: &str, want: f32| matches!(at(a), Some(Val::Float(v)) if (v - want).abs() < 0.001);
-        assert_eq!((at("/fx/1/type"), at("/fx/2/type"), at("/fx/3/type"), at("/fx/1/name")), (Some(Val::Int(2)), Some(Val::Int(4)), Some(Val::Int(0)), Some(Val::Text("Slap".into()))));
+        assert_eq!((at("/fx/1/type"), at("/fx/2/type"), at("/fx/3/type"), at("/fx/1/name")), (Some(Val::Int(2)), Some(Val::Int(KINDS.len() as i32 + 1)), Some(Val::Int(0)), Some(Val::Text("Slap".into()))));
         assert_eq!(all.iter().filter(|(a, _)| a.contains("/par/")).map(|(a, _)| &a[..11]).collect::<std::collections::HashSet<_>>(), ["/fx/1/par/T"].into());
         assert!(is("/fx/1/par/TAPD/01", 495.0 / 2695.0) && is("/fx/tempo", 813.0 / 1950.0) && is("/config/pafl/level", 0.75));
         assert_eq!((at("/config/pafl/select"), at("/config/pafl/mix"), at("/config/pafl/additive"), at("/config/pafl/source")), (Some(Val::Int(1)), Some(Val::Int(1)), Some(Val::Int(0)), Some(Val::Int(3))));
