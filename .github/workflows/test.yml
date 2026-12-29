@@ -1,0 +1,31 @@
+# Every test there is, on every push and pull request, and before a release.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup update stable
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Page tests
+        run: node --test $(ls test/*.test.mjs | grep -v bridge)
+      # On their own, because they measure time.
+      - name: Connection tests with pretend mixers
+        run: node --test test/*bridge.test.mjs

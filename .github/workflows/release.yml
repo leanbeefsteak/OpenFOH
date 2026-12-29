@@ -6,7 +6,12 @@ on:
 permissions:
   contents: write
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
   release:
+    needs: test
     runs-on: windows-latest
     defaults:
       run:
@@ -18,7 +23,6 @@ jobs:
       - run: rustup update stable
       - name: Check that the tag matches the version in Cargo.toml
         run: test "v$(cargo pkgid | sed 's/.*[#@]//')" = "$GITHUB_REF_NAME"
-      - run: cargo test --locked
       - run: cargo build --release --locked
       - run: python third_party_licenses.py THIRD-PARTY-LICENSES.txt
       # A pre-release until it has worked on a real desk.

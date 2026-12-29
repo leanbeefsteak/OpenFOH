@@ -104,7 +104,7 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 - If a phone drops off Wi-Fi, its controls lock within about two seconds, and late moves are thrown away.
 - Connect the laptop to the mixer's network by cable if you can. The mixer doesn't resend lost updates. After more than a second of silence OpenFOH reads everything again, but a shorter gap can leave a control showing an old value until you reload.
 - Presets, your own layers and your list of mixers stay in the browser that saved them. They are tied to the address in its address bar, so they seem to vanish if the laptop's address changes.
-- There is no password, and the mixers' own remote control has none either. Anyone on the network can mix, so keep it private.
+- **OpenFOH has no password.** Anyone on the network can mix, so keep it private. Some mixers' own apps do ask for one, such as SQ-MixPad. OpenFOH doesn't need it, so a user password or limit set on the desk may not stop anyone here.
 
 ## First time on a real desk
 
@@ -138,7 +138,7 @@ On any other desk, with the PA muted and nothing plugged into the preamps you tr
 
 ## Build and test
 
-Needs [Rust](https://rustup.rs).
+Needs [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) 24.
 
 ```
 cargo build --release
@@ -146,11 +146,13 @@ cargo test
 node --test test/*.test.mjs
 ```
 
+These are safe while a desk is on the network: they only talk to pretend mixers on your own computer. GitHub runs them too, on every push and before a release.
+
 `test/bridge.test.mjs` starts the release build against a small fake mixer and checks lost messages, late moves and network dropouts. `test/xair-bridge.test.mjs` does the same with pretend X Airs, the other `-bridge` tests with the other desks, and `test/tiny-bridge.test.mjs` with a made-up mixer on TCP. They use their own ports, so OpenFOH can stay open, but close any mixer editor first. `test/screens.test.mjs` draws every page for every model without a browser.
 
 To try the X Air screens without a mixer, run `node test/fake-xair.mjs XR18` and then `openfoh 127.0.0.1`. Other models work too. It has no sound; the meters just move.
 
-`test/e2e.mjs` checks every setting against [Patrick-Gilles Maillot's X32 emulator](https://github.com/pmaillot/X32-Behringer). It overwrites settings, so never run it on a desk in use.
+`test/e2e.mjs` checks every setting against [Patrick-Gilles Maillot's X32 emulator](https://github.com/pmaillot/X32-Behringer). **It overwrites settings, so never run it on a desk in use.** The commands above don't start it. It only runs with `node test/e2e.mjs`.
 
 `src/main.rs` is the bridge between the mixer and browsers. Each mixer family has its own file in `src/desk/` (how to talk to it) and in `ui/` (what it can do, such as `x32.js`). `ui/schema.js` switches between those and lists the consoles in the mixer menu (`BRANDS`). `ui/app.js` draws the interface. [docs/ADDING-DESKS.md](docs/ADDING-DESKS.md) explains how to add another mixer family.
 
