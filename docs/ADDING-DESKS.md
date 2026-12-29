@@ -47,7 +47,7 @@ A WebSocket at `/ws`, the same for every desk.
 |---|---|
 | `{get: [address, …]}` | Read these. Every page then hears about every change, whoever made it |
 | `{set: [[address, value], …], t}` | Change these. `t` is the last server time, so moves over 1 s old are dropped |
-| `{recall: …}`, `{save: …}`, `{snippet: …}`, `{add: …}`, `{delete: …}`, `{rename: …}` | X32 scenes, snippets and cues. For a cue, `numb` says which one is meant, in case the list has moved |
+| `{recall: …}`, `{save: …}`, `{snippet: …}`, `{add: …}`, `{copy: …}`, `{delete: …}`, `{rename: …}` | X32 scenes, snippets and cues. For a cue, `numb` says which one is meant, in case the list has moved |
 | `{snap: ["load" \| "save" \| "delete", n, name]}` | A plain numbered list of snapshots or scenes |
 | `{connect: ip, family}`, `{scan: true}`, `{resync: true}` | Connect, search, read everything again. `family` is only needed for a desk on TCP |
 
@@ -75,7 +75,8 @@ Addresses are the X32's names, for example `/ch/01/mix/fader`. Values are a whol
 | `write`, `decode` | From an address and value to bytes, and from bytes to events. On TCP a message can arrive in pieces: keep the rest in the struct |
 | `writable`, `readable` | The allowed settings |
 | `also_changes`, `replaces`, `is_link` | What the mixer changes by itself after a change, so it is read again |
-| `order`, `list`, `list_item` | Scenes or snapshots, if it has them. Everything in the message must be checked |
+| `order`, `list`, `list_item` | Scenes or snapshots, if it has them. Everything in the message must be checked. If the desk is first told a number and then to go, put the number in `first` and what must be read back in `only_if`, as in `wing.rs` |
+| `meter_port`, `ask_meters`, `meters` | Only if meters are asked for over a TCP connection of their own and come by UDP, as on the WING |
 
 Each desk translates its own numbers to the page's scale and back. Fader levels go through dB with `level_to_db` and `db_to_level`.
 
@@ -92,6 +93,8 @@ Say so in your report if your desk needs one of these to change. Don't work arou
 - **The EQ drawing** shows ±18 dB from 20 Hz to 20 kHz. If your EQ types come in another order, `eqShape` turns them into the X32's numbers. `eqTypes` may give nothing for a band whose type can't change.
 - **An EQ without an on/off switch** says `EQSWITCH: false`, as in `ui/dlive.js`.
 - **Colours** are the X32's 16, unless `COLOURNAMES` has others. `labelFixed` is for strips whose name and colour can only be looked at. **Snapshots** can all be loaded, saved and deleted. A desk that can only load a scene by its number uses `SNAPSHOTS: { load: … }`, as in `ui/sq.js`, with `names` if it tells what its scenes are called.
+- **Other models of a gate, EQ or compressor** with controls of their own: `pluginOf`, with addresses such as `gate/par/01`, as in `ui/wing.js`.
+- **Automix and recorders:** `automixFor` gives a strip's settings with whole addresses, and `RECORDERS` what the recorder panel needs, both as in `ui/x32.js`. The server must ask for the recorder's state again in `keep_alive`.
 - **Effects** that can only be adjusted: leave `KINDS` empty, and the page doesn't offer to load others. If the same number is something else in each effect, give each an address of its own with `parOf`, as in `ui/sq.js`.
 - **Effects** of another maker would need their own codes and controls. Leave `RACKS` out at first.
 - **TCP:** after 1 second of silence moves are refused, and after 2 seconds the connection is cut. A move made in the first second of silence can arrive up to 2 seconds late. If someone moves the same fader at the desk and on the page within a few milliseconds, the page can show the wrong one of the two until it moves again.

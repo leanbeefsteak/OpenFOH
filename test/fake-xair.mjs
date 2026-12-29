@@ -79,6 +79,8 @@ function settings(model) {
   for (const n of count(18)) put(`/routing/usb/${n2(n)}`, { src: i(n - 1, 37), pos: i(0, 10) });
   for (const n of count(64)) d[`/-snap/${n2(n)}/name`] = s('', 31);
   put('/-snap', { index: i(1, 64), name: s('', 31) });
+  // Only these three have a recorder. The others record through their audio interface.
+  if (/12|16/.test(model)) { put('/-stat/tape', { state: i(0, 6), file: s('', 64), etime: i(0, 1e6), rtime: i(0, 1e6) }); d['/-stat/usbmounted'] = sw(1); }
   put('/-prefs', { name: s(`${model}-test`, 24), hardmute: sw() });
   return d;
 }
@@ -139,6 +141,7 @@ export function fakeXair({ model = 'XR18', host = '127.0.0.1', port = 10024, ech
     const act = addr.match(/^\/-snap\/(load|save|delete)$/)?.[1];
     if (act && tags === ',i') { me.wrote.push([addr, b.readInt32BE(p)]); return snap[act](Math.min(64, Math.max(1, b.readInt32BE(p)))); }
     const own = desk[addr];
+    if (!own && addr === '/-stat/tape/state') return; // asked of every X Air
     if (!own) return void me.unknown.add(addr);
     if (tags.length < 2) return send(value(addr), from);
     if (tags[1] !== own.t) return void me.unknown.add(`${addr} written as ${tags[1]}`);

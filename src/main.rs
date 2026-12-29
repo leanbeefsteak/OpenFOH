@@ -64,6 +64,8 @@ const MAX_MOVE_DELAY_MS: i64 = 1000;
 /// How long the mixer gets to finish a big change of its own (a scene, a stereo link) before everything is read again.
 const SETTLE: Duration = Duration::from_millis(1500);
 const MAX_QUEUE: usize = 20_000;
+/// A WING stops sending meters 5 seconds after it was last asked.
+const METERS_AGAIN: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
 enum Out {
@@ -109,6 +111,9 @@ struct Mixer {
     side: Option<SideLink>,
     sides: u64,
     side_at: Instant,
+    /// The connection whose meters are being asked for apart, and when that may be tried again.
+    metering: Option<u64>,
+    meters_at: Instant,
     /// For the browser: why part of the settings stays empty.
     note: &'static str,
 }
@@ -395,6 +400,56 @@ fn learn(app: &App, m: &mut Mixer, addr: String, val: Val) {
     }
 }
 
+/// For desks that send their meters apart. Only for show: if it fails nothing else notices, and it is tried again.
+fn open_meters(app: &Arc<App>, m: &mut Mixer) {
+    if !m.online || m.metering == Some(m.session) || m.meters_at > Instant::now() {
+        return;
+    }
+    if let (Some(ip), Some(port)) = (m.ip, m.desk.meter_port()) {
+        m.metering = Some(m.session);
+        tokio::spawn(meter_stream(app.clone(), m.session, SocketAddrV4::new(ip, port)));
+    }
+}
+async fn meter_stream(app: Arc<App>, session: u64, at: SocketAddrV4) {
+    let wanted = |m: &Mixer| m.online && m.session == session;
+    if let Ok(Ok(mut link)) = timeout(TCP_SILENCE, TcpStream::connect(at)).await
+        && let Ok(here) = link.local_addr()
+        && let Ok(udp) = UdpSocket::bind((here.ip(), 0)).await
+        && let Ok(own) = udp.local_addr()
+    {
+        let (mut again, mut first) = (tokio::time::interval(METERS_AGAIN), true);
+        let (mut heard, mut levels) = ([0u8; 4096], [0u8; 4096]);
+        loop {
+            tokio::select! {
+                _ = again.tick() => {
+                    let ask = {
+                        let m = app.lock();
+                        if !wanted(&m) { break }
+                        m.desk.ask_meters(own.port(), first)
+                    };
+                    first = false;
+                    if !matches!(timeout(TCP_SILENCE, link.write_all(&ask)).await, Ok(Ok(()))) { break }
+                }
+                // Read, or the desk couldn't send any more, but of no use here.
+                got = link.read(&mut heard) => if !matches!(got, Ok(1..)) { break },
+                got = udp.recv_from(&mut levels) => {
+                    let Ok((n, from)) = got else { continue };
+                    let m = app.lock();
+                    if !wanted(&m) { break }
+                    if from.ip() == *at.ip() {
+                        m.desk.meters(&levels[..n]).into_iter().for_each(|set| app.tell(Out::Meters(set.into())));
+                    }
+                }
+            }
+        }
+    }
+    let mut m = app.lock();
+    if m.metering == Some(session) {
+        m.metering = None;
+        m.meters_at = Instant::now() + SIDE_AGAIN;
+    }
+}
+
 /// Opens the second connection of a desk that has one, once the desk is known.
 fn open_side(app: &Arc<App>, m: &mut Mixer) {
     let Some(ip) = m.ip.filter(|_| m.online && m.side.is_none() && m.side_at <= Instant::now() && m.desk.has_side()) else { return };
@@ -560,6 +615,7 @@ async fn tick(app: Arc<App>) {
                 app.lost(&mut m);
             }
             open_side(&app, &mut m);
+            open_meters(&app, &mut m);
             if m.online {
                 if m.resync_at.is_some_and(|t| t <= now) {
                     app.start_again(&mut m);
@@ -935,11 +991,28 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
         let m = app.lock();
         (m.desk.order(v).filter(|_| !late), m.desk.family())
     };
-    if let Some(Order { send, only_if, then }) = order {
+    if let Some(Order { first, send, only_if, then }) = order {
+        let two = !first.is_empty();
+        if let (true, Some((a, want))) = (two, &only_if) {
+            let to = {
+                let mut m = app.lock();
+                let to = m.to().filter(|_| m.online && !m.is_stuck() && !m.loading && m.desk.family() == family);
+                if let (Some(_), Some(n)) = (&to, want.as_i64()) {
+                    m.cache.insert(a.clone(), Val::Int(n as i32)); // what it should be now, for `unmoved` to compare with
+                }
+                to
+            };
+            if let Some(to) = to {
+                app.send(&to, first).await;
+            }
+        }
         let go = match &only_if {
             Some((a, want)) => unmoved(app, a, want).await,
             None => true,
         };
+        if two && !go {
+            app.tell(Out::Only(id, json!({"show": {"done": "load", "ok": false}}).to_string()));
+        }
         let to = {
             let mut m = app.lock();
             let to = m.to().filter(|_| go && m.online && !m.is_stuck() && m.desk.family() == family);
@@ -1105,6 +1178,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             side: None,
             sides: 0,
             side_at: Instant::now(),
+            metering: None,
+            meters_at: Instant::now(),
             note: "",
         }),
         socket,

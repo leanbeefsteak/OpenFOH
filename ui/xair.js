@@ -2,7 +2,7 @@
 // Sources: Behringer's X AIR parameter list, settings other people read from a real XR18, and what X AIR Edit 1.8.1 shows and sends. Not yet tried on a real mixer by us.
 import { nn, lin, pick, toggle, range, sendNo } from './specs.js';
 import { FX14 } from './effects.js';
-import { X32, MICGAIN, TAPS } from './x32.js';
+import { X32, MICGAIN, TAPE, TAPS, automix } from './x32.js';
 
 const made = {};
 export const tables = (model) => (made[model] ??= tablesFor(model));
@@ -94,6 +94,7 @@ function tablesFor(model) {
       outs('aux', auxOuts, 'Aux outputs', 'Aux', small ? BUSES : [...BUSES, ...USB18]),
       ...(small ? [] : [outs('p16', 16, 'Ultranet', 'Ultranet', [...BUSES, ...USB18]), outs('usb', 18, 'USB sends', 'USB', BUSES)]),
     ],
+    automixFor: (s) => (s.type === 'ch' ? automix(s) : []), RECORDERS: small ? [{ ...TAPE, note: 'Records in stereo. Choose the file to play at the mixer.' }] : [], // the others have an audio interface there
     MONITOR: X32.MONITOR.filter(([a]) => !a.includes('/delay')).map(([a, label, spec]) => [a, label, a.endsWith('/source')
       ? pick('Off', 'Main LR', 'Main LR (PFL)', 'Main LR (AFL)', small ? 'USB' : 'Aux', 'USB 17–18', range(6, (i) => `Bus ${i}`), 'Buses 1–2', 'Buses 3–4', 'Buses 5–6') : spec]),
     SOLO: [['/config/solo/chmode', 'Channels', LISTEN], ['/config/solo/busmode', 'Buses', LISTEN]],

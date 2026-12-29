@@ -18,12 +18,17 @@ impl Desk for XAir {
     }
     fn keep_alive(&self) -> Vec<Vec<u8>> {
         let sets = [1, 3, 4, 6].map(|set| osc::message("/meters", vec![osc::text(format!("/meters/{set}"))]));
-        [osc::message("/xremote", vec![])].into_iter().chain(sets).collect()
+        // What the recorder does is asked again, so that a lost message can't leave the page saying that it records.
+        ["/xremote", osc::TAPE].map(|a| osc::message(a, vec![])).into_iter().chain(sets).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
         Some(osc::message(addr, vec![]))
     }
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
+        // Winding (5 and 6) and anything unknown is never sent to the recorder.
+        if addr == osc::TAPE && !matches!(v, Val::Int(0..=4)) {
+            return vec![];
+        }
         vec![osc::message(addr, vec![osc::from_val(v)])]
     }
     fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Event>> {
@@ -41,10 +46,10 @@ impl Desk for XAir {
         const OK: [&str; 12] = [
             "/ch/", "/rtn/", "/bus/", "/fxsend/", "/lr/", "/dca/", "/fx/", "/config/", "/headamp/", "/routing/", "/-stat/solosw/", "/-stat/rta/",
         ];
-        plain_address(a) && OK.iter().any(|p| a.starts_with(p))
+        a == osc::TAPE || plain_address(a) && OK.iter().any(|p| a.starts_with(p))
     }
     fn readable(&self, a: &str) -> bool {
-        self.writable(a) || a == "/-prefs/hardmute" || a == "/-snap/index" || snapshot_name(a)
+        self.writable(a) || a == "/-prefs/hardmute" || a == "/-snap/index" || osc::TAPE_SHOWN.contains(&a) || snapshot_name(a)
     }
     fn longest_name(&self) -> usize {
         16
@@ -61,7 +66,7 @@ impl Desk for XAir {
     fn order(&self, v: &Value) -> Option<Order> {
         let (n, orders) = snapshot_message(v)?;
         let then = if orders[0].0 == LOAD { Then::Reload { hold: true } } else { Then::ReadAgain(vec![format!("/-snap/{n:02}/name"), "/-snap/index".into()]) };
-        Some(Order { send: orders.into_iter().map(|(a, arg)| osc::message(a, vec![arg])).collect(), only_if: None, then })
+        Some(Order { first: vec![], send: orders.into_iter().map(|(a, arg)| osc::message(a, vec![arg])).collect(), only_if: None, then })
     }
 }
 

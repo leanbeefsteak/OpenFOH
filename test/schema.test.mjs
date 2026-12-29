@@ -150,6 +150,7 @@ test('offline mode starts every setting at a value its control can show', () => 
     for (let i = 1; i <= S.eqBands(s); i++) add([[`eq/${i}/type`, '', S.eqTypes(s)], [`eq/${i}/f`, '', S.EQ.f], [`eq/${i}/g`, '', S.EQ.g], [`eq/${i}/q`, '', S.EQ.q]]);
     if (s.type === 'ch') add([['mix/01/type', '', X.TAPS], ['mix/01/pan', '', S.pan], ['mix/01/level', '', S.level]]);
   }
+  for (const s of S.ALL) for (const [a, , spec] of S.automixFor(s)) check(a, spec);
   for (const g of S.ROUTING) for (const [a, , spec] of g.rows) check(a, spec);
   for (const [a, , spec] of [...S.MONITOR, ...S.SOLO, ...S.TALKBACK, ...S.TALK.map(([p, l, s]) => [`/config/talk/A/${p}`, l, s])]) check(a, spec);
   for (const s of S.ALL) if (S.linkOf(s)) check(S.linkOf(s), S.toggle());

@@ -4,6 +4,9 @@ use super::{Desk, Event, Order, Port, Then, Val, osc, plain, plain_address};
 use rosc::OscType;
 use serde_json::Value;
 
+/// The recorder of the X-LIVE card: 0 stop, 1 pause, 2 play, 3 record.
+const CARD: &str = "/-stat/urec/state";
+const CARD_SHOWN: [&str; 5] = ["/-stat/urec/etime", "/-urec/sd1state", "/-urec/sd2state", "/-urec/sd1info", "/-urec/sd2info"];
 const CUES: &str = "/-show/showfile/cue/";
 
 pub struct X32;
@@ -20,12 +23,22 @@ impl Desk for X32 {
     }
     fn keep_alive(&self) -> Vec<Vec<u8>> {
         let sets = [1, 2, 3, 9, 15].map(|set| osc::message("/meters", vec![osc::text(format!("/meters/{set}")), OscType::Int(0), OscType::Int(0), OscType::Int(1)]));
-        [osc::message("/xremote", vec![])].into_iter().chain(sets).collect()
+        // What the recorders do is asked again, so that a lost message can't leave the page saying that it records.
+        ["/xremote", osc::TAPE, CARD].map(|a| osc::message(a, vec![])).into_iter().chain(sets).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
         Some(osc::message(addr, vec![]))
     }
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
+        // Winding (5 and 6) and anything unknown is never sent to a recorder.
+        let most = match addr {
+            osc::TAPE => 4,
+            CARD => 3,
+            _ => i32::MAX,
+        };
+        if most < i32::MAX && !matches!(v, Val::Int(i) if (0..=most).contains(i)) {
+            return vec![];
+        }
         vec![osc::message(addr, vec![osc::from_val(v)])]
     }
     fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Event>> {
@@ -36,6 +49,7 @@ impl Desk for X32 {
             "/-show/prepos/current" => vec![Event::Reload { hold: false }], // probably a scene recall
             "/load" => vec![Event::Reload { hold: false }, done("load")], // a slow load may have changed things after the first re-read
             "/save" => vec![done("save")],
+            "/copy" => vec![done("copy")],
             "/add" => vec![done("add")],
             "/delete" => vec![done("delete")],
             "/rename" => vec![done("rename")],
@@ -43,17 +57,17 @@ impl Desk for X32 {
             _ => osc::setting(msg).into_iter().collect(),
         })
     }
-    /// Only mix parameters, scene safes, what a cue loads, and which strip the spectrum analyser listens to.
-    /// Leaves out scene load/delete, console preferences, the recorder and shutdown.
+    /// Only mix parameters, scene safes, what a cue loads, which strip the spectrum analyser listens to, and what the recorders do.
+    /// Leaves out scene load/delete, console preferences and shutdown. Also choosing a file on the stick, because that loads it if it is a scene.
     fn writable(&self, a: &str) -> bool {
         const OK: [&str; 14] = [
             "/ch/", "/auxin/", "/fxrtn/", "/bus/", "/mtx/", "/main/", "/dca/", "/fx/", "/config/", "/outputs/", "/headamp/",
             "/-stat/solosw/", "/-stat/talk/", "/-show/showfile/show/",
         ];
-        a == "/-stat/rtasource" || cue_setting(a).is_some() || plain_address(a) && OK.iter().any(|p| a.starts_with(p)) && a != "/-show/showfile/show/name"
+        ["/-stat/rtasource", osc::TAPE, CARD].contains(&a) || cue_setting(a).is_some() || plain_address(a) && OK.iter().any(|p| a.starts_with(p)) && a != "/-show/showfile/show/name"
     }
     fn readable(&self, a: &str) -> bool {
-        self.writable(a) || a == "/-prefs/hardmute" || plain_address(a) && (a.starts_with("/-ha/") || a.starts_with("/-show/showfile/"))
+        self.writable(a) || a == "/-prefs/hardmute" || osc::TAPE_SHOWN.contains(&a) || CARD_SHOWN.contains(&a) || plain_address(a) && (a.starts_with("/-ha/") || a.starts_with("/-show/showfile/"))
     }
     fn longest_name(&self) -> usize {
         12
@@ -69,7 +83,7 @@ impl Desk for X32 {
     fn order(&self, v: &Value) -> Option<Order> {
         if let Some((addr, args)) = recall_message(&v["recall"]) {
             let only_if = (addr == GO_CUE).then(|| cue_check(v["recall"][1].as_i64(), &v["numb"]));
-            return Some(Order { send: vec![osc::message(addr, args)], only_if, then: Then::Reload { hold: false } });
+            return Some(Order { first: vec![], send: vec![osc::message(addr, args)], only_if, then: Then::Reload { hold: false } });
         }
         let Edit { addr, kind, n, args, filters } = edit_message(v)?;
         let slot = format!("/-show/showfile/{kind}/{n:03}");
@@ -81,6 +95,7 @@ impl Desk for X32 {
             _ => &["name"],
         };
         Some(Order {
+            first: vec![],
             send,
             only_if: (kind == "cue" && addr != "/add").then(|| cue_check(Some(n.into()), &v["numb"])),
             then: if kind == "cue" && addr != "/rename" { Then::ListMoves } else { Then::ReadAgain(fields.iter().map(|k| format!("{slot}/{k}")).collect()) },
@@ -131,15 +146,17 @@ const FILTERS: [&str; 4] = ["eventtyp", "channels", "auxbuses", "maingrps"];
 
 /// Changes to the stored scenes, snippets and cues, in the form X32-Edit 4.4 sends them:
 /// {"save": [5, "name", "note"]} stores the desk as a scene, {"snippet": [5, "name", ...FILTERS]} as a snippet, {"add": [210, "name"]} adds a cue,
-/// {"delete": ["scene", 5]}, {"rename": ["scene", 5, "name", "note"]}. Scene 0 is the factory state, so it is never touched.
+/// {"copy": ["scene", 5, 7]} (not for snippets: the mixer can't), {"delete": ["scene", 5]}, {"rename": ["scene", 5, "name", "note"]}. Scene 0 is the factory state, so it is never touched.
 fn edit_message(v: &Value) -> Option<Edit> {
-    let (op, a) = ["save", "snippet", "add", "delete", "rename"].into_iter().find_map(|k| Some((k, v[k].as_array()?)))?;
+    let (op, a) = ["save", "snippet", "add", "copy", "delete", "rename"].into_iter().find_map(|k| Some((k, v[k].as_array()?)))?;
     let at = |i: usize| a.get(i).unwrap_or(&Value::Null);
     let name = |i| plain(at(i), 12).filter(|s| !s.trim().is_empty()).map(osc::text);
     let (addr, kind, i) = match op {
         "save" => ("/save", "scene", 0),
         "snippet" => ("/save", "snippet", 0),
         "add" => ("/add", "cue", 0),
+        "copy" if at(0) == "scene" => ("/copy", "scene", 2), // the slot that changes is the second
+        "copy" => return None,
         _ => {
             let kind = ["scene", "snippet", "cue"].into_iter().find(|k| at(0) == k)?;
             (if op == "delete" { "/delete" } else { "/rename" }, kind, 1)
@@ -153,6 +170,10 @@ fn edit_message(v: &Value) -> Option<Edit> {
     };
     let n = i32::try_from(at(i).as_i64()?).ok().filter(|n| allowed.contains(n))?;
     let mut args = vec![osc::text(kind), OscType::Int(n)];
+    if op == "copy" {
+        let from = i32::try_from(at(1).as_i64()?).ok().filter(|from| allowed.contains(from) && *from != n)?;
+        args.insert(1, OscType::Int(from));
+    }
     let mut filters = vec![];
     match op {
         "save" | "rename" => args.extend([name(i + 1)?, osc::text(plain(at(i + 2), 24)?)]),
@@ -179,6 +200,13 @@ mod tests {
         for a in ["/ch/01/mix/fader", "/config/routing/OUT/1-4", "/-stat/solosw/01", "/-stat/rtasource", "/-stat/talk/A", "/-show/showfile/show/inputs", "/-show/showfile/cue/012/scene", "/-show/showfile/cue/499/bit"] {
             assert!(X32.writable(a), "{a}");
         }
+        // The recorders: only what they do, and never winding or choosing a file, which could load a scene.
+        let to = |a, i| X32.write(a, &Val::Int(i)).len();
+        assert!(X32.writable(osc::TAPE) && X32.writable(CARD) && X32.readable("/-stat/tape/file") && X32.readable("/-urec/sd1state"));
+        for a in ["/-stat/tape/file", "/-stat/usbmounted", "/-stat/urec/etime", "/-urec/sd1state", "/-action/recselect", "/-action/formatcard", "/-action/delsession"] {
+            assert!(!X32.writable(a), "{a}");
+        }
+        assert_eq!((to(osc::TAPE, 4), to(osc::TAPE, 5), to(osc::TAPE, -1), to(CARD, 3), to(CARD, 4), to("/ch/01/mix/on", 1)), (1, 0, 0, 1, 0, 1));
         assert!(X32.readable("/-show/showfile/scene/001/name") && X32.readable("/-ha/00/index") && X32.readable("/-prefs/hardmute") && !X32.readable("/-prefs/ip/addr/0") && !X32.readable("/-ha/*") && !X32.readable("/-show/prepos/current"));
     }
 
@@ -198,7 +226,9 @@ mod tests {
         assert_eq!(edit(json!({"add": [210, "Intro"]})), Some(("/add", "cue", 210, vec![text("cue"), OscType::Int(210), text("Intro")])));
         assert_eq!(edit(json!({"delete": ["scene", 5]})), Some(("/delete", "scene", 5, vec![text("scene"), OscType::Int(5)])));
         assert_eq!(edit(json!({"rename": ["cue", 3, "Outro", ""]})), Some(("/rename", "cue", 3, vec![text("cue"), OscType::Int(3), text("Outro"), text("")])));
+        assert_eq!(edit(json!({"copy": ["scene", 5, 7]})), Some(("/copy", "scene", 7, vec![text("scene"), OscType::Int(5), OscType::Int(7)])));
         for bad in [
+            json!({"copy": ["scene", 0, 7]}), json!({"copy": ["scene", 5, 0]}), json!({"copy": ["scene", 5, 100]}), json!({"copy": ["scene", 5, 5]}), json!({"copy": ["scene", 5]}), json!({"copy": ["snippet", 1, 2]}),
             json!({"save": [0, "a", ""]}), json!({"save": [100, "a", ""]}), json!({"save": [5, " ", ""]}), json!({"save": [5, "a"]}), json!({"save": ["5", "a", ""]}),
             json!({"delete": ["scene", 0]}), json!({"delete": ["scene", 100]}), json!({"delete": ["snippet", -1]}), json!({"delete": ["libchan", 1]}), json!({"delete": ["scene"]}),
             json!({"rename": ["scene", 0, "a", ""]}), json!({"rename": ["scene", 1, "", ""]}), json!({"add": [0, "a"]}), json!({"add": [50_001, "a"]}), json!({"add": [100, ""]}), json!({}),

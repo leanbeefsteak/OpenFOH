@@ -24,9 +24,11 @@ function everything() {
     for (const m of S.mainsOf(s) ?? []) add(s.base, [[m.on, '', S.toggle()]]);
     for (const t of S.targetsOf(s) ?? []) { const o = S.sendOf(s, t); add('', [[o.level, '', S.level], o.tap, ...(o.pan ? [[o.pan[0], '', S.pan]] : []), ...(o.group ? [[o.group, '', S.toggle()]] : [])]); }
     if (S.linkOf(s)) add('', [[S.linkOf(s), '', S.toggle()]]);
+    add('', S.automixFor(s));
     add('', [[`/-stat/solosw/${S.nn(s.solo)}`, '', S.toggle()]]);
   }
   add('', [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SOLO]);
+  for (const r of S.RECORDERS) add('', [[r.state, '', S.pick(...r.states)], [r.ready[0], '', S.toggle()], [r.time, '', S.toggle()], [r.details[0], '', S.text]]);
   for (let n = 1; n <= S.MUTES; n++) add('', [[`/config/mute/${n}`, '', S.toggle()]]);
   return out;
 }
@@ -75,11 +77,18 @@ for (const model of ['XR12', 'XR16', 'XR18', 'MR12']) {
       assert.ok(spec.kind === 'text' ? v === '' : spec.kind === 'num' ? v >= 0 && v <= 1 : Number.isInteger(v) && v >= 0 && v < (spec.names?.length ?? 2), `${a} = ${v}`);
       if (/mix\/|\/eq\/|geq|insrc|rtn(src|sw|trim)|routing|^\/dca/.test(a) && desk[a].t !== 's') assert.ok(Math.abs(v - desk[a].v) < 0.02, `${a} = ${v}, on the mixer ${desk[a].v}`);
     };
-    for (const [a, spec] of everything()) check(a, spec);
+    for (const [a, spec] of everything().filter(([a]) => !/^\/-stat\/(tape|usb)/.test(a))) check(a, spec);
     for (let n = 1; n <= S.RACKS; n++) S.effectsFor(n).forEach((c, i) => { set.set(`/fx/${n}/type`, i); S.EFFECTS[c][1].forEach(([, spec], k) => check(`/fx/${n}/par/${S.nn(k + 1)}`, spec)); });
     assert.equal(S.HEADAMP.gain[1].to(get('/headamp/01/gain')), -12); // preamps start turned down
   });
 }
+
+test('only the small X Airs have a recorder, and only channels have automix', () => {
+  for (const [model, n] of [['XR12', 1], ['XR16', 1], ['MR12', 1], ['XR18', 0], ['X18', 0], ['MR18', 0]]) { S.use('xair', model); assert.equal(S.RECORDERS.length, n, model); }
+  assert.deepEqual(S.ALL.filter((s) => S.automixFor(s).length), S.CH);
+  S.use('x32');
+  assert.deepEqual([S.ALL.filter((s) => S.automixFor(s).length), S.RECORDERS.length], [S.CH.slice(0, 8), 2]);
+});
 
 test('X Air effects have the controls the mixer has, in the same order', () => {
   S.use('xair', 'XR18');

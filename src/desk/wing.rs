@@ -1,7 +1,8 @@
 //! Behringer WING, WING Compact and WING Rack: OSC on UDP 2223, with real values in dB, Hz and ms. Facts and sources: docs/desks/wing.md.
 
-use super::{Desk, Event, Port, Val, db_to_level, level_to_db, osc, plain_address};
+use super::{Desk, Event, Order, Port, Then, Val, db_to_level, level_to_db, osc, plain_address};
 use rosc::{OscMessage, OscType};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -36,6 +37,8 @@ enum Kind {
     Delay(&'static str),
     Talk,
     GateMode,
+    /// As it is.
+    Number,
 }
 use Kind::*;
 
@@ -67,7 +70,7 @@ const MODELS: [(&str, &[&str]); 4] = [
             "2250", "L100", "CMB",
         ],
     ),
-    ("eq", &["STD", "SOUL", "E88", "E84", "F110", "PULSAR", "MACH4", "PIA"]),
+    ("eq", &["STD", "SOUL", "E88", "E84", "F110", "PULSAR"]),
     ("flt", &["TILT", "MAX", "AP1", "AP2"]),
 ];
 const RATIOS: [&str; 17] =
@@ -88,6 +91,30 @@ const SEEN_AS: [i32; 12] = [7, 4, 4, 6, 2, 2, 3, 3, 1, 1, 5, 5];
 
 /// The number of the scene that was loaded last. Only read.
 const SCENE: &str = "/$ctl/lib/$actidx";
+/// The number that the next GO loads, and its name on the page, which only the server uses.
+const NEXT_SCENE: &str = "/$ctl/lib/$actionidx";
+const WANTED: &str = "/-snap/wanted";
+
+/// Everything with meters, in the page's order: how the desk's own protocol calls it, and how many there are.
+const METERED: [(u8, usize, &str); 5] = [(0xa0, 40, "ch"), (0xa1, 8, "aux"), (0xa2, 16, "bus"), (0xa3, 4, "main"), (0xa4, 8, "mtx")];
+const STRIPS: usize = 76;
+const RACKS: usize = 16;
+/// The desk's own protocol: channel 3 is for meters, and afterwards back to 2 as in the document's examples. DF starts a change of channel,
+/// so where the data itself looks like one, DE goes between.
+fn on_meter_channel(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0xdf, 0xd3];
+    for (i, b) in data.iter().enumerate() {
+        if i > 0 && data[i - 1] == 0xdf && (0xd0..=0xde).contains(b) {
+            out.push(0xde);
+        }
+        out.push(*b);
+    }
+    if data.last() == Some(&0xdf) {
+        out.push(0xde);
+    }
+    out.extend([0xdf, 0xd1]);
+    out
+}
 
 struct Row {
     page: String,
@@ -200,6 +227,7 @@ fn table() -> Table {
             }
             if theirs == "ch" {
                 at("insert/mode2", "postins/mode", list(&["FX", "AUTO_X", "AUTO_Y"]));
+                at("automix/weight", "postins/w", lin(-12.0, 12.0));
                 at("preamp/hpon", "flt/lc", Switch);
                 at("preamp/hpf", "flt/lcf", log(20.0, 2000.0));
                 at("preamp/hpslope", "flt/lcs", list(&["6", "12", "18", "24"]));
@@ -221,7 +249,13 @@ fn table() -> Table {
             };
             for (part, models) in MODELS.iter().filter(|(part, _)| sections.contains(part)) {
                 let name = if *part == "flt" { "preamp/tool" } else { &format!("{part}/model") };
-                put(format!("{p}/{name}"), format!("{d}/{part}/mdl"), list(models), None, false);
+                let mut models = models.to_vec();
+                match (*part, theirs) {
+                    ("eq", "ch") => models.push("MACH4"),
+                    ("eq", "bus" | "main" | "mtx") => models.push("PIA"),
+                    _ => {}
+                }
+                put(format!("{p}/{name}"), format!("{d}/{part}/mdl"), List(models), None, false);
                 if *part != "flt" {
                     put(format!("{p}/{part}/on"), format!("{d}/{part}/on"), Switch, None, false);
                 }
@@ -285,6 +319,9 @@ fn table() -> Table {
     }
 
     let mut at = |page: String, desk: String, kind: Kind| put(page, desk, kind, None, false);
+    for (x, theirs) in [("X", "x"), ("Y", "y")] {
+        at(format!("/config/amixenable/{x}"), format!("/cfg/amix/{theirs}"), Switch);
+    }
     for n in 1..=8 {
         at(format!("/config/mute/{n}"), format!("/mgrp/{n}/mute"), Switch);
     }
@@ -342,6 +379,7 @@ fn table() -> Table {
         at(format!("/fx/{n}/type"), format!("/fx/{n}/mdl"), List(models_for(n)));
     }
     put("/config/alt".into(), "/io/altsw".into(), Switch, None, true);
+    put(WANTED.into(), NEXT_SCENE.into(), Number, None, true);
     t
 }
 /// The lowest or highest EQ band's type. The page has one list for all bands: bell, low shelf, high shelf, low cut, high cut, and the crossover slopes.
@@ -361,9 +399,14 @@ const MIX: (&str, Kind) = ("fxmix", lin(0.0, 100.0));
 type Effect = (&'static str, Vec<(&'static str, Kind)>);
 /// Read from the page's own table, so that the two can't differ.
 static EFFECTS: LazyLock<Vec<Effect>> = LazyLock::new(|| {
-    let text = include_str!("../../ui/wing.js").split_once("const FX = `").and_then(|(_, rest)| rest.split_once('`')).map_or("", |(t, _)| t);
-    text.lines().filter_map(effect).collect()
+    listed("const FX = `")
 });
+/// The same for the gates and compressors: "gate/E88". The other EQs have the controls of the effects with those codes.
+static PLUGINS: LazyLock<Vec<Effect>> = LazyLock::new(|| listed("const PLUGINS = `"));
+fn listed(from: &str) -> Vec<Effect> {
+    let text = include_str!("../../ui/wing.js").split_once(from).and_then(|(_, rest)| rest.split_once('`')).map_or("", |(t, _)| t);
+    text.lines().filter_map(effect).collect()
+}
 fn effect(line: &'static str) -> Option<Effect> {
     let (code, rest) = line.trim().split_once(": ")?;
     Some((code, rest.split(" | ").skip(1).filter_map(control).collect()))
@@ -431,6 +474,7 @@ impl Kind {
                 let same = |n: &&str| n.eq_ignore_ascii_case(&said.text) || (!n.is_empty() && n.parse::<f32>().ok().zip(said.number()).is_some_and(|(a, b)| (a - b).abs() < 1e-3));
                 Val::Int(names.iter().position(|n| !n.is_empty() && same(n))? as i32)
             }
+            Number => Val::Int(said.number()? as i32),
             Text(_) => Val::Text(said.text.clone()),
             Colour => Val::Int(*SEEN_AS.get((said.number()? as usize).checked_sub(1)?).unwrap_or(&7)),
             _ => return None,
@@ -492,6 +536,10 @@ impl Wing {
             let (name, kind) = if i == 0 { &FIRST } else { self.controls(slot)?.get(i - 1)? };
             return Some(Hit { desk: format!("/fx/{slot}/{name}"), kind, model: None });
         }
+        if let Some((node, i)) = plugin_at(page) {
+            let (name, kind) = self.plugin(node)?.get(i)?;
+            return Some(Hit { desk: format!("{node}/{name}"), kind, model: None });
+        }
         let row = &TABLE.rows[*TABLE.page.get(page)?];
         Some(Hit { desk: row.desk.clone(), kind: &row.kind, model: row.model.as_ref() })
     }
@@ -499,6 +547,12 @@ impl Wing {
     fn controls(&self, rack: impl std::fmt::Display) -> Option<&'static [(&'static str, Kind)]> {
         let model = self.seen.get(&format!("/fx/{rack}/mdl"))?;
         EFFECTS.iter().find(|(code, _)| code.eq_ignore_ascii_case(model)).map(|(_, controls)| &controls[..])
+    }
+    /// Of another model than the usual ones, in a strip's gate, EQ or compressor, such as "/ch/1/gate".
+    fn plugin(&self, node: &str) -> Option<&'static [(&'static str, Kind)]> {
+        let (model, part) = (self.seen.get(&format!("{node}/mdl"))?, node.rsplit('/').next()?);
+        let (from, code) = if part == "eq" { (&EFFECTS, model.clone()) } else { (&PLUGINS, format!("{part}/{model}")) };
+        from.iter().find(|(c, _)| c.eq_ignore_ascii_case(&code)).map(|(_, controls)| &controls[..])
     }
     fn fits(&self, model: Option<&(String, &'static [&'static str])>) -> bool {
         model.is_none_or(|(at, names)| self.seen.get(at).is_some_and(|m| names.iter().any(|n| n.eq_ignore_ascii_case(m))))
@@ -539,6 +593,12 @@ impl Wing {
                 out.extend(self.val(addr, &row.desk, &row.kind, said).map(|v| Event::Value(row.page.clone(), v)));
             }
         }
+        if let Some((node, name)) = addr.rsplit_once('/').filter(|_| !dump)
+            && let Some(section) = TABLE.desk.get(&format!("{node}/mdl")).into_iter().flatten().find_map(|i| TABLE.rows[*i].page.strip_suffix("/model"))
+            && let Some((i, (_, kind))) = self.plugin(node).and_then(|c| c.iter().enumerate().find(|(_, (n, _))| *n == name))
+        {
+            out.extend(kind.val(said).map(|v| Event::Value(format!("{section}/par/{:02}", i + 1), v)));
+        }
         let mut path = addr.split('/').skip(1);
         if let (Some("fx"), Some(slot), Some(name), None, false) = (path.next(), path.next(), path.next(), path.next(), dump)
         {
@@ -560,6 +620,14 @@ fn control_at(page: &str) -> Option<(usize, usize)> {
     let n = slot.parse::<usize>().ok().filter(|n| (1..17).contains(n) && n.to_string() == slot)?;
     let i = i.parse::<usize>().ok().filter(|x| i.len() == 2 && (1..42).contains(x))?;
     Some((n, i - 1))
+}
+
+/// /ch/01/gate/par/03 is control 3 of the model in /ch/1/gate. The count starts at 0.
+fn plugin_at(page: &str) -> Option<(&'static str, usize)> {
+    let (section, i) = page.split_once("/par/")?;
+    let row = &TABLE.rows[*TABLE.page.get(&format!("{section}/model"))?];
+    let i = i.parse::<usize>().ok().filter(|x| i.len() == 2 && (1..21).contains(x))?;
+    Some((row.desk.strip_suffix("/mdl")?, i - 1))
 }
 
 impl Desk for Wing {
@@ -593,6 +661,9 @@ impl Desk for Wing {
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
         if let Some((slot, _)) = control_at(addr) {
             return Some(osc::message(&self.find(addr).map_or(format!("/fx/{slot}/mdl"), |h| h.desk), vec![]));
+        }
+        if let Some((node, _)) = plugin_at(addr) {
+            return Some(osc::message(&self.find(addr).map_or(format!("{node}/mdl"), |h| h.desk), vec![]));
         }
         let hit = self.find(addr)?;
         if let Some((model, _)) = hit.model.filter(|m| !self.fits(Some(m))) {
@@ -664,13 +735,67 @@ impl Desk for Wing {
     }
 
     fn writable(&self, a: &str) -> bool {
-        plain_address(a) && (control_at(a).is_some() || TABLE.page.get(a).is_some_and(|i| !TABLE.rows[*i].fixed))
+        plain_address(a) && (control_at(a).is_some() || plugin_at(a).is_some() || TABLE.page.get(a).is_some_and(|i| !TABLE.rows[*i].fixed))
     }
     fn readable(&self, a: &str) -> bool {
         self.writable(a) || TABLE.page.contains_key(a)
     }
     fn longest_name(&self) -> usize {
         16
+    }
+    /// {"snap": ["load", 5]}. The desk is first told the number and then to go, so a lost number would load another scene. That is why it must be read back.
+    fn order(&self, v: &Value) -> Option<Order> {
+        let n = v["snap"][1].as_i64().filter(|n| v["snap"][0] == "load" && (1..1000).contains(n))?;
+        Some(Order {
+            first: vec![osc::message(NEXT_SCENE, vec![OscType::Int(n as i32)])],
+            only_if: Some((WANTED.into(), json!(n))),
+            send: vec![osc::message("/$ctl/lib/$action", vec![osc::text("GO")])],
+            then: Then::Reload { hold: true },
+        })
+    }
+
+    fn meter_port(&self) -> Option<u16> {
+        Some(2222)
+    }
+    /// Report 1 is for all strips, 2 for the effects. Asking only for the report's number again makes the desk go on.
+    fn ask_meters(&self, to: u16, first: bool) -> Vec<u8> {
+        let mut data = vec![];
+        if first {
+            data.push(0xd3);
+            data.extend(to.to_be_bytes());
+        }
+        for (report, parts) in [(1u8, &METERED[..]), (2, &[(0xa6, RACKS, "fx")])] {
+            data.extend([0xd4, 0, 0, 0, report]);
+            if first {
+                data.push(0xdc);
+                for (kind, n, _) in parts {
+                    data.push(*kind);
+                    data.extend(0..*n as u8);
+                }
+                data.push(0xde);
+            }
+        }
+        on_meter_channel(&data)
+    }
+    /// Set 1: left and right of every strip, before the fader for inputs. Set 2: what the 40 gates take away, then every compressor. Set 3: in and out of the racks.
+    fn meters(&self, packet: &[u8]) -> Vec<Vec<u8>> {
+        let Some((report, data)) = packet.split_first_chunk::<4>() else { return vec![] };
+        let words: Vec<i16> = data.chunks_exact(2).map(|w| i16::from_be_bytes([w[0], w[1]])).collect();
+        let set = |id: u8, list: &mut dyn Iterator<Item = i16>| [id, 1, 0, 0].into_iter().chain(list.flat_map(i16::to_le_bytes)).collect::<Vec<u8>>();
+        match (u32::from_be_bytes(*report), data.len()) {
+            (1, len) if len == STRIPS * 16 => {
+                let strips: Vec<(&[i16], &str, usize)> = words.chunks(8).zip(METERED.iter().flat_map(|(_, n, name)| (1..=*n).map(move |i| (*name, i)))).map(|(w, (name, i))| (w, name, i)).collect();
+                // 256 is the most that the loaded model takes away: 60 dB for the standard gate, 20 for most others. The document doesn't say if it counts down, so the sign doesn't matter.
+                let taken = |w: i16, full: i32| (-(w as i32).abs() * full).clamp(i16::MIN as i32, 0) as i16;
+                let gate = |i: usize| if ["GATE", "DUCK"].iter().any(|m| self.is(&format!("/ch/{i}/gate/mdl"), m)) { 60 } else { 20 };
+                vec![
+                    set(1, &mut strips.iter().flat_map(|(w, name, _)| if matches!(*name, "ch" | "aux") { [w[0], w[1]] } else { [w[2], w[3]] })),
+                    set(2, &mut strips.iter().take(40).map(|(w, _, i)| taken(w[5], gate(*i))).chain(strips.iter().map(|(w, ..)| taken(w[7], 20)))),
+                ]
+            }
+            (2, len) if len == RACKS * 20 => vec![set(3, &mut words.chunks(10).flat_map(|w| w[..4].iter().copied()))],
+            _ => vec![],
+        }
     }
     /// Another source brings another name and colour along, and a mute can silence more than its own strip.
     fn also_changes(&self, changed: &str, other: &str) -> bool {
@@ -716,6 +841,55 @@ mod tests {
     }
     fn msg(a: &str, v: OscType) -> (String, OscType) {
         (a.into(), v)
+    }
+
+    #[test]
+    fn meters_are_asked_for_as_documented() {
+        // The document's own examples, and its rule for data that looks like a change of channel.
+        assert_eq!(on_meter_channel(&[0xd3, 0x37, 0x37]), [0xdf, 0xd3, 0xd3, 0x37, 0x37, 0xdf, 0xd1]);
+        assert_eq!(on_meter_channel(&[0xd4, 0, 0, 0, 2, 0xdc, 0xa0, 1, 0xde]), [0xdf, 0xd3, 0xd4, 0, 0, 0, 2, 0xdc, 0xa0, 1, 0xde, 0xdf, 0xd1]);
+        assert_eq!(on_meter_channel(&[0xd7, 2, 0xdf, 0xaf, 0x0e, 2])[2..8], [0xd7, 2, 0xdf, 0xaf, 0x0e, 2]);
+        assert_eq!(on_meter_channel(&[0xd7, 2, 0xdf, 0xdf, 0x0e, 2])[2..8], [0xd7, 2, 0xdf, 0xdf, 0x0e, 2]);
+        assert_eq!(on_meter_channel(&[0xd7, 2, 0xdf, 0xd1, 0x0e, 2])[2..9], [0xd7, 2, 0xdf, 0xde, 0xd1, 0x0e, 2]);
+        assert_eq!(on_meter_channel(&[0xd3, 0x12, 0xdf]), [0xdf, 0xd3, 0xd3, 0x12, 0xdf, 0xde, 0xdf, 0xd1]);
+        let w = Wing::default();
+        assert_eq!(w.ask_meters(0, false), [0xdf, 0xd3, 0xd4, 0, 0, 0, 1, 0xd4, 0, 0, 0, 2, 0xdf, 0xd1]);
+        let first = w.ask_meters(0x3737, true);
+        assert_eq!((&first[..13], &first[first.len() - 4..]), (&[0xdf, 0xd3, 0xd3, 0x37, 0x37, 0xd4, 0, 0, 0, 1, 0xdc, 0xa0, 0][..], &[15, 0xde, 0xdf, 0xd1][..]));
+    }
+
+    #[test]
+    fn meters_are_read_and_rubbish_is_not() {
+        let w = wing(&[("/ch/2/gate/mdl", "GATE"), ("/ch/3/gate/mdl", "E88")]);
+        let packet = |report: u8, words: &[i16]| [0, 0, 0, report].into_iter().chain(words.iter().flat_map(|x| x.to_be_bytes())).collect::<Vec<u8>>();
+        let at = |set: &[u8], i: usize| i16::from_le_bytes([set[4 + i * 2], set[5 + i * 2]]);
+        let mut words = vec![0i16; STRIPS * 8];
+        words[8..16].copy_from_slice(&[-2560, -5120, 1, 2, 3, 128, 4, -128]); // channel 2
+        words[16 + 5] = 128; // the gate of channel 3
+        words[48 * 8..48 * 8 + 4].copy_from_slice(&[1, 2, -256, -512]); // bus 1
+        let sets = w.meters(&packet(1, &words));
+        assert_eq!((sets.len(), &sets[0][..4], sets[0].len(), sets[1].len()), (2, &[1, 1, 0, 0][..], 4 + 76 * 4, 4 + (40 + 76) * 2));
+        assert_eq!((at(&sets[0], 2), at(&sets[0], 3), at(&sets[0], 96), at(&sets[0], 97)), (-2560, -5120, -256, -512));
+        assert_eq!((at(&sets[1], 1), at(&sets[1], 2), at(&sets[1], 41)), (-30 * 256, -10 * 256, -10 * 256));
+        let racks: Vec<i16> = (0..160).collect();
+        let sets = w.meters(&packet(2, &racks));
+        assert_eq!((sets.len(), sets[0][0], at(&sets[0], 3), at(&sets[0], 4)), (1, 3, 3, 10));
+        for bad in [vec![], vec![0, 0], packet(1, &racks), packet(3, &words), packet(1, &words)[..100].to_vec()] {
+            assert!(w.meters(&bad).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_scene_is_only_loaded_after_its_number_was_read_back() {
+        let order = Wing::default().order(&json!({"snap": ["load", 12]})).unwrap();
+        let said = |m: &[Vec<u8>]| m.iter().map(|b| osc::parse(b).unwrap()).map(|m| (m.addr, m.args[0].clone())).collect::<Vec<_>>();
+        assert_eq!((said(&order.first), said(&order.send)), (vec![msg("/$ctl/lib/$actionidx", OscType::Int(12))], vec![msg("/$ctl/lib/$action", osc::text("GO"))]));
+        assert_eq!((order.only_if, order.then), (Some((WANTED.into(), json!(12))), Then::Reload { hold: true }));
+        assert_eq!(hear(&mut Wing::default(), NEXT_SCENE, vec![osc::text("12"), OscType::Float(0.1), OscType::Int(12)]), value(WANTED, Val::Int(12)));
+        assert!(!Wing::default().writable(WANTED));
+        for bad in [json!({"snap": ["load", 0]}), json!({"snap": ["load", 1000]}), json!({"snap": ["save", 1]}), json!({"snap": ["load", 1.5]}), json!({})] {
+            assert!(Wing::default().order(&bad).is_none(), "{bad}");
+        }
     }
 
     #[test]
@@ -883,7 +1057,7 @@ mod tests {
         assert_eq!((EFFECTS.len(), models_for(1).len(), models_for(9).len()), (64, 65, 39));
         assert!(EFFECTS.iter().all(|(_, c)| !c.is_empty() && c.len() < 41));
         // One that is skipped would shift all after it.
-        let text = include_str!("../../ui/wing.js").split('`').nth(1).unwrap();
+        let text = include_str!("../../ui/wing.js").split_once("const FX = `").unwrap().1.split('`').next().unwrap();
         assert_eq!(EFFECTS.iter().map(|(_, c)| c.len()).sum::<usize>(), text.matches(" | ").count());
         let mut w = wing(&[("/fx/1/mdl", "HALL")]);
         assert_eq!(hear(&mut w, "/fx/1/pdel", vec![osc::text("50"), OscType::Float(0.0), OscType::Int(50)]), value("/fx/1/par/02", Val::Float(0.25)));
@@ -896,6 +1070,25 @@ mod tests {
     }
 
     #[test]
+    fn gates_and_compressors_follow_the_loaded_model() {
+        // In the desk's order, because the page numbers them that way, and none skipped.
+        let codes: Vec<String> = MODELS[..2].iter().flat_map(|(part, codes)| codes[2..].iter().map(move |c| format!("{part}/{c}"))).collect();
+        assert_eq!(PLUGINS.iter().map(|(c, _)| c.to_string()).collect::<Vec<_>>(), codes);
+        let text = include_str!("../../ui/wing.js").split_once("const PLUGINS = `").unwrap().1.split('`').next().unwrap();
+        assert_eq!(PLUGINS.iter().map(|(_, c)| c.len()).sum::<usize>(), text.matches(" | ").count());
+        assert!(PLUGINS.iter().all(|(_, c)| (2..21).contains(&c.len())));
+        let mut w = wing(&[("/ch/2/gate/mdl", "E88"), ("/bus/3/eq/mdl", "PIA"), ("/ch/4/dyn/mdl", "COMP")]);
+        assert_eq!(hear(&mut w, "/ch/2/gate/hyst", vec![osc::text("5"), OscType::Float(0.2), OscType::Float(5.0)]), value("/ch/02/gate/par/02", Val::Float(0.2)));
+        assert_eq!(sent(&w, "/ch/02/gate/par/05", Val::Int(1)), [msg("/ch/2/gate/fast", OscType::Int(1))]);
+        assert_eq!(sent(&w, "/bus/03/eq/par/02", Val::Float(1.0)), [msg("/bus/3/eq/gain", OscType::Float(12.0))]);
+        // The same name on another model means something else.
+        assert!(sent(&w, "/ch/02/gate/thr", Val::Float(0.5)).is_empty() && sent(&w, "/ch/04/dyn/par/01", Val::Float(0.5)).is_empty() && sent(&w, "/ch/05/dyn/par/01", Val::Float(0.5)).is_empty());
+        for a in ["/ch/02/gate/par/2", "/ch/2/gate/par/02", "/ch/02/gate/par/21", "/ch/02/gate/par/00", "/ch/02/par/01", "/dca/02/gate/par/01", "/auxin/01/dyn/par/01"] {
+            assert!(!w.writable(a), "{a}");
+        }
+    }
+
+    #[test]
     fn only_mix_settings_can_be_written() {
         let w = Wing::default();
         for a in ["/$syscfg/tcplock", "/$ctl/OSC/ronly", "/ch/1/fdr", "/ch/41/mix/fader", "/config/alt", "/ch/01/config/autoalt", "/cfg/solo/mode", "/config/solo/mode", "/io/altsw", "/", "", "/dca/17/on"] {
@@ -903,7 +1096,7 @@ mod tests {
         }
         assert!(w.readable("/config/alt") && w.readable("/ch/01/config/autoalt") && !w.readable("/config/solo/mode"));
         assert!(TABLE.rows.iter().all(|r| plain_address(&r.page) && r.page.len() < 48));
-        assert!(TABLE.rows.iter().all(|r| ["/ch/", "/aux/", "/bus/", "/main/", "/mtx/", "/dca/", "/mgrp/", "/fx/", "/io/", "/cfg/"].iter().any(|p| r.desk.starts_with(p))));
+        assert!(TABLE.rows.iter().all(|r| ["/ch/", "/aux/", "/bus/", "/main/", "/mtx/", "/dca/", "/mgrp/", "/fx/", "/io/", "/cfg/"].iter().any(|p| r.desk.starts_with(p)) || (r.fixed && r.desk == NEXT_SCENE)));
     }
 
     #[test]

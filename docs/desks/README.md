@@ -15,7 +15,7 @@ Every file lists its sources and says how sure each fact is: **confirmed** (the 
 | Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP | [fake-quold](../../test/fake-quold.mjs) | 30% |
 | Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP | [fake-cq](../../test/fake-cq.mjs) | 20% |
 | Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
-| Behringer WING | [wing.md](wing.md) | OSC | [fake-wing](../../test/fake-wing.mjs) | 30% |
+| Behringer WING | [wing.md](wing.md) | OSC | [fake-wing](../../test/fake-wing.mjs) | 45% |
 | DiGiCo SD, Quantum | [digico.md](digico.md) | OSC | [fake-digico](../../test/fake-digico.mjs) | 10% |
 | Yamaha DM, CL, QL, TF | [yamaha.md](yamaha.md) | Lines of text over TCP | [fake-yamaha](../../test/fake-yamaha.mjs) | 50% |
 

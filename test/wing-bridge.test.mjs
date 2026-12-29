@@ -19,6 +19,8 @@ function settingsOf(list) {
     add(s.base, [['config/name', '', S.text], ['config/color', '', S.pick(Array(8).fill(''))], [dca ? 'fader' : 'mix/fader', '', S.level], [dca ? 'on' : 'mix/on', '', S.toggle()], ...source, ...pre]);
     if (S.hasPan(s)) add(s.base, [['mix/pan', '', S.pan]]);
     add(s.base, [...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s)]);
+    add('', S.automixFor(s));
+    if (S.pluginOf(s, 'eq')) add('', [[S.pluginOf(s, 'eq').at, '', S.pluginOf(s, 'eq').spec]]);
     if (S.eqBands(s)) add(s.base, [['eq/on', '', S.toggle()]]);
     for (let i = 1; i <= S.eqBands(s); i++) add(s.base, [[`eq/${i}/type`, '', S.eqTypes(s)], [`eq/${i}/f`, '', S.EQ.f], [`eq/${i}/g`, '', S.EQ.g], [`eq/${i}/q`, '', S.EQ.q]]);
     for (const m of S.mainsOf(s) ?? []) add(s.base, [[m.level, '', S.level], [m.on, '', S.toggle()]]);
@@ -44,11 +46,14 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
   });
   const open = async () => {
-    const p = { v: {}, status: {}, stamp: 0, resets: 0, watch: [FADER, ON, NAME, COLOUR], heard: [] }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    const p = { v: {}, sets: {}, status: {}, stamp: 0, resets: 0, watch: [FADER, ON, NAME, COLOUR], heard: [] }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    ws.binaryType = 'arraybuffer';
     ws.onmessage = ({ data }) => {
+      if (typeof data !== 'string') { p.sets[new Uint8Array(data)[0]] = S.levels(data); return; }
       const m = JSON.parse(data);
       if (m.t !== undefined) p.stamp = m.t;
       if (m.status) p.status = m.status;
+      if (m.show) p.show = m.show;
       if (m.reset) p.resets++;
       if (m.reset || m.status?.online) { p.v = {}; p.send({ get: p.watch }); }
       if (m.v) { Object.assign(p.v, m.v); p.heard.push(m.v); }
@@ -225,6 +230,86 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     await until(() => near(page.v['/ch/09/mix/fader'], 0.5), 'the new level', 8000);
   });
 
+  await t.test('meters arrive at the right strip, start again after the link broke, and don’t matter to the rest', async () => {
+    const db = (x) => 20 * Math.log10(x), [ch2, bus1, main4, mtx8] = [S.CH[1], S.BUS[0], S.ALL.find((s) => s.id === 'main4'), S.MTX[7]];
+    const at = ([set, ...i]) => i.map((k) => Math.round(db(page.sets[set][k])));
+    // Every word says where it came from. Words 5 and 7 are what the gate and compressor take away.
+    mixer.meters = (kind, n, w) => (kind === 0xa6 ? -256 * (n + w) : w === 5 ? 64 : w === 7 ? 128 : -256 * (kind - 0xa0 + n + w));
+    await until(() => page.sets[1] && page.sets[2] && page.sets[3], 'all three sets');
+    assert.deepEqual([at(S.meterOf(ch2)), at(S.meterOf(S.AUX[7])), at(S.meterOf(bus1)), at(S.meterOf(main4)), at(S.meterOf(mtx8))], [[-2, -3], [-9, -10], [-5, -6], [-9, -10], [-14, -15]]);
+    assert.deepEqual([at(S.gateMeterOf(ch2)), at(S.compMeterOf(ch2)), at(S.compMeterOf(mtx8)), at(S.fxMeter(16, 0)), at(S.fxMeter(2, 2, 1))], [[-15], [-10], [-10], [-16], [-5]]);
+    for (const l of mixer.links) l.destroy();
+    page.press(ON, 1 - page.v[ON]);
+    await until(() => real('/ch/1/mute') === 1 - page.v[ON], 'a press without meters');
+    await sleep(300);
+    page.sets = {};
+    await until(() => page.sets[1], 'the meters again', 15000);
+    assert.ok(page.status.online && mixer.links.size === 1);
+    // The desk stops after 5 seconds unless it is asked again.
+    await sleep(6000);
+    page.sets = {};
+    await until(() => page.sets[1], 'still going', 1000);
+    mixer.meters = undefined;
+  });
+
+  await t.test('a scene is loaded by its number, and never another one', async () => {
+    await page.see(['/ch/10/mix/fader']);
+    Object.assign(mixer.scenes, { 5: { '/ch/10/fdr': -10 }, 6: { '/ch/10/fdr': -30 } });
+    const load = (n) => { page.show = undefined; page.send({ snap: ['load', n], t: page.stamp }); }, active = () => real('/$ctl/lib/$actidx');
+    load(5);
+    await until(() => active() === 5 && near(page.v['/ch/10/mix/fader'], 0.5), 'scene 5');
+    await sleep(500);
+    mixer.deaf = '/$ctl/lib/$actionidx';
+    load(6);
+    await until(() => page.show?.ok === false, 'the refusal');
+    mixer.deaf = undefined;
+    mixer.show = false;
+    load(6);
+    await until(() => page.show?.ok === false, 'no show is open');
+    assert.deepEqual([active(), mixer.wrote.filter(([a]) => a === '/$ctl/lib/$action').length], [5, 1]);
+    mixer.show = true;
+    load(6);
+    await until(() => active() === 6 && near(page.v['/ch/10/mix/fader'], 0.25), 'scene 6');
+  });
+
+  await t.test('every model of every gate, compressor and EQ has the controls that the desk has', async () => {
+    page.watch = [FADER, ON, NAME, COLOUR];
+    mixer.unknown.clear();
+    const chosen = [];
+    for (const [s, part, theirs] of [[S.CH, 'gate', 'ch'], [S.CH, 'dyn', 'ch'], [S.CH, 'eq', 'ch'], [S.AUX, 'eq', 'aux'], [S.BUS, 'eq', 'bus'], [S.MTX, 'eq', 'mtx']]) {
+      const names = S.pluginOf(s[0], part).spec.names;
+      names.forEach((_, v) => { if (s[v]) chosen.push([S.pluginOf(s[v], part), v, `/${theirs}/${v + 1}/${part}`]); });
+      assert.deepEqual(names.length, mixer.desk[`/${theirs}/1/${part}/mdl`].list.length, part);
+    }
+    await page.see(chosen.map(([p]) => p.at));
+    for (const [p, v] of chosen) page.press(p.at, v);
+    for (const [, v, at] of chosen) await until(() => real(`${at}/mdl`) === mixer.desk[`${at}/mdl`].list[v], `${at} ${v}`);
+    await sleep(2500);
+    const all = chosen.flatMap(([p, v, at]) => {
+      const list = p.controls(v);
+      if (!list) return [];
+      // Nothing is missing, except two settings that the document calls by one name.
+      const theirs = Object.keys(mixer.desk).filter((a) => a.startsWith(`${at}/`) && !/\/(on|mdl|tilt)$|\$/.test(a));
+      assert.equal(list.length, theirs.length, `${at} ${v}: ${theirs}`);
+      return list.map(([a, , spec]) => [a, spec, at]);
+    });
+    assert.ok(all.length > 250, `${all.length}`);
+    await page.see(all.map(([a]) => a), 'every control', 20000);
+    mixer.unknown.clear(); // some were asked for before the new model was known
+    const want = new Map();
+    for (let i = 0; i < all.length; i += 60) {
+      for (const [a, spec] of all.slice(i, i + 60)) { const v = page.v[a], to = spec.kind === 'num' ? (v < 0.5 ? 0.7 : 0.3) : (v + 1) % (spec.names?.length ?? 2); want.set(a, to); page.press(a, to); }
+      await sleep(550);
+    }
+    await sleep(500);
+    assert.deepEqual([all.filter(([a, spec]) => !near(page.v[a], want.get(a), 0.12)).map(([a, spec, at]) => `${a} ${real(`${at}/mdl`)}: ${want.get(a)} became ${page.v[a]}`), [...mixer.unknown]], [[], []]);
+    assert.ok(Math.abs(real('/ch/3/gate/hyst') - 7.5) < 0.3 && real('/ch/6/gate/mode') === 'FULL');
+    for (const [p] of chosen) page.press(p.at, 0);
+    await until(() => chosen.every(([, , at]) => ['GATE', 'COMP', 'STD'].includes(real(`${at}/mdl`))), 'the usual models again');
+    await sleep(2500);
+    mixer.unknown.clear();
+  });
+
   await t.test('models and tools can be chosen', async () => {
     const list = [['/ch/23/dyn/mode', 1, '/ch/23/dyn/mdl', 'EXP'], ['/bus/05/dyn/model', 9, '/bus/5/dyn/mdl', '76LA'], ['/ch/24/preamp/tool', 3, '/ch/24/flt/mdl', 'AP2']];
     await page.see(list.map(([a]) => a));
@@ -314,7 +399,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     mixer.unknown.clear();
     page.send({ set: [['/$ctl/OSC/ronly', 1], ['/$syscfg/tcplock', 1], ['/ch/1/fdr', 1], ['/ch/*/mix/on', 0], ['/ch/41/mix/on', 0], ['/config/alt', 1], ['/config/solo/mode', 2], ['/ch/01/config/autoalt', 1], [ON, 'x'], [ON, -1], [ON, 5], [FADER, '1'], ['/fx/1/mdl', 'HALL'], ['/shutdown', 1]], t: page.stamp });
     page.send({ set: [[ON, 1 - page.v[ON]]], t: page.stamp - 1500 });
-    page.send({ snap: ['load', 1], t: page.stamp }); page.send({ recall: ['scene', 1], t: page.stamp });
+    page.send({ snap: ['save', 1], t: page.stamp }); page.send({ snap: ['load', 1], t: page.stamp - 1500 }); page.send({ recall: ['scene', 1], t: page.stamp });
     await sleep(900);
     assert.deepEqual([mixer.wrote.slice(wrote), [...mixer.unknown]], [[], []]);
     await until(() => page.v[ON] === 1 - real('/ch/1/mute'), 'the page is right');

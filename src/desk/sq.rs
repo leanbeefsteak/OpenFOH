@@ -181,7 +181,7 @@ impl Desk for Sq {
         let scenes = if self.model == Model::Cq { cq::SCENES } else { 300 };
         let n = a.get(1)?.as_u64().filter(|n| a[0] == "load" && (1..=scenes).contains(n))? - 1;
         let send = vec![vec![0xb0 | channel, 0, (n >> 7) as u8, 0xc0 | channel, (n & 127) as u8]];
-        Some(Order { send, only_if: None, then: Then::Reload { hold: true } })
+        Some(Order { first: vec![], send, only_if: None, then: Then::Reload { hold: true } })
     }
     /// Whether the desk reports the strips that a mute group or DCA mutes isn't documented, so they are read again.
     fn also_changes(&self, changed: &str, other: &str) -> bool {

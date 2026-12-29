@@ -69,6 +69,39 @@ DEQ3: Triple dynamic EQ | 1-thr=Band 1 threshold -60:0 dB | 1-ratio=Band 1 ratio
 *BUS*: Bus strip | w_drv=Warmth drive 10:125 % | w_hrm=Warmth harmonics -100:100 | w_col=Warmth colour -1:1 /40 | w_trim=Warmth trim -18:6 dB /48 | w_mix=Warmth mix 0:100 % | w_on=Warmth [on] | eq_on=EQ [on] | g=Gain -20:20 dB /80 | lf=Low freq [OFF;35;60;110;220] | lg=Low gain -5:5 | mf=Mid freq [OFF;350;700;1k6;3k2;4k8;7k2] | mg=Mid gain -5:5 | mq=Mid Q [LOW;HIGH] | hf=High freq [10k;12k;16k;OFF] | hg=High gain -5:5 | mix=Mix 0:125 % | d_thr=Comp threshold -40:0 dB /80 | d_ratio=Comp ratio [1.5;2.0;3.0;4.0;5.0;10] | d_att=Comp attack [0.1;0.3;1.0;3.0;10.0;30.0] | d_rel=Comp release [0.1;0.2;0.4;0.8;1.6;AUTO] | d_gain=Comp gain -6:12 dB /36 | d_on=Comp [on]
 *MASTER*: Master strip | t_drv=Tape drive -5:25 dB /60 | t_spd=Tape speed 7.5~30 /64 | t_low=Tape low bump [on] | t_hi=Tape high shelf [on] | t_on=Tape [on] | sub=Sub -5:5 | 40=40 -5:5 | 160=160 -5:5 | 650=650 -5:5 | 2k5=2k5 -5:5 | air=Air 0:10 | airm=Air frequency [OFF;2k5;5k;10k;20k;40k] | eq_on=EQ [on] | e_stlvl=Enhancer stereo level -100:100 % | e_lmf=Enhancer low mid spread -100:100 % | e_mlvl=Enhancer mono level -100:100 % | e_st=Enhancer stereo pan -100:100 % | e_m=Enhancer mono pan -100:100 % | e_bass=Enhancer bass 0:100 % | e_mid=Enhancer mid 0:100 % | e_high=Enhancer high 0:100 % | e_bassf=Enhancer bass freq 1:50 /49 | e_midq=Enhancer mid Q 1:50 /49 | e_highf=Enhancer high freq 1:50 /49 | e_on=Enhancer [on] | l_gin=Limiter input 0:18 dB /72 | l_gout=Limiter output -18:0 dB /72 | l_sqz=Limiter squeeze 0..100 | l_knee=Limiter knee 0..10 /10 | l_again=Limiter auto gain [on] | l_att=Limiter attack 0.05:1 ms /95 | l_rel=Limiter release 20~2000 ms | l_on=Limiter [on]
 `;
+/** The same for the other gates and compressors, in the desk's order after its own two. The other EQs have the controls of the effects with those codes.
+ * The document gives both models with "CMB" two settings called "peak", so those are left out. */
+const PLUGINS = `
+gate/E88: Even 88 | thr=Threshold -40:0 dB /80 | hyst=Hysteresis 0:25 dB /50 | range=Range 0:60 dB /60 | rel=Release 100~3000 ms | fast=Fast [on] | m40=Threshold −40 dB [on]
+gate/9000G: Soul 9000 G | thr=Threshold -40:0 dB /80 | range=Range 0:40 dB /40 | hld=Hold 10~4000 ms | rel=Release 100~4000 ms | fast=Fast [on] | mode=Mode [GATE;EXP]
+gate/D241: DrawMore 241 | thr=Threshold -80:0 dB | slow=Slow [on]
+gate/DS902: BDX 902 de-esser | f=Frequency 800~8000 Hz | range=Range 3:12 dB /24 | mode=Mode [FULL;HF]
+gate/WAVE: Wave designer | att=Attack -15:15 dB /60 | sust=Sustain -24:24 dB /96 | g=Gain -18:9 dB /54
+gate/DEQ: Dynamic EQ | thr=Threshold -60:0 dB | ratio=Ratio [1.2;1.3;1.5;2.0;3.0;5.0;10.0] | att=Attack 0:200 ms | rel=Release 20~4000 ms | filt=Filter [OFF;BP;LP6;LP12;HP6;HP12] | g=Gain -15:15 dB | f=Frequency 20~20000 Hz | q=Q 0.442~10 | mode=Mode [low;high]
+gate/WARM: Warmth | drv=Drive 10:100 % /90 | hrm=Harmonics -100:100 | col=Colour -1:1 /40 | trim=Trim -18:6 dB /48 | mix=Mix 0:100 %
+gate/76LA: 76 limiter | in=Input -48:0 dB /96 | out=Output -48:0 dB /96 | att=Attack 1:7 /60 | rel=Release 1:7 /60 | ratio=Ratio [4;8;12;20;ALL]
+gate/LA: LA leveler | ingain=Gain 0:100 | peak=Peak reduction 0:100 | mode=Mode [comp;lim]
+gate/RIDE: Auto rider | thr=Threshold -54:18 dB /72 | tgt=Target -48:0 dB /96 | spd=Speed 1..50 /49 | ratio=Ratio [2.0;4.0;8.0;20.0;100.0] | hld=Hold 0.1~10 s /64 | range=Range 1:15 dB /28
+gate/PSE: Source extractor | thr=Threshold -36:12 dB /96 | depth=Depth 0:20 dB /40 | fast=Fast [on] | peak=Peak [on]
+gate/CMB: PSE / LA combo | thr=Threshold -36:12 dB /96 | depth=Depth 0:20 dB /40 | fast=Fast [on] | ingain=Leveler gain 0:100 | mode=Leveler mode [comp;lim]
+dyn/B160: BDX 160 | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold 0.01~5 /64 | ratio=Ratio [1.1;1.2;1.3;1.5;1.7;2.0;2.5;3.0;3.5;4.0;5.0;6.0;8.0;10;20;50]
+dyn/B560: BDX 560 | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold -40:20 dB | ratio=Ratio [1.1;1.2;1.5;2.0;3.0;4.0;5.0;7.0;10;50;999;-5.0;-3.0;-2.0;-1.0] | auto=Auto time [on]
+dyn/D241: DrawMore 241 | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold -60:0 dB | ratio=Ratio [1.1;1.2;1.3;1.5;1.7;2.0;3.0;3.5;4.0;5.0;6.0;8.0;10;20;50;100] | att=Attack 0.5:100 ms /64 | rel=Release 50~5000 ms | lim=Limiter threshold -20:0 dB /40 | lrel=Limiter release 50~5000 ms | auto=Auto time [on]
+dyn/ECL33: ECL 33 | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | lon=Limiter [on] | lthr=Limiter threshold -12:0 dB /24 | lrec=Limiter recovery [50;100;200;800;A1;A2] | lfast=Limiter fast [on] | con=Compressor part [on] | cthr=Compressor threshold -35:-5 dB /60 | ratio=Ratio [1.5;2.0;3.0;4.0;6.0] | crec=Compressor recovery [100;400;800;1500;A1;A2] | cfast=Compressor fast [on]
+dyn/9000C: Soul 9000 C | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold -48:0 dB /96 | ratio=Ratio [1.3;1.43;1.57;1.8;2.0;2.8;3.3;4.0;5.0;6.0;7.0;9.0;12.0;20.0;50.0;100.0] | fast=Fast attack [on] | rel=Release 100~4000 ms /64 | peak=Peak [on]
+dyn/SBUS: Soul G bus | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold -48:0 dB /80 | ratio=Ratio [1.5;2.0;3.0;4.0;5.0;10.0] | att=Attack ms [0.1;0.3;1.0;3.0;10.0;30.0] | rel=Release s [0.1;0.2;0.4;0.8;1.6;AUTO]
+dyn/RED3: Red 3 | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold -48:0 dB /96 | ratio=Ratio [1.1;1.2;1.3;1.5;2.0;2.5;3.0;3.5;4.0;5.0;6.0;8.0;10] | att=Attack 1:50 ms /64 | rel=Release 100~4000 ms /64 | auto=Auto time [on]
+dyn/76LA: 76 limiter | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | in=Input -48:0 dB /96 | out=Output -48:0 dB /96 | att=Attack 1:7 /60 | rel=Release 1:7 /60 | ratio=Ratio [4;8;12;20;ALL]
+dyn/LA: LA leveler | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | ingain=Gain 0:100 | peak=Peak reduction 0:100 | mode=Mode [comp;lim]
+dyn/F670: F670 | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | in=Input -20:0 dB /80 | thr=Threshold 0:10 /40 | time=Time 1..6 /5 | bias=Bias 0:1
+dyn/BLISS: Bliss | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold -50:0 dB | ratio=Ratio [1.2;1.3;1.6;2.0;3.0;-1.0;-2.0;-3.0;-4.0] | att=Attack 0.4:150 ms /64 | rel=Release 5~1200 ms /64 | afast=Auto fast [on] | alog=Anti-log [on] | glon=Reduction limit [on] | glim=Reduction limit at -21:0 /42
+dyn/NSTR: No Stressor | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | in=Input 0:10 | ou=Output 0:10 | att=Attack 0:10 | rel=Release 0:10 | ratio=Ratio [1.5:1;2:1;3:1;4:1;6:1;10:1;20:1;NUKE]
+dyn/WAVE: Wave designer | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | att=Attack -15:15 dB /60 | sust=Sustain -24:24 dB /96 | g=Gain -18:9 dB /54
+dyn/RIDE: Auto rider | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold -54:18 dB /72 | tgt=Target -48:0 dB /96 | spd=Speed 1..50 /49 | ratio=Ratio [2.0;4.0;8.0;20.0;100.0] | hld=Hold 0.1~10 s /64 | range=Range 1:15 dB /28
+dyn/2250: PIA 2250 | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | thr=Threshold 0:10 | ratio=Ratio 0:10 | att=Attack [FAST;MED;SLOW] | rel=Release 50~3000 ms | knee=Knee [HARD;SOFT] | type=Type [OLD;NEW]
+dyn/L100: L100 leveler | mix=Mix 0:100 % | gain=Make-up gain -6:12 dB /36 | ingain=Gain 0:10 | gr=Gain reduction 0:10 | att=Attack [FAST;MED;SLOW] | rel=Release [FAST;MED;SLOW]
+dyn/CMB: PSE / LA combo | thr=Threshold -36:12 dB /96 | depth=Depth 0:20 dB /40 | fast=Fast [on] | ingain=Leveler gain 0:100 | mode=Leveler mode [comp;lim]
+`;
 const control = (text) => {
   const [, name, rest] = text.match(/^[^=]+=(.*?)(?: (\[.*\]|level|-?[\d.]+(?::|~|\.\.)-?[\d.]+.*))$/);
   if (rest === 'level') return [`${name} level`, level];
@@ -80,6 +113,10 @@ const control = (text) => {
 /** Every page of an effect has at least two controls, so the empty one shows a switch that never gets a value. Our codes start with "w-", because the X32 has other effects under some of the same names. */
 const EFFECTS = Object.fromEntries([['NONE', 'None', 'none=Nothing is loaded [on]'], ...FX.trim().split('\n').map((l) => { const at = l.indexOf(': '); return [l.slice(0, at), ...l.slice(at + 2).trim().split(' | ')]; })]
   .map(([code, name, ...rest]) => [`w-${code}`, [name, [['Mix', lin(0, 100, '%')], ...rest.map(control)]]]));
+const PLUGGED = PLUGINS.trim().split('\n').map((l) => { const at = l.indexOf(': '), [name, ...rest] = l.slice(at + 2).split(' | '); return [...l.slice(0, at).split('/'), name, rest.map(control)]; });
+/** The other models of a gate, compressor or EQ: [name, controls]. */
+const others = (s, part) => (part !== 'eq' ? PLUGGED.filter(([p]) => p === part).map((l) => l.slice(2))
+  : ['SOUL', 'E88', 'E84', 'F110', 'PULSAR', ...{ ch: ['MACH4'], auxin: [] }[s.type] ?? ['PIA']].map((c) => [EFFECTS[`w-${c}`][0], EFFECTS[`w-${c}`][1].slice(1)]));
 const MODELS = Object.keys(EFFECTS), SMALL = ['w-NONE', 'w-EXT', ...MODELS.slice(MODELS.indexOf('w-GEQ'))];
 const KINDS = Object.fromEntries(Object.entries({
   Reverb: 'HALL ROOM CHAMBER PLATE CONCERT AMBI V-ROOM V-REV V-PLATE BPLATE VSS3 REVERSE DEL/REV SHIMMER SPRING', 'Gated reverb': 'GATED', Delay: 'ST-DL TAP-DL TAPE-DL OILCAN BBD-DL',
@@ -115,12 +152,12 @@ const FILTER = [
 ];
 const KEY = (part) => [[`${part}/filter/type`, 'Key filter', pick('Off', 'Low pass 12', 'High pass 12', 'Band pass')], [`${part}/filter/f`, 'Key frequency', log(20, 20000, 'Hz')], [`${part}/filter/q`, 'Key Q', log(0.442, 10)]];
 const GATE = [
-  ['gate/on', 'Gate', toggle()], ['gate/model', 'Model', pick('Gate / expander', 'Ducker', 'Even 88', 'SSL 9000 G', 'DrawMore 241', 'DBX 902 de-esser', 'Wave designer', 'Dynamic EQ', 'Warmth', '76 limiter', 'LA leveler', 'Auto rider', 'Source extractor', 'PSE / LA combo')],
+  ['gate/on', 'Gate', toggle()], ['gate/model', 'Model', pick('Gate / expander', 'Ducker', ...others({}, 'gate').map(([name]) => name))],
   ['gate/mode', 'Mode', pick('Expander 1:2', 'Expander 1:3', 'Expander 1:4', 'Gate', 'Ducker', 'Expander 1:1.5')], ['gate/thr', 'Threshold', lin(-80, 0, 'dB')], ['gate/range', 'Range', lin(3, 60, 'dB')],
   ['gate/attack', 'Attack', lin(0, 120, 'ms')], ['gate/hold', 'Hold', lin(1, 200, 'ms')], ['gate/release', 'Release', log(4, 4000, 'ms')], ['gate/accent', 'Accent', steps(21, lin(0, 100, '%'))], ...KEY('gate'),
 ];
-/** In the desk's order. Only the first two have the controls below. */
-const DYNMODELS = ['Compressor', 'Expander', 'BDX 160', 'BDX 560', 'DrawMore 241', 'ECL 33', 'SSL 9000 C', 'Soul G bus', 'Red 3', '76 limiter', 'LA leveler', 'F670', 'Bliss', 'NSTR', 'Wave designer', 'Auto rider', '2250', 'L100', 'PSE / LA combo'];
+/** Only the first two have the controls below. */
+const DYNMODELS = ['Compressor', 'Expander', ...others({}, 'dyn').map(([name]) => name)];
 const EQ = { f: log(20, 20000, 'Hz'), g: lin(-15, 15, 'dB'), q: log(0.442, 10) };
 const RATIOS = [1.1, 1.2, 1.3, 1.5, 1.7, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10, 20, 50, 100];
 const COMP = [
@@ -143,11 +180,22 @@ const monitor = (n, full) => [
   ['dim', 'dim', DIM], ['pfldim', 'dim on PFL', DIM], ['limit', 'limiter', steps(41, lin(-40, 0, 'dB'))], ['delay', 'delay', toggle()], ['metres', 'delay time', lin(0.1, 100, 'm')],
 ].map(([a, label, spec]) => [`/config/mon/${n}/${a}`, `Monitor ${n} ${label}`, spec]);
 const LISTEN = pick('PFL (before fader)', 'AFL (after fader)');
+/** The order of the meters. */
+const placeOf = (s) => [...CH, ...AUX, ...BUS, ...MAINS, ...MTX].indexOf(s);
+
+/** The model of a gate, compressor or EQ, and the controls it has instead of the usual ones. The usual models come first and have none here. */
+const pluginOf = (s, part) => {
+  if (!(s.type === 'ch' || (part === 'eq' && s.type !== 'dca') || (part === 'dyn' && output(s)))) return undefined;
+  const list = others(s, part), usual = part === 'eq' ? 1 : 2, at = `${s.base}/${part}`;
+  return { at: `${at}/model`, spec: part === 'eq' ? pick('Standard', ...list.map(([name]) => name)) : (part === 'gate' ? GATE : COMP)[1][2], controls: (v) => list[v - usual]?.[1].map(([label, spec], i) => [`${at}/par/${nn(i + 1)}`, label, spec]) };
+};
+const ALL = [...CH, ...AUX, ...BUS, ...MAINS, ...MTX, ...DCA];
 
 /** Starting value of any address: as the desk is after it was reset. */
 function start(a, get) {
   const p = a.split('/'), [, kind, id, part, sub] = p, n = +id, last = p.at(-1);
   if (kind === 'fx') return last === 'type' ? 0 : p[4] === '01' ? 1 : EFFECTS[tables('').effectsFor(n)[get(`/fx/${n}/type`)]][1][sub - 1]?.[1].kind === 'num' ? 0.5 : 0;
+  if (p[4] === 'par') return pluginOf(ALL.find((s) => s.base === `/${kind}/${id}`), part).controls(get(`/${kind}/${id}/${part}/model`))?.[p[5] - 1]?.[2].kind === 'num' ? 0.5 : 0;
   if (kind === 'outputs') return id === 'LCL' ? 448 + +part : 0;
   if (kind === 'headamp') return last === 'gain' ? 3 / 48.5 : 0;
   if (a.startsWith('/config/mon')) return { source: 1, level: 0.375, srclevel: 0.75, dim: 0.5, pfldim: 0.3, pan: 0.5, limit: 1 }[last] ?? 0;
@@ -165,7 +213,7 @@ function start(a, get) {
   if (at) return from(...at);
   if (part === 'gate' && last === 'mode') return 1;
   if (sub === 'filter') return { f: EQ.f.from(1002.4), q: EQ.q.from(2) }[last] ?? 0;
-  return { name: '', color: 7, link: 1, source, silent: 0, on: +((part === 'mix' && p.length === 5) || kind === 'dca'), fader: kind === 'dca' ? 0.75 : 0, pan: 0.5, trim: 0.5, tilt: 0.5, hpslope: 3, lpslope: 1, ratio: 7, mix: 1, auto: 1, det: 1, env: 1 }[last] ?? 0;
+  return { name: '', color: 7, link: 1, source, silent: 0, on: +((part === 'mix' && p.length === 5) || kind === 'dca'), fader: kind === 'dca' ? 0.75 : 0, pan: 0.5, weight: 0.5, trim: 0.5, tilt: 0.5, hpslope: 3, lpslope: 1, ratio: 7, mix: 1, auto: 1, det: 1, env: 1 }[last] ?? 0;
 }
 
 const made = {};
@@ -175,7 +223,7 @@ export const tables = (model) => { const full = !/Compact|Rack/.test(model); ret
 /** full: the full size desk, with 8 preamps of its own and knobs for the monitor levels. */
 function tablesFor(full) {
   return {
-    NAMES: 16, SOLOS: solos, MUTES: 8, RACKS: 16, TALKS: 'AB', CH, AUX, BUS, MTX, DCA, MAIN: MAINS[0], ALL: [...CH, ...AUX, ...BUS, ...MAINS, ...MTX, ...DCA],
+    NAMES: 16, SOLOS: solos, MUTES: 8, RACKS: 16, TALKS: 'AB', CH, AUX, BUS, MTX, DCA, MAIN: MAINS[0], ALL,
     LAYERS: { 'Ch 1–16': CH.slice(0, 16), 'Ch 17–32': CH.slice(16, 32), 'Ch 33–40, aux': [...CH.slice(32), ...AUX], Buses: BUS, 'Main/Mtx': [...MAINS, ...MTX], DCA },
     hasName: () => true, hasColour: () => true, hasPan: (s) => s.type !== 'dca', silentAt: (s) => (s.type === 'dca' ? undefined : `${s.base}/mix/silent`),
 
@@ -186,7 +234,7 @@ function tablesFor(full) {
     ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', steps(98, lin(-3, 45.5, 'dB'))], hasPhantom: (n) => n >= 0,
     trimOf: () => INPUT.pre[0], sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (input(s) ? SOURCE.names[get('config/source')] ?? '–' : '–'),
 
-    filterFor: (s) => (s.type === 'ch' ? FILTER : s.type === 'dca' ? [] : DELAY), gateFor: (s) => (s.type === 'ch' ? GATE : []), compFor: (s) => (s.type === 'ch' || output(s) ? COMP : []), insertFor,
+    filterFor: (s) => (s.type === 'ch' ? FILTER : s.type === 'dca' ? [] : DELAY), gateFor: (s) => (s.type === 'ch' ? GATE : []), compFor: (s) => (s.type === 'ch' || output(s) ? COMP : []), insertFor, pluginOf,
     INSERTNOTE: 'An effect can only be in one place at a time.',
     DYN_GROUPS: {
       gate: [['Gate', ['on', 'model', 'mode']], ['Level', ['thr', 'range', 'accent']], ['Time', ['attack', 'hold', 'release']], ['Key filter', ['filter/type', 'filter/f', 'filter/q']]],
@@ -201,6 +249,13 @@ function tablesFor(full) {
     },
     mainsOf: (s) => (input(s) || s.type === 'bus' ? MAINS.map((to) => ({ to, level: `main/${to.n}/level`, on: `main/${to.n}/on`, lamp: `M${to.n}` })) : null),
 
+    LEVELS: [['Channels', CH], ['Auxes', AUX], ['Buses', BUS], ['Mains', MAINS], ['Matrices', MTX]], REDUCTIONS: 2,
+    meterOf: (s) => (s.type === 'dca' ? undefined : [1, 2 * placeOf(s), 2 * placeOf(s) + 1]), gateMeterOf: (s) => (s.type === 'ch' ? [2, s.n - 1] : null),
+    compMeterOf: (s) => (s.type === 'ch' || output(s) ? [2, 40 + placeOf(s)] : undefined), fxMeter: (slot, end, side = 0) => [3, (slot - 1) * 4 + end + side],
+    // Automix takes the place of the second insert.
+    automixFor: (s) => (s.type === 'ch' ? [[`${s.base}/insert/on2`, 'Insert 2', toggle()], [`${s.base}/insert/mode2`, 'Insert 2 is', pick('An effect', 'Automix X', 'Automix Y')], [`${s.base}/automix/weight`, 'Weight', steps(241, lin(-12, 12, 'dB'))],
+      ...[...'XY'].map((x) => [`/config/amixenable/${x}`, `Group ${x}, whole desk`, toggle()])] : []),
+    SNAPSHOTS: { load: { min: 1, max: 999 }, silent: true, note: 'Open a show on the desk first. The number is the scene’s place in that show, counted from 1. If the desk doesn’t take the number, nothing is loaded.' },
     ROUTING: [outs('LCL', 8, 'Local outputs', 'Output'), outs('AUX', 8, 'Aux outputs', 'Aux'), ...[...'ABC'].map((x) => outs(x, 48, `AES50 ${x}`, x)), outs('SC', 32, 'StageConnect', 'Output'), outs('USB', 48, 'USB', 'USB'),
       outs('CRD', 64, 'Card', 'Card'), outs('MOD', 64, 'Module', 'Module'), outs('REC', 4, 'USB recorder', 'Track'), outs('AES', 2, 'AES/EBU', 'AES')],
     MONITOR: [1, 2].flatMap((n) => monitor(n, full)),

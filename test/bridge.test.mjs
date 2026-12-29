@@ -9,7 +9,7 @@ import { spectrum } from '../ui/schema.js';
 import { sleep, until } from './wait.mjs';
 
 const ON = '/ch/01/mix/on', FADER = '/ch/01/mix/fader', LOST = '/ch/02/mix/on', PARTNER = '/ch/02/mix/fader', LINK = '/config/chlink/1-2';
-const SCENE = '/-show/showfile/scene/007';
+const SCENE = '/-show/showfile/scene/007', COPY = '/-show/showfile/scene/009', TAPE = '/-stat/tape/state';
 
 // ---- Fake mixer ----
 const pad = (s) => { const b = Buffer.from(`${s}\0`); return Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]); };
@@ -21,6 +21,7 @@ const osc = (addr, tags, ...v) => Buffer.concat([pad(addr), pad(`,${tags}`), ...
   return b;
 })]);
 const desk = { [ON]: ['i', 1], [FADER]: ['f', 0.5], [LOST]: ['i', 1], [PARTNER]: ['f', 0], [LINK]: ['i', 0],
+  [TAPE]: ['i', 0], ['/-stat/usbmounted']: ['i', 1], [`${COPY}/name`]: ['s', ''], [`${COPY}/hasdata`]: ['i', 0],
   [`${SCENE}/name`]: ['s', ''], [`${SCENE}/notes`]: ['s', ''], [`${SCENE}/hasdata`]: ['i', 0] };
 // Cues sit in number order, so adding or deleting one moves those after it.
 let cues = [{ numb: 100, name: 'Opening', scene: 1 }, { numb: 200, name: 'Second', scene: -1 }];
@@ -48,6 +49,11 @@ udp.on('message', (b, from) => {
     else { desk[`${at}/name`][1] = name; if (addr === '/delete') desk[`${at}/hasdata`][1] = 0; }
     if (kind === 'cue') setTimeout(layCues, 300); // a real mixer needs a moment too
     return reply(osc(addr, 'si', kind, 1));
+  }
+  if (addr === '/copy') { // ,sii: what, from, to
+    const [kind, i] = readText(b, p), [from, to] = [b.readInt32BE(i), b.readInt32BE(i + 4)].map((n) => `/-show/showfile/${kind}/${String(n).padStart(3, '0')}`);
+    setTimeout(() => { for (const k of ['name', 'hasdata']) desk[`${to}/${k}`][1] = desk[`${from}/${k}`][1]; }, 700); // the answer comes before it is done
+    return reply(osc('/copy', 'si', kind, 1));
   }
   if (addr === '/-action/gocue') { recalled = cues[b.readInt32BE(p)]?.name; return; }
   if (addr === '/load') { // changes the whole desk, tells nobody, and takes a moment
@@ -130,6 +136,19 @@ test('screen and mixer stay in step', { timeout: 60000 }, async (t) => {
     send({ save: [7, 'Soundcheck', 'Friday'], t: stamp });
     await until(() => show?.done === 'save' && show.ok, 'the confirmation');
     await until(() => page[`${SCENE}/hasdata`] === 1 && page[`${SCENE}/name`] === 'Soundcheck' && page[`${SCENE}/notes`] === 'Friday', 'the new scene');
+  });
+  await t.test('a scene is copied to another number', async () => {
+    send({ copy: ['scene', 7, 9], t: stamp });
+    await until(() => show?.done === 'copy' && show.ok && page[`${COPY}/name`] === 'Soundcheck' && page[`${COPY}/hasdata`] === 1, 'the copy');
+  });
+  await t.test('the recorder follows the page, the page follows the recorder, and it is never told to wind', async () => {
+    press(TAPE, 4);
+    await until(() => desk[TAPE][1] === 4, 'recording');
+    press(TAPE, 5);
+    await until(() => page[TAPE] === 4, 'the real state');
+    assert.equal(desk[TAPE][1], 4);
+    desk[TAPE][1] = 0; // stopped at the mixer, and the message about it got lost
+    await until(() => page[TAPE] === 0, 'stopped', 6000);
   });
   await t.test('a scene can be renamed and deleted, and a refusal is reported', async () => {
     send({ rename: ['scene', 7, 'Main set', 'Friday'], t: stamp });

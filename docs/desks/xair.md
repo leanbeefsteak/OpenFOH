@@ -123,6 +123,10 @@ All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 
 `/fx/1` to `/fx/4`: `type`, `insert`, and `par/01` to `par/64`. The 61 types have the same numbers and controls as racks 1 to 4 of the X32, see [the list there](x32.md#effects). Loading another type changes all its values, and controls that a type doesn't have read as **NaN**. A program that expects a number has to be ready for that. **Reported** (S).
 
+## Automix and recorder
+
+**Reported** (S), and the same as [on the X32](x32.md#automix), with two differences: automix works on all 16 channels, and only the XR12, XR16 and MR12 record to a USB stick (`/-stat/tape`). The others have an audio interface there. On linked channels group and weight stay separate.
+
 ## Where the maker's list is wrong
 
 **Reported** (S):
@@ -135,8 +139,8 @@ All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 
 | What | Where it is |
 |---|---|
-| Automix | `automix/group`, `automix/weight` on each channel, `/config/amixenable/X` and `Y`, meter set 7 |
-| USB recorder (XR12, XR16, MR12) | `/-stat/tape`, `/-usb` |
+| Automix meter and lock | meter set 7, `/config/amixlock/X` and `Y` |
+| Choosing a file to play (XR12, XR16, MR12) | `/-stat/usb/path`, `count`, `001/name` |
 | Scope of a snapshot | see above |
 | Network, Wi-Fi and other settings of the mixer | `/-prefs` |
 

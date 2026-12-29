@@ -59,16 +59,42 @@ Everything below is **confirmed by [Doc]** unless it says otherwise. Things mark
 - **Listening:** `/cfg/mon/1..2` and `/cfg/solo`. **Talkback:** `/cfg/talk/A|B/$on`, `mode`, `mondim`, `busdim`, `B1..B16`, `MX1..MX8`, `M1..M4`.
 - **Routing:** `/io/out/<group>/<n>/grp` and `in`. Groups LCL and AUX 8, A, B and C 48, SC 32, USB 48, CRD and MOD 64, REC 4, AES 2. What 1 to 32 of the source group BUS stand for (left and right of 16 buses?): **guess**, so the page only shows the number.
 - **Effects:** `/fx/1..16/mdl`, `fxmix` lin 0:100, and the model's own controls by name (`/fx/1/125` in [Doc]'s example). The table is in `ui/wing.js` and the server reads the same table. Left out because [Doc] has a mistake or a gap in their range: `mult` of HALL, `g` of ENHANCE, `bandsel` of C5-CMB, `mid` of DELUXE, and the preset list and two buttons of VSS3. A value outside [Doc]'s range is not shown, and then it can't be changed either.
+- **Automix:** `/cfg/amix/x` and `y` switch the two groups on. `postins/mode` puts a channel in one, in place of its second insert, `postins/on` switches it, and `postins/w` is its weight, lin −12:12 in steps of 0.1.
+- **Other models:** each has its own controls under `gate/`, `dyn/` or `eq/`, such as `gate/hyst` for E88. The gates and compressors are in `ui/wing.js` (`PLUGINS`), and the EQs have the controls of the effects with the same codes. Channels have the EQ MACH4, buses, mains and matrices PIA, and aux neither. [Doc]'s appendix has slips, so expect some to be wrong:
+  - It gives D241 the code DUCK, and calls two controls of CMB `peak`. OpenFOH uses D241, and leaves those two controls out.
+  - It writes `hold` for GATE and DUCK where its address list has `hld`.
+  - WAVE as a compressor is given `g` from −16, but the number of steps only fits −18, as for the gate.
+  - It spells the last choice of `hq` of the EQ E88 `HIG`. OpenFOH sends HIGH, as for `lq`.
+  - SBUS is given `thr` from −48 in 81 steps, which would fit −40.
 
-A gate, EQ, compressor or filter model that isn't listed above keeps its own on/off switch, but its controls stay empty: their names mean something else. When another model is loaded, everything is read again.
+The filter models MAX, AP1 and AP2 can be chosen, but their controls stay empty: their names mean something else. When another model is loaded, everything is read again.
+
+## Meters
+
+They use the desk's own protocol on TCP 2222 and come by UDP to a port of your choice.
+
+- `DF D3` first, for channel 3. Data that would look like such a change gets `DE` after the `DF`. The document's example ends with `DF D1`.
+- `D3` and 2 bytes: your UDP port. `D4` and 4 bytes: a number of your own for the report. `DC` … `DE`: what is in it, such as `A0 00 01` for channels 1 and 2. A1 is aux, A2 buses, A3 mains, A4 matrices, A6 effects.
+- They stop after 5 seconds, unless `D4` and the number is sent again. OpenFOH does that every 2.
+- Each UDP packet starts with the 4 bytes of the report. Then come big-endian int16 in 1/256 dB, 8 for each strip: in left and right, out left and right, gate key and gain, compressor key and gain. An effect has 10: in, out, and 6 of its own.
+- **A gain isn't in dB.** 256 is the most that a model takes away: 60 dB for the standard gate, 20 dB for most others. That the ducker counts as the standard gate, and in which direction it counts, is a **guess**, so OpenFOH ignores the sign.
+- OpenFOH shows inputs before the fader and the rest after it.
+
+If this connection fails, or a firewall on the laptop blocks what comes in by UDP, only the meters are missing.
+
+## Scenes
+
+A show must be open on the desk. `/$ctl/lib/$actionidx` takes the number of a scene in it, and `/$ctl/lib/$action ,s GO` loads that one. If the first message gets lost, GO loads another scene. So OpenFOH reads the number back and only then sends GO. That the first scene is 1 is a **guess**, because 0 stands for none.
+
+Afterwards `$actionidx` stays at that number. [Doc] says it must be 0 for NEXT and PREV followed by GO, so check after a load whether those still work at the desk. OpenFOH doesn't set it back, because that could overtake the GO.
 
 Things that take two settings go out as one message, so the desk never has half of it: source group and number, delay unit and time, all talkback destinations. Changing from the ducker to an expander sends the model first and then the ratio. That a model keeps its ratio when it comes back: **guess**, but the ratio is sent either way.
 
 ## Documented, but not possible yet
 
-- **Meters.** They need a TCP connection to port 2222 that asks for them, and then come over UDP to a port of your choice.
-- **Scenes.** `/$ctl/lib/$actionidx` and `$action GO` load a scene of the show that is open on the desk. There is no way to save or delete one, and the full list of names needs the description of the node (`?`), whose layout isn't given.
+- **More of scenes.** There is no way to save or delete one, and the full list of names needs the description of the node (`?`), whose layout isn't given.
 - **Which DCA or mute group a strip is in.** It is kept in `tags`. `#D1` to `#D16` are for the DCAs, but how several tags are separated and what mute groups use isn't written.
 - **Sends** from channels to matrices and from bus to bus, and `pre`, `plink`, `pon`.
-- Controls of the other EQ, gate, compressor and filter models, aux compressors, process order, the EQ before the sends, EQ mix and tilt, width, balance, icons, and the Rack's `main/5..8`.
-- System, network, surface and preference settings (`/$syscfg`, `/$ctl` …) are never read or written, except that the scene number is read.
+- **Recorder and player**: `/rec/$action` STOP, REC, PAUSE, NEWFILE, `/rec/$actstate`, `/play/$action`, and `/cards/wlive/1/$ctl/control` for the SD card.
+- The spectrum, controls of the filter models MAX, AP1 and AP2, aux compressors, process order, the EQ before the sends, EQ mix and tilt, width, balance, icons, and the Rack's `main/5..8`.
+- System, network, surface and preference settings (`/$syscfg`, `/$ctl` …) are never read or written, except to load a scene.

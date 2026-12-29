@@ -100,6 +100,67 @@ test('changing to a mixer without the open page goes back to the mix', () => {
   assert.deepEqual([page.view.page, S.FAMILY], ['Mix', 'tiny']);
 });
 
+test('a recorder only offers what it can do, and asks before a recording is stopped', async () => {
+  page.goOffline('');
+  page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'X32', family: 'x32', found: [] } });
+  page.go({ ...HOME, page: 'Monitor' });
+  page.draw();
+  const STATE = '/-stat/tape/state', CARD = '/-stat/urec/state';
+  const button = (label, k = 0) => page.main.querySelectorAll('button').filter((b) => b.textContent === label)[k], can = (k) => ['Record', 'Pause', 'Play', 'Stop'].filter((l) => !button(l, k).disabled);
+  assert.deepEqual([can(0), can(1)], [[], []]); // nothing known yet
+  page.tell({ v: { '/-stat/usbmounted': 1, '/-urec/sd1state': 1 } });
+  assert.deepEqual([can(0), can(1), button('Pause', 1).attrs['aria-pressed']], [[], [], 'false']); // a card, but not what it is doing
+  page.tell({ v: { [STATE]: 0, '/-stat/usbmounted': 0, [CARD]: 0, '/-urec/sd1state': 0, '/-urec/sd2state': 2 } });
+  assert.deepEqual([can(0), can(1)], [[], ['Play']]); // no stick; and a card that may only be read
+  assert.match(page.text(), /No USB stick/);
+  page.tell({ v: { '/-stat/usbmounted': 1, '/-urec/sd1state': 1 } });
+  assert.deepEqual([can(0), can(1)], [['Record', 'Play'], ['Record', 'Play']]);
+  page.tell({ v: { [STATE]: 2, [CARD]: 3 } });
+  assert.deepEqual([can(0), can(1)], [['Pause', 'Stop'], ['Stop']]);
+  page.tell({ v: { [STATE]: 4, '/-stat/tape/etime': 75 } });
+  assert.deepEqual(can(0), ['Pause', 'Stop']);
+  assert.match(page.text(), /1:15/);
+  button('Pause').onclick();
+  assert.equal(page.vals.get(STATE), 3);
+  assert.deepEqual(can(0), ['Record', 'Stop']);
+  const done = button('Stop').onclick();
+  assert.equal(page.vals.get(STATE), 3);
+  page.ids.sure.returnValue = 'yes'; page.ids.sure.close();
+  await done;
+  assert.equal(page.vals.get(STATE), 0);
+});
+
+test('a scene is copied to a number that was read, and replacing one asks first', async () => {
+  page.goOffline('');
+  page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'X32', family: 'x32', found: [] } });
+  const at = (n, name) => { const s = `/-show/showfile/scene/${String(n).padStart(3, '0')}`; return { [`${s}/name`]: name, [`${s}/notes`]: '', [`${s}/hasdata`]: +!!name }; };
+  page.go({ ...HOME, page: 'Scenes', show: 'Scenes', editing: 'scene 5' });
+  page.draw();
+  page.tell({ v: { ...at(5, 'Encore'), ...at(7, 'Old'), ...at(8, '') } });
+  page.draw();
+  const box = page.main.querySelector('.edit'), slot = box.querySelector('select'), copy = () => box.querySelectorAll('button').find((b) => b.textContent === 'Copy').onclick();
+  assert.equal(slot.querySelectorAll('option').length, 98); // not itself, and not scene 0
+  const orders = () => page.socket().sent.filter((o) => o.copy).map((o) => o.copy), yes = async (asks) => { assert.match(page.ids.sure.textContent, asks); page.ids.sure.returnValue = 'yes'; page.ids.sure.close(); await sleep(5); };
+  page.socket().sent.length = 0;
+  slot.value = 9; copy();
+  assert.match(page.ids.said.textContent, /Still reading that slot/);
+  slot.value = 8; copy(); await yes(/Copy scene .*Encore.* to number 8\?/);
+  slot.value = 7; copy(); await yes(/Replace scene 7 “Old” with a copy of scene .*Encore.*gone for good/);
+  assert.deepEqual(orders(), [['scene', 5, 8], ['scene', 5, 7]]);
+});
+
+test('a WING strip shows the controls of the loaded model', () => {
+  page.goOffline('WING');
+  const shown = (stage) => { page.go({ ...HOME, strip: S.CH[0], stage }); page.draw(); return page.main.querySelector('.page').textContent; };
+  for (const [stage, part, v, has] of [['Gate', 'gate', 2, /Hysteresis/], ['EQ', 'eq', 6, /Air frequency/], ['Compressor', 'dyn', 5, /Limiter recovery/]]) {
+    assert.doesNotMatch(shown(stage), has);
+    page.vals.set(`/ch/01/${part}/model`, v);
+    assert.match(shown(stage), has);
+    assert.doesNotMatch(page.text(), /undefined|NaN/);
+    page.vals.delete(`/ch/01/${part}/model`);
+  }
+});
+
 test('an SQ shows its scenes by name, and only offers what can be changed', async () => {
   page.goOffline('');
   page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'SQ', family: 'sq', found: [] } });

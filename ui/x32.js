@@ -164,6 +164,16 @@ const TALK = [['level', 'Level', level], ['dim', 'Dim monitors while talking', t
 /** One bit each, checked against X32-Edit. */
 const TALKDEST = [...range(16, (i) => `${i}`), 'LR', 'M/C'];
 
+// ---- Automix and recorders ----
+/** Shares the gain between the microphones of a group. The two switches are for the whole mixer. */
+export const automix = (s) => [[`${s.base}/automix/group`, 'Group', pick('Off', 'X', 'Y')], [`${s.base}/automix/weight`, 'Weight', { ...lin(-12, 12, 'dB'), step: 1 / 48 }],
+  ...[...'XY'].map((x) => [`/config/amixenable/${x}`, `Group ${x}, whole mixer`, toggle()])];
+/** states: what the mixer's numbers mean. rec records and hold is that paused. ready: 1 is ready, 2 may only be read. */
+export const TAPE = { title: 'USB recorder', state: '/-stat/tape/state', states: ['Stopped', 'Paused', 'Playing', 'Recording paused', 'Recording', 'Winding forward', 'Winding back'], rec: 4, hold: 3, ready: ['/-stat/usbmounted'],
+  none: 'No USB stick', time: '/-stat/tape/etime', perSecond: 1, details: ['/-stat/tape/file'], note: 'Records in stereo. Choose what it records under Routing, and the file to play at the mixer.' };
+const CARD = { title: 'SD card recorder', state: '/-stat/urec/state', states: ['Stopped', 'Paused', 'Playing', 'Recording'], rec: 3, ready: ['/-urec/sd1state', '/-urec/sd2state'],
+  none: 'No SD card, or no X-LIVE card in the mixer', time: '/-stat/urec/etime', perSecond: 1000, details: ['/-urec/sd1info', '/-urec/sd2info'], note: 'Records up to 32 tracks: what Routing, Card sends says. Choose the session to play at the mixer.' };
+
 // ---- Scenes ----
 const PARTS = ['EQ', 'Gate + comp', 'Insert', 'Groups', 'Fader + pan', 'Mute'];
 const nums = (n, from = 1) => range(n, (i) => `${i + from - 1}`);
@@ -201,7 +211,7 @@ function start(a, get) {
   const gate = part === 'gate';
   return { // hardmute is on, because offline a mute group doesn't press the strips' own mutes
     name: '', source: { ch: n, auxin: 32 + n }[kind], hardmute: 1, on: +(part === 'mix' || part === 'eq' || kind === 'dca'), st: 1, type: part === 'mix' ? 4 : 0,
-    fader: kind === 'dca' ? 0.75 : 0, pan: 0.5, gain: 0, trim: 0.5, sourcetrim: 0.5, dimatt: 0.5, mode: gate ? 3 : 0, thr: gate ? 0 : 1, range: 1, ratio: 5,
+    fader: kind === 'dca' ? 0.75 : 0, pan: 0.5, gain: 0, trim: 0.5, weight: 0.5, sourcetrim: 0.5, dimatt: 0.5, mode: gate ? 3 : 0, thr: gate ? 0 : 1, range: 1, ratio: 5,
     attack: 0.1, hold: 0.5, release: 0.5, mix: 1, f: 0.5, pos: kind === 'outputs' ? 8 : 0,
   }[last] ?? 0;
 }
@@ -227,6 +237,7 @@ export const X32 = {
   hasPan: (s) => !['dca', 'mtx'].includes(s.type) && s.id !== 'mono', hasName: () => true, hasColour: () => true,
   groupsOf: (s) => ({ mute: s.type === 'dca' ? 0 : 6, dca: ['dca', 'mtx'].includes(s.type) ? 0 : 8 }), HARDMUTE: '/-prefs/hardmute',
 
+  automixFor: (s) => (s.type === 'ch' && s.n < 9 ? automix(s) : []), RECORDERS: [TAPE, CARD], // only the first 8 channels have automix
   ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SAFES, SNIPPET, EFFECTS, KINDS,
   effectsFor: (slot) => (slot <= 4 ? FX14 : FX58), // slots 1–4 and 5–8 number their effects differently
   rackIn: (slot) => (slot <= 4 ? 'sources' : 'insert'), FXSOURCE: pick('Insert', range(16, (i) => `Bus ${i}`), 'Mono/C'), start,

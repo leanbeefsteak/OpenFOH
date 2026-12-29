@@ -114,6 +114,18 @@ pub trait Desk: Send {
         false
     }
 
+    /// Meters that go to a UDP port of their own once they are asked for over TCP: the TCP port, what to send there (at first, and then every 2 seconds),
+    /// and what one UDP packet says, as in `Event::Meters`.
+    fn meter_port(&self) -> Option<u16> {
+        None
+    }
+    fn ask_meters(&self, _to: u16, _first: bool) -> Vec<u8> {
+        vec![]
+    }
+    fn meters(&self, _packet: &[u8]) -> Vec<Vec<u8>> {
+        vec![]
+    }
+
     /// Scenes, snapshots and the like, from the browser's message. Check everything in it: it comes from the network.
     fn order(&self, _msg: &Value) -> Option<Order> {
         None
@@ -146,6 +158,8 @@ pub enum Event {
 
 #[derive(Debug, PartialEq)]
 pub struct Order {
+    /// Sent before `only_if` is asked, for desks that are told in two messages what to do. If it isn't so afterwards, the browser hears that it failed.
+    pub first: Vec<Vec<u8>>,
     pub send: Vec<Vec<u8>>,
     /// Only send it if this address still has this value on the mixer.
     pub only_if: Option<(String, Value)>,

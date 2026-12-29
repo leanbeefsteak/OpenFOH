@@ -88,6 +88,10 @@ export let silentAt, HARDMUTE;
 
 /** Pages of settings: { title, rows, note, unit, per }, or with kind, count, base and extra one list of outputs with a source each. */
 export let ROUTING;
+/** pluginOf(strip, 'gate', 'eq' or 'dyn'): where the mixer has other models with controls of their own. */
+export let pluginOf;
+/** automixFor: a strip's automix settings with their whole addresses. RECORDERS: the recorders in the mixer, see recorder() in app.js. */
+export let automixFor, RECORDERS;
 export let MONITOR, SOLO, TALKBACK, TALK, TALKDEST;
 /** SHOWFILE: scenes, snippets and cues as on the X32. SNAPSHOTS: a plain numbered list instead: { count, note }. Or, for a desk that can only load:
  *  { load: { min, max, step, lists }, note }, with silent: true if it doesn't answer, names: how many scenes it can tell the names of, and edit: how many can be saved, renamed and deleted. */
@@ -109,7 +113,7 @@ const NOTHING = {
   inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, hasPad: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
   filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, EQBYPASS: false, EQSWITCH: true,
   TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
-  ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
+  pluginOf: none, automixFor: empty, RECORDERS: [], ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
   parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, TEMPO: undefined,
 };
 let now;
@@ -123,7 +127,7 @@ export function use(family, model = '') {
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed,
     meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, rtaAt, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
     filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
-    ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
+    pluginOf, automixFor, RECORDERS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
   } = { ...NOTHING, ...tables });
   return true;
 }

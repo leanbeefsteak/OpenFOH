@@ -47,6 +47,10 @@ pub fn meters(msg: OscMessage, format: u8) -> Option<super::Event> {
     v.extend_from_slice(&b[4..]);
     Some(super::Event::Meters(v))
 }
+/// The stereo recorder on a USB stick, of the X32 and the small X Airs. Its state: 0 stop, 1 pause, 2 play, 3 record paused, 4 record.
+pub const TAPE: &str = "/-stat/tape/state";
+pub const TAPE_SHOWN: [&str; 3] = ["/-stat/tape/file", "/-stat/tape/etime", "/-stat/usbmounted"];
+
 /// One setting with its value.
 pub fn setting(msg: OscMessage) -> Option<super::Event> {
     if msg.args.len() != 1 {

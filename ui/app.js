@@ -30,7 +30,7 @@ function connect() {
     if (m.v && !offline) for (const [a, v] of Object.entries(m.v)) learn(a, v);
     if (m.say && !offline) say(m.say, 10000);
     if (m.show && !offline) {
-      say(m.show.ok ? `${{ load: 'Loaded', save: 'Saved', add: 'Added', delete: 'Deleted', rename: 'Renamed' }[m.show.done]} on the mixer.` : `The mixer could not ${m.show.done} it. Check the desk.`);
+      say(m.show.ok ? `${{ load: 'Loaded', save: 'Saved', copy: 'Copied', add: 'Added', delete: 'Deleted', rename: 'Renamed' }[m.show.done]} on the mixer.` : `The mixer could not ${m.show.done} it. Check the desk.`);
     }
     if (m.forget && !offline) { // cues moved to other positions
       for (const a of [...vals.keys()]) if (a.startsWith(m.forget)) vals.delete(a);
@@ -672,6 +672,7 @@ function configPage(s) {
   if (from?.pre.length) input.push(panel('Input', ...tiles(at, from.pre)));
   for (const [title, part] of [['Low cut', 'preamp'], ['Delay', 'delay']]) { const list = S.filterFor(s).filter(([a]) => a.startsWith(part)); if (list.length) input.push(panel(title, ...tiles(at, list))); }
   const groups = S.groupsOf(s), el = h('div', { class: 'panels' }, ...input, name,
+    S.automixFor(s).length ? panel('Automix', ...tiles('', S.automixFor(s))) : null,
     S.linkOf(s) ? panel('Stereo link', linkTile(s), offline ? h('p', { class: 'dim' }, 'Offline, linked strips don’t follow each other.') : null) : null,
     groups.mute ? panel('Mute groups', bitButtons(`${b}/grp/mute`, upTo(groups.mute))) : null, groups.dca ? panel('DCA', bitButtons(`${b}/grp/dca`, upTo(groups.dca))) : null);
   return el.children.length ? el : h('p', { class: 'dim' }, `Nothing more to set for ${s.short} from here.`);
@@ -705,7 +706,21 @@ const sendsPage = (s) => h('div', { class: `strips${long(S.targetsOf(s))}` }, ..
 }));
 const mainPage = (s) => h('div', { class: 'strips' }, ...S.mainsOf(s).map(({ to, level, on, pan }) => feed(s, to, { lvl: `${s.base}/${level}`, on: on && `${s.base}/${on}`,
   pan: pan && hslider(`${s.base}/${pan}`, S.pan, `Pan ${s.short}`, 'slim small', true) })));
-const STAGES = { Overview: overviewPage, Config: configPage, Gate: dynamicsPage, EQ: eqPage, Compressor: dynamicsPage, Insert: insertPage, 'Graphic EQ': geqPage, Sends: sendsPage, Main: mainPage };
+/** The usual page of a gate, EQ or compressor, or the plain controls of another model while that is loaded. */
+const withModels = (part, usual) => (s, stage) => {
+  const plugin = S.pluginOf(s, part);
+  if (!plugin) return usual(s, stage);
+  const page = h('div', { style: 'height:100%' }), choose = [plugin.at, 'Model', plugin.spec];
+  let shown;
+  bind(plugin.at, (v) => {
+    if (shown !== undefined) { if (v !== shown) render(); return; }
+    shown = v;
+    const list = plugin.controls(v);
+    page.replaceChildren(list ? panel(plugin.spec.names[v], ...tiles('', [[`${s.base}/${part}/on`, stage, S.toggle()], choose, ...list])) : usual(s, stage));
+  });
+  return page;
+};
+const STAGES = { Overview: overviewPage, Config: configPage, Gate: withModels('gate', dynamicsPage), EQ: withModels('eq', eqPage), Compressor: withModels('dyn', dynamicsPage), Insert: insertPage, 'Graphic EQ': geqPage, Sends: sendsPage, Main: mainPage };
 
 // ---- Graphs and EQ ----
 const NS = 'http://www.w3.org/2000/svg';
@@ -801,7 +816,7 @@ function eqBody(s, graphic) {
   };
   if (n) choose(Math.min(view.band, n));
   const step = (d, text, label) => h('button', { 'aria-label': label, onclick: () => choose(((view.band - 1 + d + n) % n) + 1) }, text);
-  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, offline || !S.SPECTRUM ? null : h('div', { class: 'tile', title: 'Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser, so its own screen follows.' }, h('span', {}, 'Spectrum'),
+  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.pluginOf(s, 'eq') ? tile(`${b}/model`, 'Model', S.pluginOf(s, 'eq').spec) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, offline || !S.SPECTRUM ? null : h('div', { class: 'tile', title: 'Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser, so its own screen follows.' }, h('span', {}, 'Spectrum'),
     h('div', { class: 'choices' }, ...['', 'Before EQ', 'After EQ'].map((x) => h('button', { 'aria-pressed': view.rta === x, onclick: () => go({ rta: x }) }, x || 'Off'))))), box,
     graphic ? h('div', { class: 'geq', 'data-keep': 'bands' }, ...S.GEQBANDS.map(([a, label, spec]) => slide(`${s.base}/${a}`, label, spec, [15, 10, 5, 0, -5, -10, -15])))
       : h('div', { class: 'band-bar' }, step(-1, '‹', 'Previous band'), ...sets, step(1, '›', 'Next band')));
@@ -1088,13 +1103,34 @@ function metersPage() {
 }
 
 // ---- Monitor ----
+/** A recorder inside the mixer. The server keeps asking what it does, so this shows what the mixer says and not what was pressed. */
+function recorder({ title, state, states, rec, hold, ready, none, time, perSecond, details, note }) {
+  if (offline) return panel(title, h('p', { class: 'dim' }, 'The recorder is in the mixer, so it needs a connection.'));
+  const now = h('b', { role: 'status' }), clock = h('span'), at = () => vals.get(state), held = () => !!hold && at() === hold, recording = () => at() === rec || held(), is = (n) => ready.some((a) => vals.get(a) === n);
+  const button = (label, act, cls = '') => h('button', { class: `tog ${cls}`, onclick: act }, label);
+  const record = button('Record', () => set(state, rec), 'danger'), pause = button('Pause', () => set(state, recording() ? hold : 1)), play = button('Play', () => set(state, 2));
+  const stop = button('Stop', async () => { if (!recording() || await sure('Stop the recording?')) set(state, 0); });
+  const draw = () => {
+    const v = at();
+    now.textContent = v === undefined ? 'The mixer hasn’t said yet' : v || is(1) || is(2) ? states[v] ?? 'Doing something else' : none;
+    press(record, v === rec); press(pause, v === 1 || held()); press(play, v === 2);
+    record.disabled = !is(1) || !(v === 0 || held());
+    pause.disabled = !(v === 2 || (v === rec && hold));
+    play.disabled = !(is(1) || is(2)) || !(v === 0 || v === 1);
+    stop.disabled = !v;
+  };
+  for (const a of [state, ...ready]) bind(a, draw);
+  bind(time, (v) => { const s = Math.floor(v / perSecond); clock.textContent = `${Math.floor(s / 60)}:${S.nn(s % 60)}`; });
+  draw();
+  return panel(title, h('p', {}, now, ' ', clock), record, pause, play, stop, ...details.map((a) => { const el = h('small', { class: 'dim' }); bind(a, (v) => { el.textContent = v; }); return el; }), h('p', { class: 'dim' }, note));
+}
 function monitorPage() {
   const talk = (x) => {
     const on = control(`/-stat/talk/${x}`, `Talk ${x}`, S.toggle(`Talk ${x} is on`, `Talk ${x}`));
     on.classList.add('danger', 'talk');
     return panel(`Talk ${x}`, on, ...tiles(`/config/talk/${x}/`, S.TALK), h('p', { class: 'dim' }, 'Heard in buses'), bitButtons(`/config/talk/${x}/destmap`, S.TALKDEST));
   };
-  return h('div', { class: 'live page' }, h('div', { class: 'panels' }, S.MONITOR.length ? panel('Monitor and headphones', ...tiles('', S.MONITOR)) : null, S.SOLO.length ? panel('Solo', ...tiles('', S.SOLO)) : null,
+  return h('div', { class: 'live page' }, h('div', { class: 'panels' }, S.MONITOR.length ? panel('Monitor and headphones', ...tiles('', S.MONITOR)) : null, S.SOLO.length ? panel('Solo', ...tiles('', S.SOLO)) : null, ...S.RECORDERS.map(recorder),
     ...(!S.TALKS ? [S.TALKBACK.length ? panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Talk itself is only at the desk, because the desk doesn’t tell whether its microphone is open.')) : null] : [panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Tap a Talk button to open the microphone and tap again to close it.')), ...[...S.TALKS].map(talk)])));
 }
 
@@ -1144,6 +1180,21 @@ function stored(kind, filled, details) {
 const nameBox = (value = '', longest = 12) => h('input', { value, maxlength: longest, required: true, pattern: '[ -~]*[!-~][ -~]*', title: `Up to ${longest} plain letters, numbers and signs`, 'aria-label': 'Name' });
 const noteBox = (value = '') => h('input', { value, maxlength: 24, pattern: '[ -~]*', title: 'Plain letters, numbers and signs', 'aria-label': 'Note' });
 const field = (label, el) => h('div', { class: 'row' }, h('span', {}, label), el);
+/** Copies a stored scene to another number. The mixer can't do that with snippets. */
+function copyTo(from, act) {
+  const get = (n, k) => vals.get(`${slotAt('scene', n)}/${k}`), used = (n) => isFilled(slotAt('scene', n), 'hasdata');
+  const slot = h('select', { 'aria-label': 'Copy to number' }, ...upTo(99).filter((n) => n !== from).map((n) => {
+    const o = h('option', { value: n }, `${n}`);
+    for (const f of ['hasdata', 'name']) bind(`${slotAt('scene', n)}/${f}`, () => { o.textContent = used(n) ? `${n} (in use)` : `${n}`; });
+    return o;
+  }));
+  const go = () => {
+    const n = +slot.value;
+    if (get(n, 'hasdata') === undefined || get(n, 'name') === undefined) return say('Still reading that slot from the mixer. Try again in a moment.');
+    act((what) => (used(n) ? `Replace scene ${n} “${get(n, 'name')}” with a copy of ${what}? The old one is gone for good.` : `Copy ${what} to number ${n}?`), { copy: ['scene', from, n] }, (what) => `Copying ${what}…`);
+  };
+  return field('Copy to', h('div', { class: 'naming' }, slot, h('button', { type: 'button', onclick: go }, 'Copy')));
+}
 /** Rename or delete one stored scene, snippet or cue, and choose what a cue loads. */
 function editBox(kind, i, at, act) {
   const name = nameBox(vals.get(`${at}/name`)), note = kind === 'scene' ? noteBox(vals.get(`${at}/notes`)) : null;
@@ -1155,7 +1206,7 @@ function editBox(kind, i, at, act) {
   };
   return h('form', { class: 'save edit', onsubmit: (e) => { e.preventDefault(); act(null, { rename: [kind, i, name.value, note?.value ?? ''] }, (what) => `Renaming ${what}…`); } },
     ...(kind === 'cue' ? [loads('Scene', 'scene'), loads('Snippet', 'bit'), row(`${at}/skip`, 'In the cue list', S.toggle('Skipped', 'Played'))] : []),
-    field('Name', name), note && field('Note', note),
+    field('Name', name), note && field('Note', note), kind === 'scene' ? copyTo(i, act) : null,
     h('div', { class: 'naming' }, h('button', {}, 'Rename'), h('button', { type: 'button', onclick: () => act((what) => `Delete ${what}? It is gone for good.`, { delete: [kind, i] }, (what) => `Deleting ${what}…`) }, 'Delete')));
 }
 /** Store the desk, or for a snippet the chosen parts of it. Scene 0 is the factory state, so it can't be picked. */

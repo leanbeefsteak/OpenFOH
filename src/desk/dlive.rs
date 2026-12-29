@@ -179,7 +179,7 @@ impl Desk for Dlive {
     fn order(&self, v: &Value) -> Option<Order> {
         let (a, base) = (v["snap"].as_array()?, self.base?);
         let n = a.get(1)?.as_u64().filter(|n| a[0] == "load" && (1..=500).contains(n))? - 1;
-        Some(Order { send: vec![vec![0xb0 | base, 0, (n >> 7) as u8, 0xc0 | base, (n & 127) as u8]], only_if: None, then: Then::Reload { hold: true } })
+        Some(Order { first: vec![], send: vec![vec![0xb0 | base, 0, (n >> 7) as u8, 0xc0 | base, (n & 127) as u8]], only_if: None, then: Then::Reload { hold: true } })
     }
     /// Whether the desk reports the strips that a mute group or DCA mutes isn't documented, so they are read again. So is a mute that changed at the desk,
     /// because the keys of its MIDI strips can send the same bytes as the mute of a group.

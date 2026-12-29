@@ -569,7 +569,7 @@ impl Desk for Yamaha {
             Series::Tf => whole(1.0, 100.0)?, // the same may be true here
             Series::Dm => format!("ssrecallt_ex {list} \"{:.2}\"\n", Some(n).filter(|n| (1.0..=499.99).contains(n))?),
         };
-        Some(Order { send: vec![line.into_bytes()], only_if: None, then: Then::Reload { hold: true } })
+        Some(Order { first: vec![], send: vec![line.into_bytes()], only_if: None, then: Then::Reload { hold: true } })
     }
     fn is_link(&self, addr: &str) -> bool {
         self.spots.get(addr).is_some_and(|s| s.kind == Kind::Link)
