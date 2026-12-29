@@ -450,7 +450,7 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .own { flex: 1 1 100%; min-width: 0; } .tiles.own { gap: .4rem; align-items: flex-end; } .own > button { padding: 0 .5rem; }
 .files { flex: 1 1 100%; min-width: 0; } .files .stored { max-height: 320px; overflow-y: auto; }
 .files .row { grid-template-columns: minmax(0, 1fr) 64px; } .files .row b { white-space: normal; overflow-wrap: anywhere; }
-.gain { width: 110px; touch-action: auto; cursor: default; }
+.bar-ctl.gain { width: 110px; touch-action: auto; cursor: default; }
 .card h3:has(button) { margin: .8rem 0 .4rem; }
 .stored [aria-expanded=true] { border-color: var(--on); }
 .stored .edit { grid-column: 1 / -1; padding: .4rem 0 0 .8rem; border-left: 2px solid var(--on); }
