@@ -30,14 +30,14 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Level meters | ● | ● | ○ | ◐ | ● | ● | ◐ |
 | Gain reduction and spectrum | ● | ● | ○ | ◐ | ◐ | ○ | ○ |
 | Effects | ● | ● | ● | ◐ | ○ | ○ | ○ |
-| Output routing | ● | ● | ● | ○ | ○ | ○ | ○ |
+| Output routing | ● | ● | ● | ◐ | ○ | ○ | ○ |
 | Load a scene | ● | ● | ○ | ● | ● | ● | ● |
 | Save, rename and delete scenes | ● | ◐ | ○ | ◐ | ○ | ○ | ○ |
 | Monitor and talkback | ● | ● | ● | ◐ | ○ | ◐ | ◐ |
 | Linking strips | ● | ● | ○ | ○ | ○ | ○ | ○ |
 | Automix | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Recorder | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **90%** | **90%** | **60%** | **70%** | **65%** | **45%** | **35%** |
+| **Total** | **90%** | **90%** | **60%** | **75%** | **65%** | **45%** | **35%** |
 
 | | DM3 | TF | dLive | DiGiCo | Qu-5, 6, 7 | SQ+ | CQ |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -71,7 +71,7 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 What the halves mean:
 
 - **WING**: EQ, gate and compressor only for the desk's standard models.
-- **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, FX returns and three matrices, and no spectrum. Three kinds of effects. Scenes 257 to 300 can be loaded, but not changed. Talkback can be set up, but not switched on.
+- **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, FX returns and three matrices, and no spectrum. Three kinds of effects. Only the first 12 local outputs can be patched. Scenes 257 to 300 can be loaded, but not changed. Talkback can be set up, but not switched on.
 - **Qu-16 to SB**: no colours, no choice of where an insert goes, no spectrum.
 - **Yamaha**: mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices.
 - **dLive**: most sends have a level but no switch. Low cut without polarity and delay. The EQ can't be switched on or off.

@@ -18,7 +18,7 @@ function nameOf(a) {
 /** Every setting the screens can show or change. */
 function everything() {
   // The generator, the talkback and the like aren't in the document.
-  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/^\/config\/siggen|\/(config\/source|preamp\/\w+|siggen|talk|safe)$/.test(a));
+  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/^\/(config\/siggen|outputs)|\/(config\/source|preamp\/\w+|siggen|talk|safe)$/.test(a));
   for (const s of S.ALL) {
     const mix = s.type === 'dca' ? s.base : `${s.base}/mix`;
     out.push(`${mix}/fader`, `${mix}/on`, ...(S.hasPan(s) ? [`${mix}/pan`] : []));
@@ -68,6 +68,7 @@ test('only the SQ has names, EQ and dynamics, and its offline mode starts them a
   assert.deepEqual([S.effectsFor(1), S.EFFECTS.SMR[1].length, S.EFFECTS.TAPD[1].length, S.EFFECTS.ADT[1].length, S.start('/fx/2/type'), S.start('/fx/8/type')], [['none', 'SMR', 'TAPD', 'ADT', 'other'], 24, 13, 6, 2, 0]);
   assert.deepEqual([fx('SMR', 'Lo cut', 0), fx('SMR', 'Lo cut', 1), fx('SMR', 'Echo 1 level', 0), fx('SMR', 'Echo 1 level', 1), fx('TAPD', 'Time L', 495 / 2695), S.show(S.TEMPO[2], 450 / 1950)], ['Off', '400 Hz', '−∞ dB', '0.0 dB', '500 ms', '500 ms']);
   assert.equal(S.RATIOS.length, 41);
+  assert.deepEqual([1, 10, 11, 12].map((n) => { const [a, , spec] = S.ROUTING.find((g) => g.title === 'Local outputs').rows[n - 1]; return spec.names[S.start(a)]; }), ['Aux 1 L', 'Aux 10 L', 'Main L', 'Main R']);
   assert.deepEqual([S.start('/-stat/solosw/01'), S.start('/ch/01/mix/01/pre'), S.start('/ch/01/mix/01/on'), S.SOLOS, S.ALL.filter((s) => s.solo).length], [0, 0, 1, 91, 91]);
   assert.deepEqual([S.geqFor(S.MAIN).length, S.geqFor(ch).length, S.insertFor(ch).length, S.start('/main/st/geq/1k'), S.start('/headamp/001/gain'), S.start('/headamp/001/phantom'), S.start('/ch/01/preamp/trim')], [29, 0, 1, 0.5, 0, 0, 0.5]);
   // Only the desk's mic sockets and SLink have a preamp. The source's place in its list is the number.

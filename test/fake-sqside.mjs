@@ -41,6 +41,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
   state.set([10, 0xa5, 0xa5, 0xa5], 83096);
   state.set([13, 0xa5, 0xa5, 0xa5], 87400);
   state[36828] = 3;
+  // Auxes 1 to 10 on the first outputs, then the main mix.
+  for (let i = 0; i < 12; i++) state.set(i < 10 ? [88 + i, 0, 0x0f, 0xfe] : [104, 0, 0x0f + i - 10, 0xfe], 81292 + 4 * i);
   const list = Array(300).fill(null);
   const udp = dgram.createSocket('udp4'), soloed = new Set();
   const me = {
@@ -79,6 +81,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     rename(strip, name) { state.fill(0, STRIP(strip), STRIP(strip) + 13); state.write(name, STRIP(strip), 'latin1'); },
     /** An input's socket and its kind. The message has them where the others have the strip. */
     source: (input) => [state[STRIP(input) + 24], state[STRIP(input) + 26]],
+    output: (n) => [state[81292 + 4 * n], state[81292 + 4 * n + 2]],
+    changeOutput(n, strip, kind) { state.set([strip, 0, kind, 0xfe], 81292 + 4 * n); me.tell([0xf7, 0x15, 0x0b, 0x0d, strip, kind, n, 0x1a]); },
     patch(input, socket, kind) { state[STRIP(input) + 24] = socket; state[STRIP(input) + 26] = kind; },
     changeSource(input, socket, kind) { me.patch(input, socket, kind); me.tell([0xf7, 0x15, 0x0b, 0x0d, socket, kind, input, 0x20]); },
     /** As a real SQ-5 was seen to do it for a mix. */
@@ -124,6 +128,11 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     if (block === 0x65 && part === 3 && number === 0x0c && strip < 72 && !modifier && low < 2) { state[STRIP(strip) + 332] = (state[STRIP(strip) + 332] & ~4) | (low << 2); me.heard.push([strip, 'safe', low]); return pass(); }
     if (part === 0x13 && number === 0x2a && strip < 48 && !modifier && low < 48 && !high) { state.set(low === strip ? [0, 0, 0] : [low, 0, 0x0d], STRIP(strip) + 36); me.heard.push([strip, 'key', low]); return pass(); }
     if (part === 0x0b && number === 0x0c && !strip && !modifier && fed && high === 0x20) { me.patch(low, 0, 0); me.heard.push([low, 'source', 0, 0]); return pass(); }
+    if (block === 0x0b && part === 0x0b && number === 0x0d && low < 12 && high === 0x1a) {
+      state.set([strip, 0, modifier, 0xfe], 81292 + 4 * low);
+      me.heard.push(['output', low, strip, modifier]);
+      return me.tell([0xf7, 0x15, part, number, strip, modifier, low, high], c);
+    }
     if (part === 0x0b && number === 0x0d && fed && high === 0x20) {
       me.patch(low, strip, modifier);
       me.heard.push([low, 'source', strip, modifier]);

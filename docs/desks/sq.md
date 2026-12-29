@@ -204,6 +204,7 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
 | Where a solo listens on an input: 0 preamp, 2 EQ, 4 compressor, 3 delay | `F7 42 07 12 6A 00 n 00` | 36,828 |
 | Shared tap tempo in ms | `F7 40 15 22` | 89,868 |
 | Control of an effect | `F7 40 17 0C slot control value` | 87,404 + 154 × slot: type at 1, name at 2, controls from 22 |
+| What feeds an output | `F7 0B 0B 0D strip kind output 1A` (hrueger), see below | 81,292 + 4 × output: strip, 0, kind, `FE` (Y) |
 | List of scenes | `F7 02 02 20 FF FF FF FF`, answered by `02 02 21` and 300 × 18 bytes: 1 if there is one, then its name | Not in it |
 
 - Talkback, solo and tap tempo have their value **where the others have the strip**. The generator doesn't.
@@ -211,6 +212,14 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
 - **Colours:** the desk takes any colour. OpenFOH offers 8, and shows the nearest of them. Which ones the desk itself offers is **unknown**.
 - **Effects:** the controls of 3 kinds are known: SMR reverb (type 02), stereo tap delay (23) and ADT doubler (09). The others show as "Another effect". How to load one is **unknown**, and so is what the desk says when someone does. That is why the state (97 kB) is read again every 5 seconds. That a desk doesn't mind this is a **guess**. For up to 5 seconds after someone loads an effect at the desk, the page still shows the old one, and a move then changes whatever has the same number in the new one. So don't adjust an effect here while someone loads one there. The desk's dials for feedback go from 0 to 10 (Y). That the doubler's do too is a **guess**.
 - **Scenes** count from 0 in the messages and from 1 on the desk (Y). They are still loaded over the first connection. Saving, renaming and deleting go over this one, see below.
+- **Outputs:** they count from 0. Kinds: 0F left (or mono), 10 right, 16 and 17 an FX return's left and right with its number from 0 where the strip is, 11 the monitor (0 and 1 solo, 2 to 4 listen left, right and mono, 5 talkback), and in the state 01 one of the desk's own inputs and 00 nothing. 1A means the desk's own outputs. hrueger has 1B for a personal mixer system, 1C SLink, 1D USB and 1E the I/O Port.
+  - The table has 436 places. That the first 12 are the desk's own XLR outputs is Y's **guess**, and the others are **unknown**. OpenFOH only offers those 12. An SQ-6 and SQ-7 have more.
+  - **Unknown:** what the desk does with an aux or group that isn't set up on it. The page offers all of them.
+  - Sending: hrueger, who calls it done but, unlike other settings, not confirmed, and has no way to read it back. W took it from there and hasn't tried it. That 10 can be sent for a right side is a **guess**: Y read it on a desk, but hrueger only sends 0F.
+  - **Guess:** the kinds of FX returns and monitor are the same in the state as in the message.
+  - **Unknown:** how to take away what feeds an output. Choosing "Nothing" on the page sends nothing, and the page goes back.
+  - **Unknown:** whether the desk refuses this while its "Safe I/O Patching" preference is on.
+- **Linked inputs** can be read (Y): byte 308 of the record is the group, FF for none, and what is linked is 2 bytes at 90,084 + 4 × group. The desk tells about a change, but how an app asks for one is **unknown**. Not in OpenFOH.
 - **Changing a scene** (hrueger calls these confirmed on an SQ-5, and Y sends the same. The project by wreutz took them from hrueger and hasn't tried them on its SQ-6). ID is the scene's number less 1:
 
   | What | Message |
@@ -245,10 +254,12 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 | What | Why |
 |---|---|
 | Loading an effect, and the controls of the other kinds | Nobody knows the messages |
-| Direct outs, where an insert goes | W shows what to send, but not where the state has it |
+| The level of direct outs, where they are taken and what they follow | W shows what to send, but not where the state has it. Sending one to an output works as above |
+| Where an insert goes | W shows what to send, but not where the state has it |
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
 | Saving, renaming and deleting scenes 257 to 300, talk, the talkback's 48 V | See above |
-| Patching the outputs, linking strips | Can be read, but nobody has seen how to change it |
+| Outputs on SLink, USB and the I/O Port, and taking away what feeds an output | See above |
+| Linking strips | Can be read, but nobody has seen how to change it |
 
 **SQ+:** nobody has looked at its second connection, so OpenFOH doesn't open it.
 
@@ -276,9 +287,10 @@ Turn the speakers off, and use a scene you don't need.
 18. Load a reverb, a tap delay and a doubler at the desk. Within 5 seconds the page should show each with its own controls. Do the values match? Then turn some, and tap the tempo.
 19. Under Scenes: compare numbers and names with the desk's own list **before** loading one from the page. Are they right? Save a scene at the desk: does the new name appear? Load one from the page.
 20. **With a backup of the show on a USB stick:** save two spare scenes at the desk, A and B, and put the desk's list on A. On the page save over B, rename it, then delete it. After each step: did B change, and is A as it was? Then do it with the list already on B, and with a new scene.
-21. Key a compressor from another input. Choose "None" as the source of an input nobody uses.
-22. Leave it connected for 10 minutes, with an SQ-MixPad too. Do the desk and the app stay as quick as before?
-23. Open as many SQ-MixPads as the desk takes, then connect: does the page say that there is no place left?
+21. **Speakers and amplifiers off:** under Routing, Local outputs, compare all 12 with the desk's own patch page. Then change one, also to a right side, an FX return and a direct out. Did only that output change, and to the right thing? What does an aux do that isn't set up?
+22. Key a compressor from another input. Choose "None" as the source of an input nobody uses.
+23. Leave it connected for 10 minutes, with an SQ-MixPad too. Do the desk and the app stay as quick as before?
+24. Open as many SQ-MixPads as the desk takes, then connect: does the page say that there is no place left?
 
 ## What an SQ+ can't do at all, and an SQ can't do over its first connection
 

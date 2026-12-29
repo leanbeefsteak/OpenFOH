@@ -232,6 +232,25 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => page.v[ONE] === '', 'an empty place');
     assert.equal(side.connections, connections); // the desk's long notice about a saved scene is no reason to hang up
   });
+  await t.test('an output can be fed from another mix, here and at the desk', async () => {
+    const at = (n) => `/outputs/local/${S.nn(n)}/src`, spec = S.ROUTING.find((g) => g.title === 'Local outputs').rows[0][2], is = (name) => spec.names.indexOf(name), before = side.heard.length;
+    const all = Array.from({ length: 12 }, (_, i) => at(i + 1));
+    assert.deepEqual((await read(all)).map((v) => spec.names[v]), [...Array.from({ length: 10 }, (_, i) => `Aux ${i + 1} L`), 'Main L', 'Main R']);
+    other.send({ get: all });
+    await until(() => all.every((a) => other.v[a] !== undefined), 'the other page');
+    for (const [name, strip, kind] of [['Group 12 R', 83, 0x10], ['Mtx 6 L', 120, 0x0f], ['FX 8 R', 7, 0x17], ['Ch 48 direct', 47, 0x0f], ['Talkback', 5, 0x11], ['Main R', 104, 0x10]]) {
+      page.press(at(12), is(name));
+      await until(() => `${side.output(11)}` === `${[strip, kind]}` && other.v[at(12)] === is(name), name);
+    }
+    assert.ok(side.heard.slice(before).every(([what, n]) => what === 'output' && n === 11) && side.heard.length === before + 6);
+    page.press(at(1), 0); // how to unpatch isn't known, so nothing is sent and the page is put right
+    await until(() => page.v[at(1)] === is('Aux 1 L'), 'back to what the desk has', 3000);
+    side.changeOutput(0, 5, 1);
+    await until(() => pages.every((p) => p.v[at(1)] === spec.names.length - 1), 'one of the desk’s inputs, straight to an output');
+    side.changeOutput(0, 88, 0x0f);
+    await until(() => pages.every((p) => p.v[at(1)] === is('Aux 1 L')), 'the desk’s own change');
+    assert.deepEqual([side.heard.length, side.wrong], [before + 6, []]);
+  });
   await t.test('a scene is saved with its name, renamed and deleted, and only once the desk’s list stands on it', async () => {
     const at = (n) => `/-snap/${S.nn(n)}/name`, midi = desk.heard.length, loaded = desk.scenes.length;
     const done = async (...scene) => { const n = page.said.length; page.send({ scene, t: page.stamp }); await until(() => page.said.length > n, `an answer to ${scene}`, 6000); return page.said.at(-1); };

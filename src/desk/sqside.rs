@@ -343,6 +343,30 @@ fn source_out(v: &Val) -> Option<[u8; 2]> {
     sources().nth(usize::try_from(v.checked_sub(1)?).ok()?)
 }
 
+/// The desk's own outputs that we know the place of: the first ones in its list, 4 bytes each, with the strip, 0, and the kind. An SQ-6 or SQ-7 has more.
+const OUTPUTS_AT: usize = PREAMPS_END.0 + 4;
+const LOCAL_OUTPUTS: u8 = 12;
+/// In the message it says that the number before it is one of those outputs.
+const TO_LOCAL: u8 = 0x1a;
+/// What can feed an output, in the page's order: the first strip, how many, and the kinds. Left and right are kinds of their own, and a mono mix is a left.
+/// The main mix, auxes, groups, matrices, FX returns, inputs, and then solo left and right, listen left, right and mono, and talkback.
+const CAN_FEED: [(u8, u8, &[u8]); 7] = [(104, 1, &[0x0f, 0x10]), (88, 12, &[0x0f, 0x10]), (72, 12, &[0x0f, 0x10]), (115, 6, &[0x0f, 0x10]), (0, 8, &[0x16, 0x17]), (0, 48, &[0x0f]), (0, 6, &[0x11])];
+fn feeds() -> impl Iterator<Item = [u8; 2]> {
+    CAN_FEED.into_iter().flat_map(|(first, many, kinds)| (first..first + many).flat_map(move |strip| kinds.iter().map(move |kind| [strip, *kind])))
+}
+/// As with the sources, what isn't in the list is the number after the last one.
+fn feed_read(strip: u8, kind: u8) -> Val {
+    Val::Int(if kind == 0 { 0 } else { feeds().take_while(|s| *s != [strip, kind]).count() as i32 + 1 })
+}
+/// None for nothing too: nobody has seen how to take an output away from what feeds it.
+fn feed_out(v: &Val) -> Option<[u8; 2]> {
+    let Val::Int(v) = v else { return None };
+    feeds().nth(usize::try_from(v.checked_sub(1)?).ok()?)
+}
+fn output(i: u8) -> String {
+    format!("/outputs/local/{:02}/src", i + 1)
+}
+
 /// One number or switch: what the message says, and where the state has it. `sub` is the message's fifth byte: a band of the graphic EQ, or the kind of socket.
 #[derive(Clone, Copy)]
 struct Place {
@@ -357,6 +381,8 @@ struct Place {
 enum What {
     Name(u8),
     Source(u8),
+    /// What feeds an output of the desk.
+    Output(u8),
     Set(Place),
     /// Which of 8 mute groups or DCAs a strip is in: the strip, the setting, and where the 8 bits are. The desk has a message per group.
     Groups(u8, u8, usize),
@@ -431,6 +457,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
     let desk = |&(name, from, part, number, at, kind): &Setting, strip, sub| (name.to_string(), Place { from, part, number, strip, sub, at, kind });
     all.extend(DESK.iter().map(|s| desk(s, 0, 0)).map(|(a, p)| (a, What::Desk(p))));
     all.extend(ODD.iter().map(|(strip, sub, s)| desk(s, *strip, *sub)).map(|(a, p)| (a, What::Set(p))));
+    all.extend((0..LOCAL_OUTPUTS).map(|i| (output(i), What::Output(i))));
     all.extend((1..=SCENE_COUNT).map(|i| (scene(i), What::Scene)));
     // Numbered like the sources, so what feeds an input is also the number of its preamp.
     for (i, [socket, kind]) in sources().enumerate() {
@@ -474,6 +501,7 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
         (Some(What::Key(strip)), Val::Int(i @ 0..=48)) => vec![vec![0xf7, 0x38, 0x13, 0x2a, *strip, 0, if *i == 0 { *strip } else { *i as u8 - 1 }, 0]],
         (Some(What::Source(strip)), Val::Int(0)) => vec![vec![0xf7, 0x38, 0x0b, 0x0c, 0, 0, *strip, 0x20]],
         (Some(What::Source(strip)), v) => source_out(v).map_or(vec![], |[socket, kind]| vec![vec![0xf7, 0xff, PATCH.0, PATCH.1, socket, kind, *strip, 0x20]]),
+        (Some(What::Output(i)), v) => feed_out(v).map_or(vec![], |[strip, kind]| vec![vec![0xf7, 0x0b, PATCH.0, PATCH.1, strip, kind, *i, TO_LOCAL]]),
         // All 8 every time, because only the page knows which one was pressed. The others are told what they are already.
         (Some(What::Groups(strip, number, _)), Val::Int(bits)) => (0..8).map(|i| vec![0xf7, 0x3a, 0x07, *number, *strip, i, (bits >> i & 1) as u8, 0]).collect(),
         (Some(What::Solo(strip)), Val::Int(on)) => vec![vec![0xf7, 0x08, 0x15, 0x0c, *strip, 0, (*on != 0).into(), 0]],
@@ -576,6 +604,7 @@ fn message(kind: u8, p: &[u8]) -> Option<Said> {
         (0x08, [_, part, number, socket, kind, strip, 0x20]) if (*part, *number) == (PATCH.0, PATCH.1) => {
             Said::Value(fed(*strip)?, source_read(*socket, *kind))
         }
+        (0x08, [_, part, number, strip, kind, i @ 0..LOCAL_OUTPUTS, TO_LOCAL]) if (*part, *number) == (PATCH.0, PATCH.1) => Said::Value(output(*i), feed_read(*strip, *kind)),
         (0x08, [_, 0x0b, 0x0c, _, _, strip, 0x20]) => Said::Value(fed(*strip)?, Val::Int(0)),
         (0x08, [_, 0x13, 0x2a, strip @ 0..48, 0, from, 0]) => Said::Value(format!("/ch/{:02}/dyn/keysrc", strip + 1), key(*strip, *from)),
         (0x08, [_, 0x17, 0x0c, slot @ 0..8, control, low, high]) => Said::Effect(*slot, *control, u16::from_le_bytes([*low, *high])),
@@ -609,6 +638,13 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
         let val = match what {
             What::Name(strip) => Val::Text(text(&record(strip)[..13])),
             What::Source(strip) => source_read(record(strip)[PATCH.2], record(strip)[PATCH.2 + 2]),
+            What::Output(i) => {
+                let at = OUTPUTS_AT + 4 * usize::from(*i);
+                if !there(at) {
+                    return None;
+                }
+                feed_read(p[at], p[at + 2])
+            }
             What::Groups(.., at) => Val::Int(p[*at].into()),
             What::Solo(_) | What::Scene => return None,
             What::Key(strip) => match record(strip)[36..39] {
@@ -782,7 +818,7 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 49 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6) + 15 + 7 + 300, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 49 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6) + 15 + 7 + 300 + 12, 91, 80 * 2));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
         assert_eq!(looked.len(), 16 + 16 + 300);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
@@ -865,6 +901,33 @@ mod tests {
     }
 
     #[test]
+    fn an_output_can_be_fed_from_another_mix() {
+        let sent = |i| write("/outputs/local/11/src", &Val::Int(i)).concat();
+        assert_eq!((sent(1), sent(2)), (hex("F7 0B 0B 0D 68 0F 0A 1A"), hex("F7 0B 0B 0D 68 10 0A 1A"))); // main left and right
+        assert_eq!((sent(3), sent(63), sent(79), sent(127)), (hex("F7 0B 0B 0D 58 0F 0A 1A"), hex("F7 0B 0B 0D 00 16 0A 1A"), hex("F7 0B 0B 0D 00 0F 0A 1A"), hex("F7 0B 0B 0D 00 11 0A 1A")));
+        assert_eq!(feeds().count(), 132);
+        for nothing in [0, -1, 133, 1000] {
+            assert!(sent(nothing).is_empty()); // how to take a source away isn't known, and "something else" is only shown
+        }
+        assert!(!has("/outputs/local/13/src") && !has("/outputs/local/00/src"));
+        for i in 1..=132 {
+            let [.., strip, kind, n, _] = sent(i)[..] else { panic!() };
+            assert_eq!((feed_read(strip, kind), n), (Val::Int(i), 10));
+        }
+        assert_eq!(message(8, &hex("15 0B 0D 68 10 00 1A")), Some(Said::Value("/outputs/local/01/src".into(), Val::Int(2))));
+        assert_eq!(message(8, &hex("15 0B 0D 68 10 0C 1A")), None);
+        let mut p = vec![0u8; 97_376];
+        for (at, mark) in MARKS.iter().copied().chain([PREAMPS_END, (83_096, [10, 0xa5, 0xa5, 0xa5])]) {
+            p[at..at + 4].copy_from_slice(&mark);
+        }
+        p[81_292..][..12].copy_from_slice(&hex("58 00 0F FE 05 00 01 FE 00 00 00 FE"));
+        let at = |p: &[u8], n: &str| state(p).unwrap().into_iter().find(|(a, _)| a == &format!("/outputs/local/{n}/src")).map(|(_, v)| v);
+        assert_eq!((at(&p, "01"), at(&p, "02"), at(&p, "03")), (Some(Val::Int(3)), Some(Val::Int(133)), Some(Val::Int(0)))); // aux 1, one of the desk's own inputs, nothing
+        p[83_096] = 0;
+        assert_eq!(at(&p, "01"), None); // another layout
+    }
+
+    #[test]
     fn a_scene_is_only_changed_by_a_message_that_makes_sense() {
         let edit = |v: Value| Edit::from(&serde_json::json!({ "scene": v }));
         let sent = |v| edit(v).map(|e| (e.select(), e.message()));
@@ -943,7 +1006,7 @@ mod tests {
     fn a_real_state_reads_completely() {
         let Ok(file) = std::env::var("SQ_STATE") else { return };
         let all: HashMap<_, _> = state(&std::fs::read(file).unwrap()).unwrap().into_iter().collect();
-        assert_eq!(ALL.keys().filter(|a| !all.contains_key(*a) && !["/headamp/", "/-stat/", "/-snap/", "/config/", "/fx/", "/dca/"].iter().any(|b| a.starts_with(b)) && !a.ends_with("/pre")).collect::<Vec<_>>(), Vec::<&String>::new());
+        assert_eq!(ALL.keys().filter(|a| !all.contains_key(*a) && !["/headamp/", "/-stat/", "/-snap/", "/config/", "/fx/", "/dca/", "/outputs/"].iter().any(|b| a.starts_with(b)) && !a.ends_with("/pre")).collect::<Vec<_>>(), Vec::<&String>::new());
         // Set up like that on that desk: talkback to the 8 auxes, and the usual source for the solo bus
         assert_eq!((1..=12).map(|i| all[&format!("/bus/{i:02}/talk")].clone()).collect::<Vec<_>>(), (1..=12).map(|i| Val::Int((i <= 8).into())).collect::<Vec<_>>());
         assert_eq!((&all["/config/pafl/source"], &all["/ch/01/safe"], &all["/ch/01/dyn/keysrc"]), (&Val::Int(3), &Val::Int(0), &Val::Int(0)));
