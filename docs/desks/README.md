@@ -6,20 +6,22 @@ Every file lists its sources and says how sure each fact is: **confirmed** (the 
 
 ## What is here
 
-| Mixers | Notes | Speaks | Pretend mixer for tests | How complete it is |
-|---|---|---|---|---|
-| Behringer X32, Midas M32 | [x32.md](x32.md), next to [Maillot's document](https://sites.google.com/site/patrickmaillot/x32) | OSC | None of ours, use an emulator from the list below | |
-| Behringer X Air, Midas M Air | [xair.md](xair.md) | OSC | [fake-xair](../../test/fake-xair.mjs) | 60% |
-| Allen & Heath SQ, SQ+ | [sq.md](sq.md) | MIDI over TCP, and the undocumented connection of SQ-MixPad | [fake-sq](../../test/fake-sq.mjs), [fake-sqside](../../test/fake-sqside.mjs) | 35% |
-| Allen & Heath Qu-5, 6, 7 | [qu.md](qu.md) | MIDI over TCP | [fake-qu](../../test/fake-qu.mjs) | 20% |
-| Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP, and the undocumented connection of Qu-Pad | [fake-quold](../../test/fake-quold.mjs), [fake-quoldside](../../test/fake-quoldside.mjs) | 40% |
-| Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP, and the undocumented connection of CQ-MixPad | [fake-cq](../../test/fake-cq.mjs), [fake-cqside](../../test/fake-cqside.mjs) | 30% |
-| Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
-| Behringer WING | [wing.md](wing.md) | OSC | [fake-wing](../../test/fake-wing.mjs) | 45% |
-| DiGiCo SD, Quantum | [digico.md](digico.md) | OSC | [fake-digico](../../test/fake-digico.mjs) | 10% |
-| Yamaha DM, CL, QL, TF | [yamaha.md](yamaha.md) | Lines of text over TCP | [fake-yamaha](../../test/fake-yamaha.mjs) | 50% |
+| Mixers | Notes | Speaks | In the OpenFOH app | Pretend mixer for tests | How much of a desk the pretend one acts out |
+|---|---|---|---|---|---|
+| Behringer X32, Midas M32 | [x32.md](x32.md), next to [Maillot's document](https://sites.google.com/site/patrickmaillot/x32) | OSC | **100%** | None of ours, use an emulator from the list below | |
+| Behringer X Air, Midas M Air | [xair.md](xair.md) | OSC | **100%** | [fake-xair](../../test/fake-xair.mjs) | 60% |
+| Allen & Heath SQ, SQ+ | [sq.md](sq.md) | MIDI over TCP, and the undocumented connection of SQ-MixPad | **SQ 75%, SQ+ 20%** | [fake-sq](../../test/fake-sq.mjs), [fake-sqside](../../test/fake-sqside.mjs) | 35% |
+| Allen & Heath Qu-5, 6, 7 | [qu.md](qu.md) | MIDI over TCP | **20%** | [fake-qu](../../test/fake-qu.mjs) | 20% |
+| Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP, and the undocumented connection of Qu-Pad | **80%** | [fake-quold](../../test/fake-quold.mjs), [fake-quoldside](../../test/fake-quoldside.mjs) | 40% |
+| Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP, and the undocumented connection of CQ-MixPad | **45%** | [fake-cq](../../test/fake-cq.mjs), [fake-cqside](../../test/fake-cqside.mjs) | 30% |
+| Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | **25%** | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
+| Behringer WING | [wing.md](wing.md) | OSC | **95%** | [fake-wing](../../test/fake-wing.mjs) | 45% |
+| DiGiCo SD, Quantum | [digico.md](digico.md) | OSC | **20%** | [fake-digico](../../test/fake-digico.mjs) | 10% |
+| Yamaha DM, CL, QL, TF | [yamaha.md](yamaha.md) | Lines of text over TCP | **DM5, DM7 50%, DM3 45%, CL, QL 40%, TF 30%** | [fake-yamaha](../../test/fake-yamaha.mjs) | 50% |
 
-The pretend mixers only know what the notes know. They show that a program follows the notes, not that a real desk agrees. The percentage says how much of a real desk they act out, on [the same checklist](progress.md#emulators-and-pretend-mixers) as the emulators below. How much of each desk is in the OpenFOH app is [on that page](progress.md) too.
+**In the OpenFOH app** is how much of the desk's controls is built, from [the checklist](progress.md). It says nothing about how well it works: nothing was tried on a real desk.
+
+The pretend mixers only know what the notes know. They show that a program follows the notes, not that a real desk agrees. The percentage says how much of a real desk they act out, on [the same checklist](progress.md#emulators-and-pretend-mixers) as the emulators below.
 
 ## Emulators
 
