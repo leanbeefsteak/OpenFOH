@@ -25,8 +25,23 @@ test('the spectrum is what the desk’s analyser listens to, and the page says s
   assert.ok(!page.socket().sent.some((m) => `${typeof m === 'string' ? m : JSON.stringify(m)}`.includes('"set"')));
 });
 
-test('a desk whose analyser can be moved still gets both choices', () => {
+test('desks whose analyser can be moved keep both choices, on every strip with an EQ', () => {
+  for (const [family, model] of [['x32', 'X32'], ['xair', 'XR18'], ['wing', 'WING']]) {
+    online(family, model);
+    for (const s of S.ALL.filter((s) => S.eqBands(s))) for (const rta of ['', family === 'wing' ? 'On' : 'After EQ']) {
+      page.go({ page: 'Mix', strip: s, stage: 'EQ', rta }); page.draw();
+      assert.equal(S.rtaAt(s).every(([, v]) => v === undefined), family === 'wing', `${model} ${s.id}`);
+      if (S.pluginOf(s, 'eq')) page.tell({ v: { [`${s.base}/eq/model`]: 0 } });
+      if (S.hasGeq(s)) page.tell({ v: { [`${s.base}/${S.EQMODE[0]}`]: 0 } });
+      assert.deepEqual(choices().filter((t) => / EQ$/.test(t)), family === 'wing' ? [] : ['Before EQ', 'After EQ'], `${model} ${s.id}`);
+    }
+  }
+});
+
+test('another desk starts without the spectrum, so its analyser isn’t moved unasked', () => {
+  online('wing', 'WING');
+  eq('On');
   online('x32', 'X32');
-  eq('');
-  assert.ok(choices().includes('Before EQ') && choices().includes('After EQ'));
+  page.go({ page: 'Mix', strip: S.CH[2], stage: 'EQ' }); page.draw();
+  assert.ok(!page.subs.has('/-stat/rta/source') && !page.main.querySelector('.whose'));
 });

@@ -103,7 +103,7 @@ If this connection fails, or a firewall on the laptop blocks what comes in by UD
 
 ## Scenes
 
-A show must be open on the desk. `/$ctl/lib/$actionidx` takes the number of a scene in it, and `/$ctl/lib/$action ,s GO` loads that one. If the first message gets lost, GO loads another scene. So OpenFOH reads the number back and only then sends GO. 
+A show must be open on the desk. `/$ctl/lib/$actionidx` takes the number of a scene in it, and `/$ctl/lib/$action ,s GO` loads that one. If the first message gets lost, GO loads another scene. So OpenFOH reads the number back and only then sends GO.
 
 **Is the first scene 0 or 1? Not settled**, so the page says to try it with a spare show first:
 
