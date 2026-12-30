@@ -200,6 +200,7 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
     slow = 0;
     press(GAIN, 0.5);
     await until(() => desk[GAIN][1] === 0.5, 'a move after that');
+    await sleep(400); // a slow answer from before would count as a new one
     // Everything is read again, and only the answer about the socket gets lost.
     mute = AMP;
     send({ resync: true });
