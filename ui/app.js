@@ -827,12 +827,13 @@ const eqY = (s) => () => {
 /** The mixer's spectrum analyser behind the EQ curve. The whole desk shares it, so it only moves here when someone asks for it. */
 function spectrum(s) {
   const area = svgPath(), svg = document.createElementNS(NS, 'svg'), note = h('p', { class: 'whose', role: 'status' }), want = S.rtaAt(s, view.rta === 'After EQ');
-  const known = () => want.every(([a]) => vals.has(a)), mine = () => want.every(([a, v]) => vals.get(a) === v);
+  const known = () => want.every(([a]) => vals.has(a)), only = want[0][1] === undefined; // some desks can only be asked what they listen to
+  const mine = () => only || want.every(([a, v]) => vals.get(a) === v);
   svg.setAttribute('viewBox', '0 0 100 80'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'spectrum');
   svg.append(area);
   let asked = false, last = [];
   meters.push({ at: [S.SPECTRUM], draw: (f) => {
-    if (!mine()) return;
+    if (!known() || !mine()) return;
     last = f.map((d, i) => Math.max(d, (last[i] ?? -128) - 1.5)); // fast up, slower down
     area.setAttribute('d', `M0 80${last.map((d, i) => `L${i} ${Math.min(80, Math.max(0, -d)).toFixed(1)}`).join('')}L99 80Z`);
   } });
@@ -840,7 +841,7 @@ function spectrum(s) {
     if (!known()) return;
     // Asked once per page. Answering every change would make two phones fight over it.
     if (!asked) { asked = true; if (!mine()) { for (const [a, v] of want) set(a, v); return; } }
-    note.textContent = mine() ? '' : `The analyser now shows ${S.rtaName(vals.get(want[0][0]))}. Tap “${view.rta}” to bring it back.`;
+    note.textContent = only ? `The desk’s analyser listens to ${S.rtaName(...want.map(([a]) => vals.get(a)))}, whichever strip is open here. Choose another at the desk.` : mine() ? '' : `The analyser now shows ${S.rtaName(vals.get(want[0][0]))}. Tap “${view.rta}” to bring it back.`;
     if (!mine()) { last = []; area.removeAttribute('d'); }
   });
   return [svg, note];
@@ -879,8 +880,8 @@ function eqBody(s, graphic) {
   };
   if (n) choose(Math.min(view.band, n));
   const step = (d, text, label) => h('button', { 'aria-label': label, onclick: () => choose(((view.band - 1 + d + n) % n) + 1) }, text);
-  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.pluginOf(s, 'eq') ? tile(`${b}/model`, 'Model', S.pluginOf(s, 'eq').spec) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, ...tiles(`${s.base}/`, S.eqMoreFor(s)), offline || !S.SPECTRUM ? null : h('div', { class: 'tile', title: 'Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser, so its own screen follows.' }, h('span', {}, 'Spectrum'),
-    h('div', { class: 'choices' }, ...['', 'Before EQ', 'After EQ'].map((x) => h('button', { 'aria-pressed': view.rta === x, onclick: () => go({ rta: x }) }, x || 'Off'))))), box,
+  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.pluginOf(s, 'eq') ? tile(`${b}/model`, 'Model', S.pluginOf(s, 'eq').spec) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, ...tiles(`${s.base}/`, S.eqMoreFor(s)), offline || !S.SPECTRUM ? null : h('div', { class: 'tile', title: `Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser${S.rtaAt(s)[0][1] === undefined ? '' : ', so its own screen follows'}.` }, h('span', {}, 'Spectrum'),
+    h('div', { class: 'choices' }, ...['', ...(S.rtaAt(s)[0][1] === undefined ? ['On'] : ['Before EQ', 'After EQ'])].map((x) => h('button', { 'aria-pressed': view.rta === x, onclick: () => go({ rta: x }) }, x || 'Off'))))), box,
     graphic ? h('div', { class: 'geq', 'data-keep': 'bands' }, ...S.GEQBANDS.map(([a, label, spec]) => slide(`${s.base}/${a}`, label, spec, [15, 10, 5, 0, -5, -10, -15])))
       : h('div', { class: 'band-bar' }, step(-1, '‹', 'Previous band'), ...sets, step(1, '›', 'Next band')));
 }
