@@ -101,8 +101,9 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
       const wrong = () => want.filter(([a, v]) => !near(other.v[a], typeof v === 'string' ? v.replaceAll('"', "'") : v));
       other.ask(want.map(([a]) => a));
       await until(() => !wrong().length, () => JSON.stringify(wrong().slice(0, 5).map(([a, v]) => [a, v, other.v[a]])), 40000);
-      const touched = new Set(mixer.sets.map((s) => s.match(/^\S+ \d+ \d+/)[0]));
-      for (const k of touched) { const p = mixer.desk[k.includes(':') ? k : `MIXER:Current/${k}`]; if (p.range) assert.equal(p.v, p.range[end], k); }
+      // The pages hear of a move just before it goes to the desk, so the last ones may still be on their way.
+      const astray = () => [...new Set(mixer.sets.map((s) => s.match(/^\S+ \d+ \d+/)[0]))].filter((k) => { const p = mixer.desk[k.includes(':') ? k : `MIXER:Current/${k}`]; return p.range && p.v !== p.range[end]; });
+      await until(() => !astray().length, () => `the desk has something else for ${astray().slice(0, 5)}`);
       assert.deepEqual([mixer.errors, mixer.clamped], [[], []]);
     }
     return new Set(mixer.sets.map((s) => s.match(/^\S+ \d+ \d+/)[0])).size;
