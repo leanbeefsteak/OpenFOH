@@ -135,7 +135,7 @@ const OUTS = [...BUS, ...GRP, MAIN, ...MTX];
 const sides = (list) => list.flatMap((s) => [`${s.short} L`, `${s.short} R`]);
 const FEED = pick('Nothing (set it at the desk)', 'Main L', 'Main R', sides(BUS), sides(GRP), sides(MTX), sides(FXR), CH.map((s) => `${s.short} direct`), 'Solo L', 'Solo R', 'Listen L', 'Listen R', 'Listen mono', 'Talkback', 'Other (set it at the desk)');
 const PAGES = [
-  { title: 'Local outputs', rows: range(12, (i) => [`/outputs/local/${nn(i)}/src`, `Output ${i}`, FEED]), note: 'Not tried on a real desk yet, so turn the speakers down first. Only pick auxes and groups that are set up on the desk. A mono mix is on L.' },
+  { title: 'Local outputs', rows: range(18, (i) => [`/outputs/local/${nn(i)}/src`, `Output ${i}`, i > 12 ? { ...FEED, look: true } : FEED]), note: 'Not tried on a real desk yet, so turn the speakers down first. Only pick auxes and groups that are set up on the desk. A mono mix is on L. Outputs from 13 on can only be looked at here. The last two of each desk are its jacks A and B: 13 and 14 on an SQ-5, 15 and 16 on an SQ-6, 17 and 18 on an SQ-7. Those it doesn’t have stay empty.' },
   { title: 'Aux external inputs', unit: 'Aux', per: 3, rows: BUS.flatMap((s) => [[`${s.base}/config/source`, 'Source', SOURCE[0][2]], ...INPUT.pre.map(([a, ...rest]) => [`${s.base}/${a}`, ...rest])]) },
   { title: 'Signal generator', rows: [['type', 'Signal', pick('Sine', 'White noise', 'Pink noise', 'Band-pass noise')], ['f', 'Frequency', EQ.f], ['level', 'Level', lin(-72, 18, 'dB')], ['mute', 'Generator', toggle('Muted', 'Playing'), { confirmOff: 'Start the signal generator? It can be loud wherever it is sent.' }]].map(([a, ...rest]) => [`/config/siggen/${a}`, ...rest]).concat(switches(OUTS, 'siggen')), note: 'It is heard in every mix that is on here. Turn the level down first.' },
   { title: 'Talkback to', rows: switches(OUTS, 'talk') },
@@ -150,8 +150,8 @@ const PLUS = desk(6), SQ = {
   RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? INPUT : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
   ampOf: (s, [n]) => (hasAmp(n) ? n : -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', lin(0, 60, 'dB')], hasPhantom: hasAmp, hasPad: hasAmp, trimOf: () => TRIM,
   insertFor: (s) => (input(s) || output(s) ? INSERT : []), INSERTNOTE: 'What it goes to is chosen on the desk. Until then the desk keeps it off.', geqFor: (s) => (output(s) ? GEQ : []),
-  SOLOS: 91, REDUCTIONS: 2, LEVELS: [['Channels', CH], ['Auxes', BUS], ['Matrices', MTX.slice(0, 3)], ['Main', [MAIN]]],
-  meterOf: (s) => { const pair = (i) => [3, 2 * i, 2 * i + 1]; return input(s) ? [1, s.n - 1] : s.type === 'bus' ? pair(s.n - 1) : s === MAIN ? pair(12) : MTX.indexOf(s) in [0, 1, 2] ? pair(13 + MTX.indexOf(s)) : undefined; },
+  SOLOS: 91, REDUCTIONS: 2, LEVELS: [['Channels', CH], ['Auxes', BUS], ['Matrices', MTX.slice(0, 3)], ['FX sends', FXS], ['Main', [MAIN]]],
+  meterOf: (s) => { const pair = (i) => [3, 2 * i, 2 * i + 1]; return input(s) ? [1, s.n - 1] : s.type === 'bus' ? pair(s.n - 1) : s === MAIN ? pair(12) : s.type === 'fxs' ? [4, 2 * FXS.indexOf(s), 2 * FXS.indexOf(s) + 1] : MTX.indexOf(s) in [0, 1, 2] ? pair(13 + MTX.indexOf(s)) : undefined; },
   gateMeterOf: (s) => (input(s) ? [2, 2 * s.n - 2] : null), compMeterOf: (s) => (input(s) ? [2, 2 * s.n - 1] : undefined),
   sendOf: (s, t) => ({ ...MIX.sendOf(s, t), ...(['ch', 'fxrtn'].includes(s.type) ? { tap: [`${s.base}/mix/${nn(t.n)}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] } : {}) }),
   groupsOf: (s) => (['ch', 'fxrtn', 'grp', 'bus'].includes(s.type) ? { mute: 8, dca: 8 } : { mute: 0, dca: 0 }),
@@ -161,7 +161,7 @@ const PLUS = desk(6), SQ = {
   start(a) {
     const [, kind, id, part, x, last] = a.split('/');
     if (kind === '-snap') return '';
-    if (kind === 'outputs') return part > 10 ? part - 10 : 2 * part + 1; // auxes 1 to 10, then main left and right
+    if (kind === 'outputs') return part > 12 ? 0 : part > 10 ? part - 10 : 2 * part + 1; // auxes 1 to 10, then main left and right
     if (kind === 'fx') return a === '/fx/tempo' ? 450 / 1950 : part === 'type' ? [1, 2, 1, 3][id - 1] ?? 0 : part === 'name' ? '' : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
     if (kind === 'config' && id !== 'mute') return { siggen: { type: 2, f: EQ.f.from(1000), mute: 1 }, pafl: { trim: 1, source: 3, main: 1, outafl: 1 }, talk: { trim: 0.5, latch: 1 } }[id][part] ?? 0;
     if (['talk', 'siggen', 'safe'].includes(part) || x === 'keysrc' || x === 'color') return 0;

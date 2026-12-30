@@ -62,7 +62,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   await t.test('every setting on the page for it is one that the desk tells', async () => {
     const wanted = S.ALL.flatMap((s) => [...(S.hasName(s) ? ['config/name'] : []), ...(S.inputOf(s)?.source ?? []).map(([a]) => a), ...[...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s)].map(([a]) => a), ...[...(S.inputOf(s)?.pre ?? []), ...S.insertFor(s), ...S.geqFor(s)].map(([a]) => a), ...(S.targetsOf(s) ?? []).filter((x) => S.sendOf(s, x).tap).map((x) => `mix/${S.nn(x.n)}/pre`), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : []), ...(S.eqBands(s) ? ['eq/on'] : []), ...[1, 2, 3, 4].slice(0, S.eqBands(s)).flatMap((i) => S.eqBand(s, i).map(([a]) => `eq/${i}/${a}`))].map((a) => `${s.base}/${a}`));
     assert.equal(wanted.length, 48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 56 * 16 + 8);
-    const setup = [...S.ALL.map((s) => `${s.base}/config/color`), ...S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/\/(mix|to)\//.test(a)), ...[...S.MONITOR, ...S.SOLO, ...S.TALKBACK].map(([a]) => a), S.TEMPO[0], ...Array.from({ length: 8 }, (_, i) => [`/fx/${i + 1}/type`, `/fx/${i + 1}/name`]).flat(), '/-snap/01/name', '/-snap/300/name'];
+    const setup = [...S.ALL.map((s) => `${s.base}/config/color`), ...S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/\/(mix|to)\//.test(a)), ...[...S.MONITOR, ...S.SOLO, ...S.TALKBACK].map(([a]) => a), S.TEMPO[0], ...Array.from({ length: 8 }, (_, i) => [`/fx/${i + 1}/type`, `/fx/${i + 1}/name`]).flat(), '/-snap/01/name', '/-snap/300/name'].filter((a) => !/local\/1[5-8]\//.test(a)); // an SQ-5 has 14 outputs
     wanted.push(...setup);
     page.send({ get: wanted.filter((a) => !SIDE.includes(a)) }); // those are known, so waiting for them would end before the answer comes
     await until(() => wanted.every((a) => page.v[a] !== undefined), () => `missing: ${wanted.filter((a) => page.v[a] === undefined).slice(0, 5)}`);
@@ -275,6 +275,31 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     side.changeOutput(0, 88, 0x0f);
     await until(() => pages.every((p) => p.v[at(1)] === is('Aux 1 L')), 'the desk’s own change');
     assert.deepEqual([side.heard.length, side.wrong], [before + 6, []]);
+    // The jacks A and B of an SQ-5 come after its 12 XLRs. They can only be looked at, and it has no more.
+    assert.deepEqual(await read([at(13), at(14)]), [0, 0]);
+    side.changeOutput(12, 26, 0x0f); side.changeOutput(13, 26, 0x10);
+    await until(() => page.v[at(14)] === is('Ch 28 direct') && page.v[at(13)] === is('Ch 27 direct'), 'two linked inputs, the right one as input 27 with 10');
+    page.send({ get: [at(15)] });
+    page.press(at(13), 1); page.press(at(15), 1);
+    await sleep(700);
+    assert.deepEqual([side.output(12), side.output(14), other.v[at(15)], side.heard.length, side.wrong], [[26, 0x0f], [0, 0], undefined, before + 6, []]);
+  });
+  await t.test('groups and auxes that aren’t set up on the desk stay empty', async () => {
+    const there = ['/grp/02/config/name', '/bus/10/eq/on', '/ch/01/mix/10/pre', '/ch/01/mix/13/pre'], gone = ['/grp/03/config/name', '/bus/11/eq/on', '/ch/01/mix/11/pre'];
+    side.mixes(2, 10);
+    await restart(() => page.send({ resync: true }));
+    for (const a of gone) delete page.v[a];
+    page.send({ get: gone });
+    await read(there);
+    await sleep(300);
+    assert.deepEqual(gone.map((a) => page.v[a]), [undefined, undefined, undefined]);
+    const before = side.heard.length;
+    page.press('/bus/11/eq/on', 0);
+    await sleep(300);
+    assert.equal(side.heard.length, before);
+    side.mixes(0, 0);
+    await restart(() => page.send({ resync: true }));
+    await read(gone);
   });
   await t.test('a scene is saved with its name, renamed and deleted, and only once the desk’s list stands on it', async () => {
     const at = (n) => `/-snap/${S.nn(n)}/name`, midi = desk.heard.length, loaded = desk.scenes.length;
@@ -337,12 +362,12 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     side.list[6] = null;
   });
   await t.test('meters show the right strip, and what a gate or compressor takes away only while it is on', async () => {
-    Object.assign(side.levels, { 0: 18, 47: -12, 88: [8, -2], 104: [-2, 18], 117: [-128, 8] });
+    Object.assign(side.levels, { 0: 18, 47: -12, 88: [8, -2], 104: [-2, 18], 117: [-128, 8], 110: [-2, 8] });
     side.taken[1] = [-20, -6]; side.taken[2] = [-20, -6];
     side.change(1, 'gate on', 1); side.change(1, 'comp on', 1); side.change(2, 'gate on', 0); side.change(2, 'comp on', 0);
-    const db = (at, i = 1) => Math.round(20 * Math.log10(page.meters[at[0]]?.[at[i]])), strips = [S.CH[0], S.CH[47], S.BUS[0], S.MAIN, S.MTX[2]];
+    const db = (at, i = 1) => Math.round(20 * Math.log10(page.meters[at[0]]?.[at[i]])), strips = [S.CH[0], S.CH[47], S.BUS[0], S.MAIN, S.MTX[2], S.FXS[3]];
     await until(() => db(S.meterOf(S.CH[0])) === 0 && db(S.compMeterOf(S.CH[1])) === -6 && db(S.compMeterOf(S.CH[2])) === 0, () => `levels ${strips.map((s) => db(S.meterOf(s)))}, taken ${[1, 2].map((i) => db(S.compMeterOf(S.CH[i])))}`);
-    assert.deepEqual(strips.map((s) => [db(S.meterOf(s)), S.meterOf(s)[2] && db(S.meterOf(s), 2)]), [[0, undefined], [-30, undefined], [-10, -20], [-20, 0], [-128, -10]]);
+    assert.deepEqual(strips.map((s) => [db(S.meterOf(s)), S.meterOf(s)[2] && db(S.meterOf(s), 2)]), [[0, undefined], [-30, undefined], [-10, -20], [-20, 0], [-128, -10], [-20, -10]]);
     assert.deepEqual([1, 2].map((i) => [db(S.gateMeterOf(S.CH[i])), db(S.compMeterOf(S.CH[i]))]), [[-20, -6], [0, 0]]);
     side.change(1, 'comp on', 0);
   });

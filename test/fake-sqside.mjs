@@ -1,5 +1,5 @@
 // The second connection of a pretend SQ (TCP 51326), next to fake-sq.mjs. Written from what JosuaDoering/remora and hrueger/allen-heath-sq-tools (both MIT) published
-// about real SQ-5 desks, from what Mixing Station sent and showed with a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls about a real SQ-5. Not from src/desk/sqside.rs. Whatever nobody knows is a zero here.
+// about real SQ-5 desks, from what Mixing Station sent and showed with a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls about a real SQ-5. The number of outputs and mixes and the levels of the FX sends are from ipavlex/sq-router-control (MIT). Not from src/desk/sqside.rs. Whatever nobody knows is a zero here.
 import dgram from 'node:dgram';
 import net from 'node:net';
 
@@ -11,7 +11,7 @@ const PLACES = {
   'eq on': [0x11, 0x1a, 173, 1], 'lf gain': [0x11, 0x0c, 124, 2], 'lf freq': [0x11, 0x0d, 126, 2], 'lf q': [0x11, 0x0e, 128, 1], 'lf shape': [0x11, 0x0f, 129, 1],
   'lm gain': [0x11, 0x10, 130, 2], 'lm freq': [0x11, 0x11, 132, 2], 'lm q': [0x11, 0x12, 134, 1], 'hm gain': [0x11, 0x13, 136, 2], 'hm freq': [0x11, 0x14, 138, 2], 'hm q': [0x11, 0x15, 140, 1],
   'hf gain': [0x11, 0x16, 142, 2], 'hf freq': [0x11, 0x17, 144, 2], 'hf q': [0x11, 0x18, 146, 1], 'hf shape': [0x11, 0x19, 147, 1], 'gate key freq': [0x0f, 0x14, 116, 2], 'gate key on': [0x0f, 0x16, 119, 1],
-  'comp on': [0x13, 0x0c, 302, 1], 'comp threshold': [0x13, 0x0e, 248, 2], 'comp ratio': [0x13, 0x0f, 267, 1], 'comp gain': [0x13, 0x10, 250, 2], 'comp attack': [0x13, 0x11, 244, 2], 'comp release': [0x13, 0x12, 246, 2], 'comp knee': [0x13, 0x13, 273, 1],
+  'comp on': [0x13, 0x0c, 302, 1], 'comp threshold': [0x13, 0x0e, 248, 2], 'comp ratio': [0x13, 0x0f, 267, 1], 'comp gain': [0x13, 0x10, 250, 2], 'comp attack': [0x13, 0x11, 244, 2], 'comp release': [0x13, 0x12, 246, 2], 'comp knee': [0x13, 0x13, 272, 1],
   'comp key freq': [0x13, 0x2b, 292, 2], 'comp key on': [0x13, 0x2d, 295, 1], 'comp parallel': [0x13, 0x2e, 300, 1], 'comp dry': [0x13, 0x2f, 298, 2], 'comp wet': [0x13, 0x30, 296, 2],
   'insert out': [0x10, 0x0c, 49, 1], 'geq on': [0x12, 0x0c, 241, 1], trim: [0x0c, 0x0f, 324, 2], 'comp rms': [0x13, 0x0d, 301, 1], 'comp key type': [0x13, 0x2c, 294, 1],
   'delay on': [0x14, 0x0c, 306, 1], 'delay time': [0x14, 0x0d, 304, 2],
@@ -67,6 +67,10 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
   const me = {
     /** Meters in dB by strip, as the desk counts them: 0 is normal and 18 is the most. taken: the gate and compressor of an input. */
     levels: {}, taken: {}, soloed, meters: true,
+    /** The first byte of its version: 1 is an SQ-5, 2 an SQ-6 and 3 an SQ-7. */
+    model: 1,
+    /** How many of the 12 mixes are groups and auxes. Until this is called the state doesn't say. */
+    mixes(groups, auxes) { state[61] = groups; state[65] = auxes; },
     full, strange, slow, deaf: 0, clients, heard: [], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
     get(strip, what) { const [, , at, size] = PLACES[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     /** Links inputs at the desk. No app is known to do that, nor what the desk says about it. */
@@ -186,7 +190,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     me.tell([0xf7, 0x15, part, number, strip, 0, low, high], c);
   }
   /** The opening, in the order that MixPad has it. Anything out of order is a mistake. */
-  const STEPS = { 0x00: () => [frame(0, [0x34, 0x12])], 0x01: () => [frame(2, [1, 1, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0])], 0x14: () => [frame(0x15, new Array(720).fill(0xf7))], 0x0b: () => [frame(0x0c, [me.full ? 0 : 1, 0])], 0x0a: () => [] };
+  const STEPS = { 0x00: () => [frame(0, [0x34, 0x12])], 0x01: () => [frame(2, [me.model, 1, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0])], 0x14: () => [frame(0x15, new Array(720).fill(0xf7))], 0x0b: () => [frame(0x0c, [me.full ? 0 : 1, 0])], 0x0a: () => [] };
   const ORDER = [0x00, 0x01, 0x14, 0x0b, 0x0a], LENGTH = { 0x00: 2, 0x01: 0, 0x14: 0, 0x0b: 2, 0x0a: 8192, 0x03: 0, 0x05: 0 };
   const server = net.createServer((c) => {
     let rest = Buffer.alloc(0), step = 0;
@@ -248,9 +252,11 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     const db = (v) => Math.max(0, Math.min(65535, Math.round(0x8000 + 256 * (v ?? -128)))), words = (kind, list) => frame(kind, list.flatMap((v) => [v & 255, v >> 8]));
     const inputs = Array.from({ length: 48 }, (_, i) => { const w = new Array(11).fill(0x8000); w[0] = db(me.levels[i]); [w[8], w[9]] = (me.taken[i] ?? [0, 0]).map(db); return w; }).flat();
     const outputs = [88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 104, 115, 116, 117].flatMap((strip) => [0, 1].flatMap((side) => { const w = new Array(9).fill(0x8000); w[6] = db([me.levels[strip]].flat()[side]); return w; }));
+    // ipavlex: 40 buses of 6 numbers. 23 is LR, 24 to 35 the mixes, 36 to 39 the FX sends. Left and right come twice, from two places, and the last number is never a level.
+    const buses = Array.from({ length: 40 }, (_, bus) => { const [l, r] = [me.levels[bus === 23 ? 104 : bus > 35 ? 107 + bus - 36 : bus > 23 ? 88 + bus - 24 : -1]].flat(); return [db(l - 3), db(r - 3), 0, db(l), db(r), 0xffff]; }).flat();
     const keys = new Array(24).fill(0);
     for (const strip of soloed) keys[(32 + strip) >> 3] |= 1 << (strip & 7);
-    for (const c of clients) if (c.meters) for (const m of [words(6, inputs), words(7, outputs), frame(9, keys), frame(0x16, new Array(300).fill(0x80))]) udp.send(m, c.meters, c.remoteAddress);
+    for (const c of clients) if (c.meters) for (const m of [words(6, inputs), words(7, outputs), words(0x18, buses), frame(9, keys), frame(0x16, new Array(300).fill(0x80))]) udp.send(m, c.meters, c.remoteAddress);
   }, 40);
   udp.on('error', () => {});
   udp.bind(0, host);
