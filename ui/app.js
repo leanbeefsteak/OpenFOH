@@ -1591,7 +1591,7 @@ function addPage({ brand, model }) {
     card('Connect', ...(search ? [h('h3', {}, 'On this network'), foundList(() => false, 'Nothing found yet.', (m) => ({ name: name.value.trim() || m.name, model: m.model })), h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search again')] : []),
       h('h3', { class: 'or' }, search ? 'Or type the address' : 'Type the address'), h('form', { onsubmit: (e) => { e.preventDefault(); join(ip.value.trim(), { family, ...(name.value.trim() && { name: name.value.trim() }) }); } }, ip, h('button', {}, 'Connect')),
       h('p', { class: 'dim' }, `${address} Connecting only reads the mixer’s settings. Nothing changes until you move a control.`)),
-    card('Offline', h('p', {}, `Practise or plan without a mixer.${practice.length > 1 ? ' Which model?' : ''}`), offlinePicks(practice)))));
+    card('Offline', h('p', {}, `Practise or plan without a mixer.${practice.length > 1 ? ' Which model?' : ''}`), offlinePicks(practice), h('p', { class: 'dim' }, 'Works on this screen only, and each model keeps its own mix in this browser. Scenes need a mixer.')))));
 }
 function mixerRow(m) {
   const { name, art } = S.consoleOf(m.model, m.family), id = `mixer ${m.ip}`, open = view.editing === id;
@@ -1618,15 +1618,12 @@ function connectPage() {
   onStatus.push(() => { url.textContent = status.url ?? '–'; note.textContent = status.note ?? ''; });
   const list = (...kids) => { const el = card('Mixers', ...kids); el.classList.add('all'); return el; };
   const page = view.adding ? addPage(view.adding) : h('div', { class: 'page' }, h('div', { class: 'cards' },
-    list(h('button', { class: 'add', 'data-at': 'add', onclick: () => go({ adding: {} }) }, '+ Add a mixer'), note,
+    list(h('button', { class: 'add', 'data-at': 'add', onclick: () => go({ adding: {} }) }, '+ Add a mixer or work offline'), note,
       h('div', { class: 'stored mixers' }, ...own.map(mixerRow)),
       h('h3', {}, own.length ? 'Others on this network' : 'On this network'), foundList((ip) => ownMixers().some((m) => m.ip === ip), 'Nothing found yet.', (m) => ({ name: m.name, model: m.model })),
       h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search the network')),
-    card('Offline mode', h('p', {}, 'Use the mix, effects, routing and monitor controls without a mixer, to practise or plan. Scenes need a mixer. Nothing is sent to a mixer, and meters stay still.'),
-      h('p', { class: 'dim' }, 'Works on this screen only. Each model keeps its own offline mix in this browser.'),
-      ...S.BRANDS.flatMap(([brand, series]) => { const models = series.flatMap(([, , , m]) => m ?? []); return models.length ? [h('h3', {}, brand), offlinePicks(models)] : []; }),
-      offline ? h('button', { onclick: () => goOffline('') }, 'Leave offline mode') : null,
-      offline ? h('button', { style: 'margin-left:.4rem', onclick: async () => { if (await sure(`Clear your offline ${offline} mix and start again?`)) { vals.clear(); save(); go({ page: 'Mix' }); } } }, 'Clear offline mix') : null),
+    offline ? card(`Offline ${offline}`, h('p', {}, 'You are practising without a mixer. Nothing is sent to one, and meters stay still.'), h('button', { onclick: () => goOffline('') }, 'Leave offline mode'),
+      h('button', { style: 'margin-left:.4rem', onclick: async () => { if (await sure(`Clear your offline ${offline} mix and start again?`)) { vals.clear(); save(); go({ page: 'Mix' }); } } }, 'Clear offline mix')) : null,
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));

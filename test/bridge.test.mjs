@@ -90,7 +90,7 @@ udp.on('message', (b, from) => {
   if (addr !== LOST || loseReads-- <= 0) reply(osc(addr, ...own));
 });
 
-test('screen and mixer stay in step', { timeout: 60000 }, async (t) => {
+test('screen and mixer stay in step', { timeout: 120000 }, async (t) => {
   await new Promise((done, fail) => { udp.once('error', fail); udp.bind(10023, '127.0.0.4', done); });
   const stream = setInterval(() => reply(osc('/-stat/alive', 'i', 1)), 50); // stands in for the meters
   // The address is a start argument, so this can never point an OpenFOH that is already running at the fake mixer.

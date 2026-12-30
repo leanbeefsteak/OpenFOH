@@ -41,7 +41,7 @@ To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only wor
 - Scenes, snippets and cues: load, save, rename and delete them, copy a scene or cue to another number, and choose the safes (what a scene leaves alone). For a snippet you pick which settings and channels it holds; for a cue, the scene and snippet it loads and what it sends over MIDI. Channel, effect and routing presets can be copied to a free place
 - Monitor and headphone level, source, dim and delay, solo modes, and talkback A and B. A red button at the top shows while talkback is on
 - Stereo linking, and delay and polarity for each output
-- **Offline mode** (under Connect, or after picking a mixer series): choose the model, and the mix, effects, routing and monitor controls work without a mixer, for practice. Each model keeps its own mix. Scenes and snapshots need a mixer, linked strips don't follow each other, and mute groups don't mute their channels. It stays in that browser and never reaches a desk. Mic gains start turned right down, at −12 dB
+- **Offline mode** (under Connect, Add a mixer or work offline, then your mixer series): choose the model, and the mix, effects, routing and monitor controls work without a mixer, for practice. Each model keeps its own mix. Scenes and snapshots need a mixer, linked strips don't follow each other, and mute groups don't mute their channels. It stays in that browser and never reaches a desk. Mic gains start turned right down, at −12 dB
 
 The mixer menu also lists the Allen & Heath Avantis, GLD and iLive, the Midas HD and others. Those are places kept for later and say **Not supported yet**.
 

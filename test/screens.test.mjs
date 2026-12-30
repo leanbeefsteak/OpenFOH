@@ -465,6 +465,21 @@ test('every effect of the SQ has all its controls, only the bands it has, and sa
   page.goOffline('');
 });
 
+test('every model can be opened offline from its own page, and left again on the Connect page', () => {
+  const button = (text) => page.main.querySelectorAll('button').find((b) => b.textContent === text);
+  for (const [brand, series] of S.BRANDS) for (const [model, , , practice] of series) for (const m of practice ?? []) {
+    page.go({ ...HOME, page: 'Connect', adding: { brand, model } });
+    assert.ok(button(m), `${brand} ${model}: ${m}`);
+  }
+  page.go({ ...HOME, page: 'Connect', adding: null });
+  assert.ok(!button('Leave offline mode') && !button('WING'));
+  page.goOffline('WING');
+  page.go({ ...HOME, page: 'Connect', adding: null });
+  button('Leave offline mode').onclick();
+  assert.ok(!button('Leave offline mode'));
+  page.goOffline('');
+});
+
 test('an effect panel is not built again when the mixer repeats which effect it is', () => {
   page.goOffline('X32');
   for (const wide of [true, false]) {
