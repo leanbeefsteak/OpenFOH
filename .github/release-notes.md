@@ -6,7 +6,7 @@ Tested with pretend mixers and an X Air simulator only. What others measured on 
 
 - **CQ**: names, mic gain, low cut, gate, EQ, compressor, main limiter, DCA and mute group members, and meters. They take the one place the mixer has for CQ-MixPad, so close that app first.
 - **WING**: put strips in DCAs and mute groups, and see the spectrum that the desk's own analyser shows. **Loading a scene may load the one next to it**: whether the desk counts from 0 or 1 isn't certain, so try it with a spare show first.
-- **SQ**: the controls of 18 kinds of effects (loading them isn't possible yet), all local outputs (from 13 on only to look at), and meters for the FX sends.
+- **SQ**: the outputs from 13 on (only to look at), and meters for the FX sends. Mixes that aren't set up on the desk stay grey.
 - **Qu-16, 24, 32, Pac and SB**: EQ, low cut, ratio and meters corrected to what others measured on real desks. Also balance, and low cut and delay on FX returns. Compressor presets saved in an older version may no longer be offered for the compressor.
 - **dLive**: UFX sends and returns.
 - **Yamaha**: which sends are before or after the fader on the DM3 and TF, linked strips, EQ on the DM3's mixes and matrices, and balance.
