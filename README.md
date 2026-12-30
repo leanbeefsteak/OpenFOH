@@ -65,10 +65,10 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | Behringer X32, Midas M32 | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 8 racks | Yes | Yes |
 | Behringer X Air, Midas M Air | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
 | Behringer WING | **90%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
-| Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, main, 3 matrices | Yes |
+| Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, FX sends, main, 3 matrices | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **65%** | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
 | Yamaha DM5, DM7 | **45%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
-| Yamaha DM3 | **40%** | Yes | Yes | No | No | By input socket | By input socket | No | Yes | Yes |
+| Yamaha DM3 | **45%** | Yes | Yes | On mixes and matrices | No | By input socket | By input socket | No | Yes | Yes |
 | Yamaha CL, QL | **40%** | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
 | Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
 | Allen & Heath dLive | **25%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
