@@ -746,6 +746,30 @@ test('a paste arrives whole, says so if it didn’t, and can be undone', async (
   } finally { clearInterval(mixer); }
 });
 
+test('a paste leaves out what can only be changed on the mixer, and says so', async () => {
+  page.goOffline('');
+  page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'CQ', family: 'cq', found: [] } });
+  const [from, to] = S.CH, det = `${to.base}/dyn/det`, desk = new Map([[det, 0], [`${from.base}/dyn/thr`, 0.9]]), read = (a) => desk.get(a) ?? S.start(a, read), sets = [];
+  const mixer = setInterval(() => {
+    for (const { get, set } of page.socket().sent.splice(0)) {
+      for (const [a, v] of set ?? []) { sets.push(a); desk.set(a, v); }
+      page.tell({ v: Object.fromEntries([...(get ?? []), ...(set ?? []).map(([a]) => a)].map((a) => [a, read(a)]).filter(([, v]) => v !== undefined)) });
+    }
+  }, 20);
+  const button = (text) => page.main.querySelectorAll('button').find((b) => b.textContent.startsWith(text));
+  try {
+    page.go({ ...HOME, strip: from, copying: true });
+    await button('Copy').onclick();
+    page.go({ strip: to });
+    const done = button('Paste').onclick();
+    page.ids.sure.returnValue = 'yes'; page.ids.sure.close();
+    await done;
+    await until(() => /has every setting|differ/.test(page.ids.said.textContent), () => page.ids.said.textContent);
+    assert.match(page.ids.said.textContent, /^Pasted, without 1 that can only be changed on the mixer\. The mixer has every setting/);
+    assert.deepEqual([sets.includes(det), read(det), read(`${to.base}/dyn/thr`)], [false, 0, 0.9]);
+  } finally { clearInterval(mixer); }
+});
+
 /** The same page, but the program is now connected to another mixer of the same kind. */
 const moved = (family, model) => page.tell({ status: { online: true, ip: '10.0.0.2', name: 'B', model, family, found: [] } });
 
