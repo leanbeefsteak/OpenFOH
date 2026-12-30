@@ -120,7 +120,8 @@ export let EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE;
 /** The address of an effect's control (slot, code, number from 0) and of what the mixer calls the setting that is loaded, and the tempo that all effects can share, as [address, label, spec].
  *  Without KINDS another effect can't be loaded from here. An effect's third part is the glyph for its picture, if it has no drawn panel. */
 export let parOf, presetOf, TEMPO;
-/** [address, names, category of entry i] for loading an entry of the desk's own library into a slot, where that is unproven: the value is the entry counted from 1. */
+/** [address, names, category of entry i, address of the desk's own list] for loading an entry of the desk's own library into a slot, where that is unproven: the value is the entry counted from 1.
+ *  The desk's list is one name a line, and is there once `…/ask` was set to 1. Until then the names are ours. */
 export let loadOf;
 /** Is this a control that nobody has seen at work on a real desk? Then it only shows once the user asked for those. */
 export let unproven;

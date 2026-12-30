@@ -1053,9 +1053,10 @@ function doubt(s) {
   return h('p', { class: 'dim', style: 'margin:0;padding:8px 12px' }, text);
 }
 /** The same for an entry of the desk's own library, where loading one is unproven. In the categories that the maker's own app has. */
-function chooseEntry(n, [at, names, shelfOf]) {
-  const groups = new Map(), list = h('div', { class: 'choices' });
-  names.forEach((name, i) => { const k = shelfOf(i); groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
+function chooseEntry(n, [at, ours, shelfOf, listAt]) {
+  const groups = new Map(), list = h('div', { class: 'choices' }), own = vals.get(listAt), names = typeof own === 'string' && own ? own.split('\n') : ours;
+  // The desk's own names in the desk's own order. One that we don't know goes under Other, and a place that isn't used is left out.
+  names.forEach((name, i) => { if (!name) return; const k = ours.includes(name) ? shelfOf(ours.indexOf(name)) : 'Other'; groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
   const cats = [...groups.keys()].map((k) => h('button', { onclick: () => open(k) }, k));
   const open = (kind) => {
     cats.forEach((b) => press(b, b.textContent === kind));
@@ -1075,6 +1076,9 @@ function loader(n) {
   const load = !offline && status.unproven && S.loadOf(n);
   if (!load) return null;
   bind(load[0], () => {}); // the server only takes a move for what was asked for
+  bind(load[3], () => {});
+  let asked = n !== 1; // once for each time the racks are drawn
+  bind(`${load[3]}/ask`, () => { if (!asked && typeof vals.get(load[3]) !== 'string') set(`${load[3]}/ask`, 1); asked = true; });
   return h('button', { class: 'change', title: 'Change effect (unproven)', 'aria-label': `Change the effect in rack ${n}, unproven`, onclick: () => chooseEntry(n, load) }, icon('change'));
 }
 const changer = (n) => (Object.keys(S.KINDS).length ? h('button', { class: 'change', title: 'Change effect', 'aria-label': `Change the effect in rack ${n}`, onclick: () => chooseEffect(n) }, icon('change')) : null);

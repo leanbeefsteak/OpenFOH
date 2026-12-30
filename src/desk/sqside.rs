@@ -21,7 +21,7 @@ pub static PLAN: SidePlan = SidePlan {
     ask: &ASK,
     look: Duration::from_secs(5),
     again: Duration::from_secs(10),
-    stated: |a| !matches!(ALL.get(a), Some(What::Solo(_) | What::Scene)),
+    stated: |a| !matches!(ALL.get(a), Some(What::Solo(_) | What::Scene | What::Library)),
     scenes: &SCENES,
     direct: None,
     full: "The desk already has as many MixPad connections as it takes, so names, preamps, EQ, dynamics and everything else but the mix stay empty here. Close a MixPad, and they appear by themselves. The mix works.",
@@ -508,6 +508,10 @@ enum What {
     Effect(usize, Place),
     /// Loads an entry of the factory library into a slot: 0 is nothing, 1 the first entry. Unproven, and the desk never says which one is loaded.
     Load(u8),
+    /// The desk's own list of factory effects, one name a line, an empty line for a place that isn't used. Only there once it was asked for.
+    Library,
+    /// Asks the desk for that list. Unproven: the question is only read in SQ+ MixPad 2.0.3.
+    Ask,
     /// Can only be looked at, and has its own list.
     Scene,
 }
@@ -557,6 +561,8 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
         all.insert(format!("/fx/{}/type", i + 1), What::EffectKind(slot + 1));
         all.insert(format!("/fx/{}/name", i + 1), What::EffectName(slot + 2));
         all.insert(format!("/fx/{}/load", i + 1), What::Load(i as u8));
+        all.insert(LIBRARY_AT.into(), What::Library);
+        all.insert(format!("{LIBRARY_AT}/ask"), What::Ask);
         for (k, (_, code, controls)) in KINDS.iter().enumerate() {
             for (c, (number, kind)) in controls.iter().enumerate() {
                 let place = Place { from: 0x40, part: 0x17, number: 0x0c, strip: i as u8, sub: *number, at: slot + 22 + 2 * usize::from(*number), kind: *kind };
@@ -592,21 +598,30 @@ pub fn has(addr: &str) -> bool {
 
 /// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Output(CHANGEABLE_OUTPUTS..)))
+    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Library | What::Output(CHANGEABLE_OUTPUTS..)))
 }
 
 /// Only read in SQ MixPad 1.6.1, never seen at work.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_)))
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask))
 }
 
-/// How many entries the factory library has in SQ MixPad 1.6.1.
-const LIBRARY: i32 = 110;
+/// The most entries a library can have: the user's own has 512 places.
+const LIBRARY: i32 = 512;
+const LIBRARY_AT: &str = "/fx/library";
+/// The list of factory effects: 35 bytes each, first if the place is used, then two bytes we don't need, then 18 of name.
+fn library(p: &[u8]) -> String {
+    p.get(7..).unwrap_or(&[]).chunks_exact(35).map(|r| if r[0] == 0 { String::new() } else { text(&r[3..21]) }).collect::<Vec<_>>().join("\n")
+}
 
 pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
     match (ALL.get(addr), v) {
         // The sender (00) and that 0F is the factory library are guesses, and so is that the desk counts the entries as MixPad's table does.
-        (Some(What::Load(slot)), Val::Int(i @ 1..=LIBRARY)) => vec![vec![0xf7, 0x00, 0x04, 0x0f, *slot, 0x01, (*i - 1) as u8, 0]],
+        (Some(What::Load(slot)), Val::Int(i @ 1..=LIBRARY)) => {
+            let [low, high] = ((*i - 1) as u16).to_le_bytes();
+            vec![vec![0xf7, 0x00, 0x04, 0x0f, *slot, 0x01, low, high]]
+        }
+        (Some(What::Ask), Val::Int(1)) => vec![vec![0xf7, 0x04, 0x04, 0x29, 0, 0, 0, 0]],
         (Some(What::Name(strip)), Val::Text(name)) => {
             // MixPad sends a name twice, as two different settings.
             let message = |number| {
@@ -727,6 +742,7 @@ fn message(kind: u8, p: &[u8], outputs: u8) -> Option<Said> {
         (0x0c, _) => Said::Reply([frame(0x0a, &[0xff; 8192]), ASK.to_vec(), SCENES.to_vec()].concat()), // tell us about everything, and what is it now?
         (0x04, _) => Said::State(state(p, outputs)),
         (0x08, [2, 2, 0x21, ..]) => Said::Values(scenes(p)?),
+        (0x08, [_, 4, 0x2a, ..]) => Said::Values(vec![(LIBRARY_AT.into(), Val::Text(library(p)))]),
         (0x08, [_, 2, 0x1b, low, high, 0xff, 0xff]) => Said::Cursor(usize::from(u16::from_le_bytes([*low, *high])) + 1),
         // A scene was saved, given another name or deleted at the desk.
         (0x08, [_, 2, 0x18 | 0x19, _, _, 0, 0, _, ..] | [_, 2, 0x1a, _, _, 0, 0]) => Said::Reply(SCENES.to_vec()),
@@ -818,7 +834,9 @@ fn state(p: &[u8], outputs: u8) -> Option<Vec<(String, Val)>> {
             What::DcaName(at) if there(*at) => Val::Text(text(&p[*at..*at + 8])),
             What::EffectKind(at) if there(*at) => Val::Int(kind_of(p[*at]) as i32),
             What::Load(slot) if there(EFFECTS.0 + usize::from(*slot) * EFFECTS.1 + 1) => Val::Int(0),
-            What::Load(_) => return None,
+            What::Load(_) | What::Library => return None,
+            What::Ask if there(EFFECTS.0 + 1) => Val::Int(0),
+            What::Ask => return None,
             What::EffectName(at) if there(*at) => Val::Text(text(&p[*at..*at + 20])),
             What::Colour(..) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) => return None,
             What::Set(s) | What::Desk(s) | What::Effect(_, s) if !there(s.at) => return None,
@@ -982,12 +1000,23 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 18 + 8, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 18 + 8 + 2, 91, 80 * 2));
         // Loading an effect: entry 1 is the library's place 0, and nothing goes out for no entry or one past the end.
         assert_eq!((write("/fx/3/load", &Val::Int(1)), write("/fx/8/load", &Val::Int(110))), (vec![hex("F7 00 04 0F 02 01 00 00")], vec![hex("F7 00 04 0F 07 01 6D 00")]));
-        assert!(write("/fx/3/load", &Val::Int(0)).is_empty() && write("/fx/3/load", &Val::Int(111)).is_empty() && unproven("/fx/1/load") && !unproven("/fx/1/type") && !fixed("/fx/1/load"));
+        assert!(write("/fx/3/load", &Val::Int(0)).is_empty() && write("/fx/3/load", &Val::Int(513)).is_empty() && unproven("/fx/1/load") && !unproven("/fx/1/type") && !fixed("/fx/1/load"));
+        // The desk's own list: asked for with one message, and read from records of 35 bytes.
+        assert_eq!((write("/fx/library/ask", &Val::Int(1)), write("/fx/8/load", &Val::Int(300))), (vec![hex("F7 04 04 29 00 00 00 00")], vec![hex("F7 00 04 0F 07 01 2B 01")]));
+        assert!(write("/fx/library/ask", &Val::Int(0)).is_empty() && unproven("/fx/library/ask") && fixed("/fx/library") && !unproven("/fx/library"));
+        let mut list = vec![4, 4, 0x2a, 0, 0, 0, 0];
+        for (used, name) in [(1, "Empty Rack"), (1, "Hall 480"), (0, "gone"), (1, "Eighteen letters ok")] {
+            let mut r = vec![used, 8, 2];
+            r.extend(name.bytes().take(18));
+            r.resize(35, 0);
+            list.extend(r);
+        }
+        assert_eq!(message(8, &list, 12), Some(Said::Values(vec![("/fx/library".into(), Val::Text("Empty Rack\nHall 480\n\nEighteen letters o".into()))])));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
-        assert_eq!(looked.len(), 16 + 16 + 48 + 300 + 6);
+        assert_eq!(looked.len(), 16 + 16 + 48 + 300 + 6 + 1);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
     }
 

@@ -71,7 +71,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     model: 1,
     /** How many of the 12 mixes are groups and auxes. Until this is called the state doesn't say. */
     mixes(groups, auxes) { state[61] = groups; state[65] = auxes; },
-    full, strange, slow, deaf: 0, clients, heard: [], loads: [], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
+    full, strange, slow, deaf: 0, clients, heard: [], loads: [], pulls: [], library: ['Empty Rack', 'Hall 480', 'My Verb', null, 'Echo Wall'], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
     get(strip, what) { const [, , at, size] = PLACES[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     /** Links inputs at the desk. No app is known to do that, nor what the desk says about it. */
     link(group, ...strips) { for (const s of strips) state[STRIP(s) + 308] = group; },
@@ -135,6 +135,12 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
   function set(c, [block, part, number, strip, modifier, low, high]) {
     const fed = low < 48 || (low >= 88 && low < 100), n0 = strip + 256 * modifier, output = strip >= 72 && strip < 121;
     if (block === 2 && part === 2 && number === 0x20 && [strip, modifier, low, high].every((x) => x === 255)) { me.listed++; return c.say(scenes()); }
+    // The library lists, as SQ+ MixPad 2.0.3 asks for them: the user's 512 places, the factory's channel settings (none here) and its effects. The last four bytes of the question mean nothing.
+    if (block === 4 && part === 4 && [0x25, 0x27, 0x29].includes(number)) {
+      const names = { 0x25: new Array(512).fill(null), 0x27: [], 0x29: me.library }[number];
+      me.pulls.push(number);
+      return c.say(frame(8, [4, 4, number + 1, 0, 0, 0, 0, ...names.flatMap((name) => { const r = Buffer.alloc(35); if (name !== null) { r[0] = 1; r[1] = 8; r.write(name.slice(0, 18), 3, 'latin1'); } return [...r]; })]));
+    }
     if (!block && part === 2) {
       if (number === 0x1b && low === 255 && high === 255) { me.edits.push(['select', n0 + 1]); me.cursor = n0 + me.astray; if (!me.mute) me.tell([0xf7, 2, 2, 0x1b, me.cursor & 255, me.cursor >> 8, 255, 255]); return; }
       if (![0x0c, 0x17].includes(number) || modifier !== 0x20 || low || high || strip !== me.cursor) return me.wrong.push(['a scene', number, strip, modifier]);

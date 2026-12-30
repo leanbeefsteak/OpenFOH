@@ -88,9 +88,9 @@ test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline
 
 test('the SQ’s factory effects are in the categories that SQ MixPad shows them in', () => {
   S.use('sq', 'SQ');
-  const [at, names, shelfOf] = S.loadOf(3), count = {};
+  const [at, names, shelfOf, listAt] = S.loadOf(3), count = {};
   names.forEach((_, i) => { count[shelfOf(i)] = (count[shelfOf(i)] ?? 0) + 1; });
-  assert.deepEqual([at, names.length], ['/fx/3/load', 110]);
+  assert.deepEqual([at, names.length, listAt], ['/fx/3/load', 110, '/fx/library']);
   assert.deepEqual(count, { 'Empty Rack': 1, Modulators: 16, Reverbs: 46, 'Sub Harmonics': 2, 'Gated Verb': 10, Delays: 14, 'Dynamic EQ': 6, 'De-Esser': 4, 'Multi Band Comp 3': 5, 'Multi Band Comp 4': 6 });
   assert.deepEqual(['Hall 480', 'Echo Wall', 'Phaser Spatial', 'Multi3Flat', 'Multi4Flat'].map((n) => shelfOf(names.indexOf(n))), ['Reverbs', 'Delays', 'Modulators', 'Multi Band Comp 3', 'Multi Band Comp 4']);
 });

@@ -466,11 +466,22 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await asks(true);
     page.press(load, 5);
     await until(() => side.loads.length === 1, 'the load');
-    page.press(load, 111); page.press(load, 0); // past the end of the library, and nothing
+    page.press(load, 513); page.press(load, 0); // past the end of the library, and nothing
+    // The desk's own list of effects is only asked for with the switch on, and then shows as the desk has it.
+    const ask = '/fx/library/ask', names = '/fx/library';
+    page.send({ get: [ask, names] });
+    await until(() => page.v[ask] === 0, 'the question, ready');
+    page.press(ask, 1);
+    await until(() => page.v[names] === 'Empty Rack\nHall 480\nMy Verb\n\nEcho Wall', 'the desk’s list');
+    assert.deepEqual(side.pulls, [0x29]);
+    await sleep(6500); // the effects are read again every 5 seconds, and the list isn't among them
+    assert.equal(page.v[names], 'Empty Rack\nHall 480\nMy Verb\n\nEcho Wall');
     await asks(false);
     page.press(load, 6);
     await sleep(600);
-    assert.deepEqual([side.loads, side.wrong], [[[2, 4]], []]);
+    page.press(ask, 1);
+    await sleep(300);
+    assert.deepEqual([side.loads, side.pulls, side.wrong], [[[2, 4]], [0x29], []]);
   });
 
   await t.test('nothing that isn’t offered can be sent', async () => {
