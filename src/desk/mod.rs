@@ -5,6 +5,7 @@
 //! Numbers run from 0 to 1 on the page's scale. Fader levels follow `level_to_db`.
 
 mod cq;
+mod cqside;
 mod digico;
 mod dlive;
 mod osc;

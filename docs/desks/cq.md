@@ -1,8 +1,8 @@
 # Allen & Heath CQ (CQ-12T, CQ-18T, CQ-20B)
 
-What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document, and added to on 2026-12-30. **Nobody has tried it on a real mixer.**
+What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document, and added to on 2026-12-30: the mix goes by the maker's MIDI document, and everything else by what others measured on two real CQs. **Nobody has tried OpenFOH on a real CQ.**
 
-Each fact is **confirmed** (in the maker's document) or a **guess** (ours). The CQ speaks like the SQ, so [sq.md](sq.md) explains the parts that are the same, and what people reported about real SQs. Whether those reports are true for a CQ is always a guess.
+Each fact is **confirmed** (in the maker's document) or a **guess** (ours). The CQ speaks like the SQ, so [sq.md](sq.md) explains the parts that are the same, and what people reported about real SQs. Whether those reports are true for a CQ is always a guess. The second connection has sources and grades of its own, in [its section](#the-connection-of-cq-mixpad).
 
 ## Source
 
@@ -19,11 +19,11 @@ Of the 410 numbers in its tables, 392 were compared with the pretend mixer by a 
 - **Only one such connection at a time. Confirmed** (P 1.1). While Allen & Heath's MIDI Control is connected over the network, OpenFOH can't be. After a lost connection the mixer may keep the old one for a while, and OpenFOH keeps trying (**guess** that it lets go by itself).
 - The MIDI channel is always 1. **Confirmed** (P 1.3).
 - It reports every change made on the mixer or in a connected app, as far as the setting has a number. **Confirmed** (P 1.2).
-- It tells no name, model or firmware version. **Confirmed** as far as P lists everything. Whether it can be searched for is **unknown**. We treat it as one that can't be found.
+- This connection tells no name, model or firmware version. **Confirmed** as far as P lists everything. Whether it can be searched for is **unknown**. We treat it as one that can't be found.
 
 ## Models
 
-P has one set of tables and never says which model has which inputs, outputs or effects. So there is one CQ in the menu with everything in the tables. A strip stays grey, and can't be moved, until the mixer has answered for it. That a mixer doesn't answer for what it doesn't have is a **guess**. If it does, moving that strip does nothing.
+P has one set of tables and never says which model has which inputs, outputs or effects. So there is one CQ in the menu with everything in the tables. A strip stays grey, and can't be moved, until the mixer has answered for it. A real CQ-12T answered only for what it has: inputs 1 to 10, ST1, USB, Bluetooth, FX 1 and 2, six outputs and four DCAs ([P3](#the-connection-of-cq-mixpad), seen on that desk). For the other two models it is a **guess**.
 
 ## Messages and values
 
@@ -73,35 +73,163 @@ The SQ, SQ+, Qu and CQ all answer on the same port, and none says what it is.
 
 An SQ+ is asked for its main level (4F 50), which is outside every table of the other three, because our main fader would be a matrix send there. That a CQ or Qu is silent about it is a **guess**. The last row can't be told apart for certain. Every number of the CQ also exists on the others. They have numbers that the CQ lacks, for example for assigns, but P doesn't say that a CQ is silent about those. If it did answer, refusing it would mean that a real CQ never connects.
 
-## What this connection can't do at all
+## What MIDI can't do at all
 
-Names and colours, EQ, gates, compressors, low cut, preamps and 48 V, input patching, stereo links, assigns, which channels belong to a DCA or mute group, solo, meters, effect settings, saving or naming scenes. Left out on purpose: the three soft keys, which do whatever they were set to on the mixer, and one step up or down.
+Names and colours, EQ, gates, compressors, low cut, preamps and 48 V, input patching, stereo links, assigns, which channels belong to a DCA or mute group, solo, meters, effect settings, saving or naming scenes. Much of that comes over the other connection, below. Left out on purpose: the three soft keys, which do whatever they were set to on the mixer, and one step up or down.
 
 ## The connection of CQ-MixPad
 
-**Reported from firmware (FW), and nothing of it is used by OpenFOH.** The mixer has a second language inside, built like the SQ's (see [sq.md](sq.md)): `F7` and 7 bytes, which are the sender, the part, the setting, and four bytes of content. How a program logs in, which sender it must be and whether these are accepted from outside is **unknown**.
+The mixer has a second way in, the one Allen & Heath's own app CQ-MixPad uses: TCP port 51326. OpenFOH opens it beside the MIDI connection, and it brings everything that MIDI lacks. Allen & Heath publishes nothing about it. If it is refused, breaks or says something we don't know, the MIDI connection goes on alone and the page says why the rest is empty.
 
-| What | Part, setting | Content |
+Sources, and how each fact is graded:
+
+| Short | What | Licence |
 |---|---|---|
-| Mute, 1 is muted | 06 0C | strip, –, on |
-| Send on and off | 06 0D | strip, output, on |
-| Level | 06 0E | strip, output, level |
-| Pan | 06 10 | strip, output, 0 to 4A |
-| Mute group: mute, member | 06 1A, 06 1B | group, –, on. Strip, group, on |
-| DCA: mute, member, level | 06 1C, 06 1D, 06 1E | DCA, –, on. Strip, DCA, on. DCA, –, level |
-| Name, colour | 23 0C, 23 0D | 0, strip, then the name (6 characters) or 4 bytes. How a colour is written is **unknown** |
+| **P1** | [markoboskoauroville/cq_mixpad_protocol](https://github.com/markoboskoauroville/cq_mixpad_protocol): recorded between CQ-MixPad and a real CQ-12T, each value put back afterwards and the whole state compared. Its "Calibrated scales" replace earlier formulas in the same file | MIT |
+| **P2** | [jskeet/DemoCode, DigiMixer.CqSeries](https://github.com/jskeet/DemoCode/tree/main/DigiMixer): a mixer app used on a real CQ-20B | Apache 2.0 |
+| **P3** | [markoboskoauroville/CQ_MIXPAD_MANTRA](https://github.com/markoboskoauroville/CQ_MIXPAD_MANTRA): an app by the author of P1 for the same CQ-12T. Only facts were taken from it | None |
+| **2** | Watching what Mixing Station sends to a pretend desk, and what it shows for it. Not checked on a real CQ | – |
+| **FW** | As above. It agrees with P1 about the numbers of strips and parts, and has the same ones for all three models | – |
 
-- **Levels** are 8000 (hex) + 256 × dB, so 8A00 is +10 dB. 0 is off.
-- **Strips**: inputs from 00, effect returns 20, groups 28, auxes 30, LR 38, effect sends 3A, matrices 42. **Outputs** count differently: groups from 00, auxes 08, LR 10, effect sends 12, matrices 1A.
+P1, P2 and P3 are proven on the desk of their author. OpenFOH only sends messages that are in P1 or P2. A place in the state that only **2** gives is read, but it is a doubt.
+
+### One app at a time
+
+- The mixer takes **one** app on this port (P1). While CQ-MixPad had it, the author's own app was refused, and he tells CQ-MixPad's users to close that first (P3). So the one that was there first keeps it. OpenFOH can't throw CQ-MixPad off.
+- That it is the same the other way round, so that **CQ-MixPad can't connect while OpenFOH is connected**, is our conclusion. Nobody wrote down having tried it. To use CQ-MixPad, close OpenFOH or connect it to another mixer.
+- How the mixer refuses isn't told: P3 saw the connection time out. Refused, silent and closed at once are all treated the same.
+- After any failure OpenFOH waits **60 seconds** before it tries again (10 on the SQ). A phone whose screen goes dark lets go of the mixer for a moment, and OpenFOH shouldn't snatch the place each time.
+
+### Opening
+
+Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the content. Short ones are `F7` and 7 bytes. All **P1** and **P2**.
+
+| We send | The mixer answers |
+|---|---|
+| `7F 00`, 2 bytes: our UDP port, low byte first | `7F 00` with its own UDP port. 51324 was seen |
+| `7F 01`, empty | `7F 02`: its version. Bytes 1 to 3 are the version and the next two the build (P2). What byte 0 is, is unknown |
+| `7F 0C`, `02 00` | `7F 0D`, 2 bytes. P2 always got 1. That 0 means "no room", as on the SQ, is a **guess**: then we hang up |
+| `7F 03`, empty | `7F 04`: the whole state, 42824 bytes on a CQ-12T |
+
+- While connected: the first message again every 2 seconds, and `7F 05`, empty, by UDP to the mixer's port, also every 2 seconds (P1: every 2 and 2.5). We also ask for the version every second, which P2 uses to see if the mixer is still there. After 3 seconds without a word we hang up.
+- Mixing Station (**2**) sends `7F 0B` in the third step and gets `7F 0C`, and afterwards sends 8192 bytes of FF. That is how the SQ has it. We follow P1 and P2 and send none of it.
+- The mixer tells what someone changes at the mixer, but **never repeats to an app what that app changed** (P1). So after a move the whole state is read again, and otherwise every 30 seconds, as P3 does.
+- Some `F7` messages have 8 more bytes instead of 7: when the first is 12 and the third 23, and when the first is 13 and the third 16 (P2, hex).
+- It also talks about its recorder all the time (`7F 07` with 55 or 283 bytes, `F7 12 12 0D`). That is skipped.
+
+### Changing something
+
+`F7`, the part **twice**, the setting, the strip, a sub-number, and the value in 2 bytes, low byte first. The first byte is the sender: CQ-MixPad puts the part there, so we do. When reading we don't look at it. Names have the same start in a long message of type **07** (08 on the SQ).
+
+**Strips**: inputs 00–0F, ST1 18, ST2 1A, USB 1C, Bluetooth 1E, outputs 30–35, LR 38 (P1, P2). A CQ-12T has only inputs 00–09.
+
+| What | Part, setting | Sub-number, value | Known | OpenFOH |
+|---|---|---|---|---|
+| Preamp gain | 0A 0C | 01, dB | P1 | Inputs |
+| 48 V | 0A 0D | 01, 0/1 | 2 | **Not sent.** Only shown |
+| Trim, polarity | 0A 0F, 0A 10 | dB. 0/1 | P1 | Inputs |
+| Low cut: on, frequency | 0C 0C, 0C 0D | 0/1. Hz | P1 | Inputs |
+| Gate: on, threshold, depth, attack, release, hold | 0D 0C, 0E, 0F, 10, 11, 12 | 0/1, dB, dB, time, time, time | P1 | Inputs and stereo inputs |
+| EQ of an input: gain, frequency, width, type | 0F 0C, 0D, 0E, 0F | Band 0–3 | P1 | Inputs and stereo inputs |
+| … on | 0F 10 | 0/1 | P1 | The same |
+| EQ of an output or LR: gain, frequency, width | 28 0C, 0D, 0E | Band 0–3 | P1 | Outputs and LR |
+| … on | 28 17 | 0/1 | 2 | **Not sent.** Only shown |
+| Compressor: on, threshold, ratio, gain, attack, release | 10 0C, 0E, 0F, 10, 11, 12 | 0/1, dB, list, dB, time, time | P1 | All of these strips |
+| … detector, knee | 10 0D, 10 13 | 0 peak and 1 RMS, 0 hard and 1 soft | The settings P1, what 0 and 1 mean 2 | **Not sent.** Only shown |
+| Limiter: on, threshold, speed | 29 0C, 0D, 0E | 0/1, dB, 0 fast and 1 slow | P1 | LR |
+| In mute group 1–4 | 06 1B | Group from 0, 0/1 | P1 | Inputs, stereo inputs, outputs |
+| In DCA 1–4 | 06 1D | DCA from 0, 0/1 | P1 | The same |
+| Name | 23 0C, then 00, strip, 00 00, up to 6 characters and zeros up to 7 | | P1. From the mixer P2 also has `23 00 0A` | Inputs, ST1, ST2, outputs |
+| What the analyser shows | 2F 0F, then 00, strip, 01 00 | | P1, for LR and inputs 1–10 | LR and inputs |
+
+P1 tried most of these on input 1 or 4, on USB and on LR, and says that the strip's number is all that differs.
+
+- **Types** of band 1: 00 bell, 06 shelf, 0B filter. Of band 4: 00 bell, 07 shelf, 0A filter (P1).
+- Of the groups only the one that was pressed is sent, because their place in the state is a doubt, and sending all four could take a strip out of another one.
+
+### Numbers
+
+- **dB**: 8000 (hex) is 0 and 256 steps are 1 dB (P1).
+- **Hz**: 4 × 2^(n / 4608). **Times**: 2^(n / 1793.44) µs (P1, 15 points of each read on CQ-MixPad's screen).
+- **Ratio**: 0 to 40 in P1's list, from 1:1 to ∞:1. **Width**: 1 to 25 in P1's list, from 1.5 to 1/9 octave. 0 is a shelf.
+- **How far they go** (**2**, and P3 where it has the same): gain 0 to 60 dB, trim ±24 dB, low cut 20 Hz to 2 kHz, gate threshold −72 to +18 dB, depth 0 to 60 dB, attack 0.05 to 300 ms, hold 10 to 5000 ms, release 10 to 1000 ms, EQ ±15 dB and 20 Hz to 20 kHz, compressor threshold −46 to +18 dB, gain 0 to 18 dB, limiter threshold −23.8 to +17.8 dB. For the compressor's attack and release Mixing Station has 0.03 to 300 ms and 20 to 2000 ms, and P3 0.3 to 300 ms and 50 to 2000 ms. We use P3's, which are narrower. P3 also stops the low cut at 400 Hz.
+- A value outside of this, or one we don't know, stays empty and can't be moved.
+
+### The state
+
+Places count from the start of the content of `7F 04`. Numbers have 2 bytes, low byte first. It is only used if it has at least 31312 bytes and `02 A5 A5 A5` is at 380, `05 A5 A5 A5` at 19816 and `06 A5 A5 A5` at 31244 (**2**). Otherwise nothing of it is shown, no setting is sent, and OpenFOH hangs up. It looks again after 60 seconds, as after any failure, and takes the one place for that moment.
+
+| Where | What | Known |
+|---|---|---|
+| 68 | Linked inputs: bit 0 is 1 and 2, bit 1 is 3 and 4… | P2 |
+| 76 | Linked outputs: bit 4 is 1 and 2, bit 5 is 3 and 4, bit 6 is 5 and 6 | P2 |
+| 384 + 280 × strip | The record of a strip | P1, P2 |
+| 31248 + 4 × input | Preamp: gain, and at +2 its 48 V, one byte | Gain P1, 48 V **2** |
+
+In a strip's record:
+
+| Place | What | Known |
+|---|---|---|
+| 0 | Name, 6 characters and a zero | P1, P2 |
+| 16 | Colour, 4 bytes: 0 none, 6 purple. 1 is red in P1's message. The others are unknown, so colours aren't shown | P3 |
+| 26 | Where an input comes from, one byte: 1 its preamp, 2 SD card or USB | 2 |
+| 100, 102 | Low cut: frequency, on (one byte) | P1 |
+| 104, 106, 108, 110, 112 | Gate: attack, release, hold, threshold, depth | P1 |
+| 132 | Gate on, one byte | 2 |
+| 136 + 6 × band | EQ: gain, frequency, then the width in one byte and the type in the next | P1. That the last byte is the type is **our conclusion**: P1 saw 1808 and 2840 there, which are the types 07 and 0B that he sent |
+| 184 | EQ on, one byte | 2 |
+| 188, 190, 192, 194, 196 | Compressor: attack, release, threshold, gain, ratio (one byte) | P1 |
+| 197, 224, 226 | Its knee, detector and on, one byte each | 2 |
+| 228 | Limiter threshold | P1 for LR |
+| 230, 252 | Its speed and on, one byte each | 2 |
+| 264, 268 | The DCAs and the mute groups it is in: bit 0 is the first | 2 |
+| 272 | Trim | P1 |
+| 278 | Polarity, bit 0 | 2 |
+
+### Which one counts
+
+- Mutes, levels, sends and pans are in the state too, and the mixer tells them on both connections. **Only MIDI counts for those.** What the second connection says about them is ignored, so the two can't pull a fader back and forth.
+- **What the model lacks**: the state has all 16 inputs even on a CQ-12T. A strip's settings are only shown and changed once the MIDI connection has answered for that strip's fader. A CQ-12T doesn't answer for what it lacks (P3).
+
+### Meters
+
+By UDP from the mixer, about 25 times a second (P1, P2).
+
+| Type | Content |
+|---|---|
+| 08 | 20 bytes for each of 16 inputs. The level is at +14 |
+| 09 | 16 bytes for each of outputs 1 to 6, LR left and LR right. The level is at +14 |
+| 17 (hex) | Its analyser: 31 levels, a third of an octave apart, from 20 Hz to 20 kHz, at bytes 624 to 685 of the content (P1. P3 reads them there, and a 1 kHz tone was in the right band) |
+
+- dB as above, where 0 is the mixer's normal level and 18 dB more is the most, so the page shows 18 dB less.
+- **The analyser** shows one strip for the whole mixer. Its source isn't in the part of the state that anyone knows, and we never change what we haven't read. So the page can only choose it after the mixer has told it once. P3 only got these levels after CQ-MixPad had switched its analyser on, and that app is probably locked out while OpenFOH is connected. So on a real CQ **the spectrum may never appear**.
+
+### Left out
+
+- **48 V, EQ on for outputs, detector and knee** can only be looked at: see above.
+- **Linking** inputs or outputs: it copies one over the other for good (P1). Only shown.
+- Input and output patching: P1 and **2** don't agree which byte is the strip, and the wrong one would repatch another input.
+- Saving, naming or deleting scenes, sample rate, network, resets: they can cost a show.
+- Colours (three numbers known), output delay (its scale is only in **2**), graphic EQ, the EQ or graphic switch, automix, gain assistant, recorder, and whether a send is before the fader (P1 has one switch per output, **2** one per send).
+- **Effects**: P1 has a few controls of FX1 and FX2, but neither their scales nor which effect is loaded. So the page can't say what it would turn.
 
 ## To try first on a real mixer
 
-With the PA muted, a scene saved first, and MIDI Control closed:
+With the PA muted, a scene saved first, and MIDI Control and CQ-MixPad closed:
 
 1. Does it connect, and are the balances of FX 4 and Bluetooth still where they were?
-2. Do a fader and a mute follow in both directions, with the same dB?
-3. Which strips stay grey on your model, and does any strip here that your model lacks look alive?
-4. ST1, ST2, USB and BT: do the four strips move the right ones?
-5. Mute an effect here: does it cut what goes in, or what comes out?
-6. Link outputs 1 and 2, with "Follow Main LR Pan" on and then off: does the pan here follow?
-7. Load a scene at the mixer, and one from here. Does everything on the page follow?
+2. Do names, gains, EQ and meters appear? If not, what does the page say, and which model and firmware is it?
+3. **CQ-MixPad**: open it while OpenFOH is connected. Is it refused, or does OpenFOH lose its names and EQ? Then the other way round. Do both work as before once the other is closed?
+4. Compare one input with the mixer's own screen: gain, 48 V, trim, polarity, low cut, gate, EQ, compressor with detector and knee, DCAs and mute groups. These places are doubts: 48 V, polarity, every switch from the gate on, detector, knee, the groups, and preamp or USB.
+5. On an input without speakers, move each of those here and look at the mixer. Then change them there and look here.
+6. Put a strip into DCA 2 here. Do its other DCAs stay?
+7. Do a fader and a mute follow in both directions, with the same dB?
+8. Which strips stay grey on your model, and does any strip here that your model lacks look alive?
+9. Is an EQ curve missing somewhere? Then a band's width may be 0, which P1 calls "Shelf". That width stays empty here, and the curve isn't drawn.
+10. ST1, ST2, USB and BT: do the four strips move the right ones?
+11. LR: its EQ, compressor and limiter. Is the limiter's speed the right way round?
+12. Do the links show, for inputs and for outputs? Don't change one for this: it copies one strip over the other.
+13. Meters: is an input at the mixer's 0 at −18 dB here? Does the spectrum ever start, for example after the analyser was opened on the mixer's own screen?
+14. Mute an effect here: does it cut what goes in, or what comes out?
+15. Link outputs 1 and 2, with "Follow Main LR Pan" on and then off: does the pan here follow?
+16. Load a scene at the mixer, and one from here. Does everything on the page follow?
