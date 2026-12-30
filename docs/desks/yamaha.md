@@ -29,16 +29,16 @@ Yamaha documents OSC over UDP 49900, for at most four remotes (Y3, Y7). That way
 
 | Fact | Status |
 |---|---|
-| TCP port 49280, no login, each line ends in LF | **Confirmed** (CM, TF, CH, RE on a DM3) |
-| `get <parameter> <x> <y>` and `set <parameter> <x> <y> <value>`, counted from 0 | **Confirmed** (CM, TF) |
-| Answers `OK get <parameter> <x> <y> <value> "<text>"`. The text can be missing, and for −∞ it isn't plain text | **Confirmed** (TF) |
-| `OKm` instead of `OK`: the value was changed to one that fits | **Confirmed** on a TF (TF) |
-| `ERROR get WrongFormat`: which setting it was about isn't said | **Confirmed** on a TF (TF) |
-| `NOTIFY set …` arrives by itself when somebody else changes something, without subscribing | **Confirmed** on a DM7 (CH), a DM3 (SK) and a TF (TF). DM5: **guess** |
+| TCP port 49280, no login, each line ends in LF | **Reported** (CM, TF, CH, RE on a DM3) |
+| `get <parameter> <x> <y>` and `set <parameter> <x> <y> <value>`, counted from 0 | **Reported** (CM, TF) |
+| Answers `OK get <parameter> <x> <y> <value> "<text>"`. The text can be missing, and for −∞ it isn't plain text | **Reported** (TF) |
+| `OKm` instead of `OK`: the value was changed to one that fits | **Reported** on a TF (TF) |
+| `ERROR get WrongFormat`: which setting it was about isn't said | **Reported** on a TF (TF) |
+| `NOTIFY set …` arrives by itself when somebody else changes something, without subscribing | **Reported** on a DM7 (CH), a DM3 (SK) and a TF (TF). DM5: **guess** |
 | We are not told about our own changes. So everything written is read back | **Guess** (CH). Works either way |
-| `devinfo productname` gives the model in quotes | **Confirmed** (CM, CH) |
+| `devinfo productname` gives the model in quotes | **Reported** (CM, CH) |
 | The exact words: we expect `DM3`, `DM5` or `DM7` in it, and a C after that for the Compact | **Guess**. For the other series see the end. Any answer that fits no model counts as "not this mixer" |
-| `devinfo devicename` gives the desk's own name | **Confirmed** to exist (CH). If it fails, the model is shown |
+| `devinfo devicename` gives the desk's own name | **Reported** to exist (CH). If it fails, the model is shown |
 | Names are in double quotes. What happens to a quote inside a name | **Guess**. We never send one |
 | How many RCP connections a desk takes | **Unknown**. OpenFOH uses one, however many pages are open |
 | A pace of about 200 questions a second is fine | **Guess**. Companion sends one every 5 ms or faster |
@@ -103,14 +103,14 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 
 **Mic gain on the DM5 and DM7.** The sources disagree on the unit. A real DM7 lists −6 to 66 (PL), so whole dB. Y7 says −600 to 6600 (0 to 6400 on the DM5), so dB × 100. With the wrong one a small move could open a preamp all the way. So OpenFOH reads every gain on connecting: one that isn't 0 and is below 100 means whole dB, and 100 or more means hundredths. Until one has told, no gain is shown and none can be changed. If all of them are at 0 dB, turn one up at the desk. A recording of a real DM7 has −600, 100 and 1800 (CH), so at least that one counted in hundredths.
 
-**Scenes** are loaded with `ssrecall_ex scene_a 5` on the DM3 (0 to 99) and `ssrecallt_ex scene_a "4.00"` on the others (1.00 to 499.99), each with a list A and B. The commands are **confirmed** (Y3, Y7) for OSC. The DM3 takes the same over RCP: **confirmed** (C39), where `"1.00"` got the answer `ERROR ssrecall_ex WrongFormat`. On the DM5 and DM7 it is a **guess**. If it is wrong, the desk answers with an error and nothing happens.
+**Scenes** are loaded with `ssrecall_ex scene_a 5` on the DM3 (0 to 99) and `ssrecallt_ex scene_a "4.00"` on the others (1.00 to 499.99), each with a list A and B. The commands are **confirmed** (Y3, Y7) for OSC. The DM3 takes the same over RCP: **reported** (C39), where `"1.00"` got the answer `ERROR ssrecall_ex WrongFormat`. On the DM5 and DM7 it is a **guess**. If it is wrong, the desk answers with an error and nothing happens.
 
 **The names of scenes** aren't shown yet. How to ask for them:
 
 | Question | Answer | Status |
 |---|---|---|
-| DM3: `ssinfo_ex scene_a 20` | `OK ssinfo_ex scene_a 20 "A20" "GAME" "" user`: list, number, number as text, name, comment, kind | **Confirmed** (C39) |
-| DM7: `sscurrentt_ex scene_a`, then `ssinfot_ex scene_a <number>` | list, number, `modified` or not. Then list, number, number, name, comment, kind | **Confirmed** for OSC (CH). RCP: **guess** |
+| DM3: `ssinfo_ex scene_a 20` | `OK ssinfo_ex scene_a 20 "A20" "GAME" "" user`: list, number, number as text, name, comment, kind | **Reported** (C39) |
+| DM7: `sscurrentt_ex scene_a`, then `ssinfot_ex scene_a <number>` | list, number, `modified` or not. Then list, number, number, name, comment, kind | **Reported** for OSC (CH). RCP: **guess** |
 | CL, QL: `ssinfo_ex MIXER:Lib/Scene <number>` | nobody has written one down | **Guess** (CM) |
 | Which scenes exist, without asking for each | | **Unknown**. What an empty place answers isn't known either |
 
@@ -128,7 +128,7 @@ The page's list of named scenes counts from 1 and knows a single list, while the
 
 | Fact | Status |
 |---|---|
-| The two lines, and the 10 seconds | **Confirmed** on a TF (TF). DM: **guess** |
+| The two lines, and the 10 seconds | **Reported** on a TF (TF). DM: **guess** |
 | The points `PreFader` and `PostOn`, and values from 0 to 127 | **Confirmed** (PL), but on the DM7 the values must go higher, see below |
 | DM3: level in dB = value − 126 | **Reported**: Companion's author compares it with his own DM3 (C41) |
 | DM7: the full byte, on a curve of its own, see below | **Reported**, see below. It only moves the drawing |
