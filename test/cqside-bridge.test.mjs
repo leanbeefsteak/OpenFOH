@@ -182,6 +182,22 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(500);
     assert.deepEqual([side.heard, side.wrong, other.v[RTA]], [[[2, 'analyser']], [], 2]);
   });
+  await t.test('an unproven control is only sent once the user asked for those', async () => {
+    const pre = '/bus/03/config/pre', asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    page.send({ get: [pre] });
+    await until(() => page.v[pre] === 0 && page.status.unproven === false, 'the control, switched off');
+    page.press(pre, 2);
+    await sleep(600);
+    assert.deepEqual(side.taps, []);
+    await asks(true);
+    page.press(pre, 2);
+    await until(() => side.taps.length === 1, 'the switch');
+    page.press(pre, 0); page.press(pre, 3); // nothing, and past the end
+    await asks(false);
+    page.press(pre, 1);
+    await sleep(600);
+    assert.deepEqual([side.taps, side.wrong], [[[10, 1]], []]);
+  });
   await t.test('after a scene, loaded at the mixer or here, everything is read again', async () => {
     side.put(0, 'band 2 gain', db(-15)); side.put(1, 'gate on', 0); // what the scene changes, and doesn't report
     desk.scene(7, {});

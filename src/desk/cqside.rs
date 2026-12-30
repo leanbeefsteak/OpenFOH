@@ -150,6 +150,8 @@ enum What {
     Source(usize),
     /// The pair that a strip is linked in, or 0: the byte, its bit, and our number of the pair. Changing it copies one strip over the other, so it can only be looked at.
     Linked(usize, u8, i32),
+    /// Whether every send to an output is taken before the fader: the output's number for the desk. Only read in the firmware, so it is unproven, and where the state has it isn't known.
+    Taps(u8),
     Analyser,
 }
 static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
@@ -175,6 +177,9 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
                 all.extend(TYPES.iter().map(|&(band, kind)| (format!("{base}/eq/{}/type", band + 1), What::Set(place(&("", eq, 0x0f, 141 + 6 * usize::from(band), kind), band)))));
             }
             if name != "main" {
+                if name == "bus" {
+                    all.insert(format!("{base}/config/pre"), What::Taps(strip - 0x28));
+                }
                 all.insert(format!("{base}/grp/dca"), What::Groups(strip, DCAS, record + 264));
                 all.insert(format!("{base}/grp/mute"), What::Groups(strip, MUTE_GROUPS, record + 268));
             }
@@ -209,6 +214,10 @@ pub fn has(addr: &str) -> bool {
     ALL.contains_key(addr)
 }
 /// Can only be changed at the desk.
+/// Read in the firmware of a CQ-12T and never seen at work.
+pub fn unproven(addr: &str) -> bool {
+    matches!(ALL.get(addr), Some(What::Taps(_)))
+}
 pub fn fixed(addr: &str) -> bool {
     matches!(ALL.get(addr), Some(What::Look(_) | What::Linked(..) | What::Source(_)))
 }
@@ -238,6 +247,8 @@ pub fn write(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
         // Only what changed: where the state has the others isn't certain, and a wrong one would take the strip out of a group.
         (Some(What::Groups(strip, number, _)), Val::Int(old), Val::Int(new)) => (0..4).filter(|i| (old ^ new) >> i & 1 == 1).map(|i| short(0x06, *number, *strip, i, (new >> i & 1) as u16)).collect(),
         (Some(What::Set(p)), _, v) => p.kind.out(v).map_or(vec![], |n| vec![short(p.part, p.number, p.strip, p.sub, n)]),
+        // 1 is after the fader and 2 before it: 0 is what we show as long as nobody chose.
+        (Some(What::Taps(bus)), _, Val::Int(i @ 1..=2)) => vec![short(0x06, 0x20, 0, *bus, (*i - 1) as u16)],
         (Some(What::Analyser), _, Val::Int(strip)) => shown(*strip).map_or(vec![], |strip| vec![short(0x2f, 0x0f, 0, strip, 1)]),
         _ => vec![],
     }
@@ -363,6 +374,7 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
             What::Groups(.., at) => Val::Int((p[*at] & 15).into()),
             What::Source(at) => Val::Int(if p[*at] <= 2 { p[*at].into() } else { 0 }),
             What::Linked(at, bit, pair) => Val::Int(if p[*at] >> bit & 1 == 1 { *pair } else { 0 }),
+            What::Taps(_) => Val::Int(0),
             What::Analyser => return None,
         };
         Some((addr.clone(), val))
@@ -425,6 +437,8 @@ mod tests {
         for v in [Val::Int(17), Val::Int(0x30), Val::Int(-1), Val::Float(0.5)] {
             assert!(send(ANALYSER, v).is_empty());
         }
+        assert_eq!((send("/bus/01/config/pre", Val::Int(2)), send("/bus/06/config/pre", Val::Int(1))), (hex("F7 06 06 20 00 08 01 00"), hex("F7 06 06 20 00 0D 00 00")));
+        assert!(unproven("/bus/01/config/pre") && !unproven("/bus/01/config/name") && !has("/main/st/config/pre") && send("/bus/01/config/pre", Val::Int(0)).is_empty() && send("/bus/01/config/pre", Val::Int(3)).is_empty());
         assert!(send("/ch/01/dyn/ratio", Val::Int(41)).is_empty() && send("/ch/01/eq/1/type", Val::Int(3)).is_empty());
     }
 

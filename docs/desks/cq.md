@@ -212,7 +212,9 @@ By UDP from the mixer, about 25 times a second (P1, P2).
 - **Linking** inputs or outputs: it copies one over the other for good (P1). Only shown.
 - Input and output patching: P1 and **2** don't agree which byte is the strip, and the wrong one would repatch another input.
 - Saving, naming or deleting scenes, sample rate, network, resets: they can cost a show.
-- Colours (three numbers known), output delay (its scale is only in **2**), graphic EQ, the EQ or graphic switch, automix, gain assistant, recorder, and whether a send is before the fader (P1 has one switch per output, **2** one per send).
+- Colours (three numbers known), output delay (its scale is only in **2**), graphic EQ, the EQ or graphic switch, automix, gain assistant, recorder.
+- **Before or after the fader** is **read** (FW, CQ-12T 1.2.3) and **unproven**: OpenFOH only sends it once **Show unproven controls** is on (Connect page), and asks each time. The desk's own screen has one button per output, with “Pre Fader” and “Post Fader” drawn on it, that sets every send to that output at once: part 06, setting 20, strip byte 00, then the output's strip number less 28 (30 gives 08), then 1 for before the fader and 0 for after. OpenFOH sends `F7 06 06 20 00 output value 00`. That the desk takes this from an app and not only from its own screen is a **guess**, and so is the strip byte. Where the state has it isn't known, so the page shows “–” until someone chooses. **2** has one switch per send instead, which FW doesn't have.
+- Also only **read** in FW, on the same screen of an output, and not used: 06 12 chooses “Post EQ” (0) or “Post Comp” (1), 06 21 is “Follow Main Pan” (0 off, 1 on, 2 on and inverted), 04 0C chooses “GEQ” (0) or “PEQ & FBA” (1), and 54 0C links two outputs (1). No switch for an output's polarity was found there.
 - **Effects**: P1 has a few controls of FX1 and FX2, but neither their scales nor which effect is loaded. So the page can't say what it would turn.
 
 ## To try first on a real mixer

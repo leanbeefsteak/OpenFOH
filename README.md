@@ -69,7 +69,7 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **80%** | Yes | Yes | Yes | Yes | Yes | Yes | 11 kinds, 4 units, the maker's 83 presets | Yes | Yes |
 | Yamaha DM5, DM7 | **50%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
 | Yamaha DM3 | **45%** | Yes | Yes | On mixes and matrices | No | By input socket | By input socket | No | Yes | Yes |
-| Allen & Heath CQ | **45%** | Yes | No | Yes | Yes | Yes | Only shown | No | Inputs, outputs, main | Yes |
+| Allen & Heath CQ | **45%** (50%) | Yes | No | Yes | Yes | Yes | Only shown | No | Inputs, outputs, main | Yes |
 | Yamaha CL, QL | **40%** (45%) | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
 | Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
 | Allen & Heath dLive | **25%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
@@ -123,7 +123,7 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 
 ## First time on a real desk
 
-**Unproven controls.** A few controls were only read in the maker's own app or firmware, and nobody has seen them work on a real desk. They stay hidden until you switch on **Show unproven controls** on the Connect page, which is off again at every start. They are marked "unproven" and ask before they send. So far there are two. On the SQ: loading a factory preset into an effect rack. It may load another effect than the one named, or nothing. On the Yamaha CL and QL: a send's switch between before and after the fader. It may work the wrong way round, or not at all. Only try them on a desk that isn't in use for a show, and please report what happened.
+**Unproven controls.** A few controls were only read in the maker's own app or firmware, and nobody has seen them work on a real desk. They stay hidden until you switch on **Show unproven controls** on the Connect page, which is off again at every start. They are marked "unproven" and ask before they send. So far there are three. On the SQ: loading a factory preset into an effect rack. It may load another effect than the one named, or nothing. On the Yamaha CL and QL: a send's switch between before and after the fader. It may not work at all. On the CQ: one switch per output that sets every send to it before or after the fader. It may do nothing. Only try them on a desk that isn't in use for a show, and please report what happened.
 
 Save the show to USB, mute the PA, then check these, because the emulator can't prove them:
 

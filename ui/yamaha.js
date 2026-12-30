@@ -91,8 +91,8 @@ function tablesFor(model) {
       const at = `${s.base}/${{ bus: 'mix', mtx: 'mtx', fxsend: 'fx', mono: 'mono' }[t.type]}/${t.base.split('/')[2]}`;
       // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF, and on the DM5 and DM7 from the name in the DM Editor's list. None of it was seen on a desk. The TF has no such switch to Mono and the matrices.
       const taps = dm3 || big || (tf && ['bus', 'fxsend'].includes(t.type));
-      // On the CL and QL the switch is only read in the firmware, and which side is which is a guess. So it asks, and only shows with the unproven controls.
-      const doubt = (to) => `Unproven: set this send ${to} the fader? Nobody has seen this work on a CL or QL, and it may do the opposite. Check on the desk.`;
+      // On the CL and QL the switch is only read in the firmware, from a CL5’s. So it asks, and only shows with the unproven controls.
+      const doubt = (to) => `Unproven: set this send ${to} the fader? Nobody has seen this work on a CL or QL. It may do nothing. Check on the desk.`;
       const guess = clql && ['bus', 'mtx'].includes(t.type) && [`${at}/pre`, `${t.short} tap, unproven`, toggle('Before?', 'After?'), { confirmOn: doubt('before'), confirmOff: doubt('after') }];
       return { level: `${at}/level`, on: `${at}/on`, tap: guess || (taps ? [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] : null), pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
     },

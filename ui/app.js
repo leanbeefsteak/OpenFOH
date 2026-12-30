@@ -328,7 +328,11 @@ function control(a, label, spec, { confirmOn, confirmOff, danger } = {}) {
     return el;
   }
   if (spec.kind === 'enum') {
-    const el = h('select', { disabled: true, title, 'aria-label': label, onchange: () => set(a, el.selectedIndex) }, ...spec.names.map((n) => h('option', {}, n)));
+    const el = h('select', { disabled: true, title, 'aria-label': label, onchange: async () => {
+      const i = el.selectedIndex;
+      if (await agreed(confirmOn, el)) set(a, i);
+      else el.selectedIndex = vals.get(a) ?? -1;
+    } }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
     bind(a, (v) => { el.disabled = fixed; el.selectedIndex = v; });
     return el;
@@ -748,7 +752,9 @@ function configPage(s) {
   if (from?.pre.length) input.push(panel('Input', ...tiles(at, from.pre)));
   for (const [title, part] of [['Low cut', 'preamp'], ['Delay', 'delay']]) { const list = S.filterFor(s).filter(([a]) => a.startsWith(part)); if (list.length) input.push(panel(title, ...tiles(at, list))); }
   const groups = S.groupsOf(s), el = h('div', { class: 'panels' }, ...input, name,
-    ...S.extrasFor(s).map(([title, list, when]) => {
+    ...S.extrasFor(s).map(([title, all, when]) => {
+      const list = all.filter(([a]) => proven(at + a));
+      if (!list.length) return null;
       const el = panel(title, ...tiles(at, list));
       if (when) { el.hidden = true; bind(at + when[0], (v) => { el.hidden = v !== when[1]; }); }
       return el;
@@ -1763,7 +1769,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls were only read in the maker’s own app or firmware. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, and sends before or after the fader on the Yamaha CL and QL. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, sends before or after the fader on the Yamaha CL and QL, and the same for all sends to an output on the CQ. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

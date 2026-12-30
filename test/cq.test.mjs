@@ -64,7 +64,7 @@ test('no two send targets share a number, faders can be switched to sends, and o
 test('what only the second connection has: which strip has what, and scales as cq.md has them', () => {
   S.use('cq');
   assert.deepEqual([S.CH[15], S.AUX[1], S.AUX[2], S.BUS[5], S.MAIN, S.FXR[0], S.DCA[0]].map((s) => [!!S.hasName(s), S.gateFor(s).length, S.compFor(s).length, S.eqBands(s), !!S.eqTypes(s, 1), S.extrasFor(s).length, S.rtaAt(s).length]),
-    [[true, 6, 8, 4, true, 0, 1], [true, 6, 8, 4, true, 0, 0], [false, 6, 8, 4, true, 0, 0], [true, 0, 8, 4, false, 0, 0], [false, 0, 8, 4, false, 1, 1], [false, 0, 0, 0, false, 0, 0], [false, 0, 0, 0, false, 0, 0]]);
+    [[true, 6, 8, 4, true, 0, 1], [true, 6, 8, 4, true, 0, 0], [false, 6, 8, 4, true, 0, 0], [true, 0, 8, 4, false, 1, 0], [false, 0, 8, 4, false, 1, 1], [false, 0, 0, 0, false, 0, 0], [false, 0, 0, 0, false, 0, 0]]);
   // The mixer's width 1, 6, 16 and 25
   assert.deepEqual([1, 6, 16, 25].map((n) => S.show(S.EQ.q, (n - 1) / 24)), ['1.50 oct', '1.00 oct', '0.50 oct', '0.11 oct']);
   assert.ok(Math.abs(S.EQ.q.to(5 / 24) - Math.SQRT2) < 0.001); // an octave wide is a Q of 1.41

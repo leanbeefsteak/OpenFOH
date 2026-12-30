@@ -31,7 +31,7 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
   const state = Buffer.alloc(SIZE), udp = dgram.createSocket('udp4'), clients = new Set();
   const frame = (kind, p) => Buffer.from([0x7f, kind, p.length & 255, (p.length >> 8) & 255, 0, 0, ...p]);
   const me = {
-    full, closes, silent, slow, state, heard: [], wrong: [], opened: [], connections: 0, asked: 0, beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
+    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
     put(strip, what, v) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
     get(strip, what) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     rename(strip, name) { state.fill(0, STRIP(strip), STRIP(strip) + 7); state.write(name, STRIP(strip), 'latin1'); },
@@ -55,6 +55,7 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
     const v = low + high * 256, bad = () => me.wrong.push([part, again, setting, strip, sub, low, high].map((b) => b.toString(16).padStart(2, '0')).join(' '));
     if (part !== again) return bad();
     if (part === 0x0a && setting === 0x0c) { if (sub !== 1 || strip > 15) return bad(); state.writeUInt16LE(v, 31248 + 4 * strip); return me.heard.push([strip, 'gain', v]); }
+    if (part === 0x06 && setting === 0x20) return !strip && sub >= 8 && sub < 14 && v < 2 ? me.taps.push([sub, v]) : bad();
     if (part === 0x06) {
       const [what, at] = GROUPS[setting] ?? [];
       if (!what || sub > 3 || v > 1 || strip === LR || !STRIPS.includes(strip)) return bad();
