@@ -2,7 +2,7 @@
 
 What the desk offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from documents only, and on 2026-12-29 the SQ got a [second connection](#the-second-connection-sq-only) that others worked out. **Nobody has tried it on a real desk.**
 
-Each fact is **confirmed** (in a document of the maker), **reported** (by people who used a real desk or wrote software for one, not by the maker) or a **guess** (ours).
+Each fact is **confirmed** (in a document of the maker), **reported** (by people who used a real desk or wrote software for one, not by the maker), **read** (out of the maker's own firmware or app, without a desk, sources A and F) or a **guess** (ours).
 
 ## Sources
 
@@ -16,7 +16,7 @@ Each fact is **confirmed** (in a document of the maker), **reported** (by people
 | **O** | OpenAVC, [driver list](https://openavc.com/drivers/allen-heath/) and the notes in its SQ driver, written from M and both pages of N. "Not verified on hardware" | For facts only |
 | **J** | JosuaDoering, [Remora](https://github.com/JosuaDoering/remora), `docs/PROTOCOL.md` (MIT): recordings of SQ-MixPad 1.6.0 and an SQ-5, and used on a real SQ-5. It only reads | For facts only |
 | **H** | hrueger, [allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools), `packages/sq-api` (MIT): "SQ5 FW 1.6". It also changes settings | For facts only |
-| **D** | The first 41,880 bytes of a real SQ-5's state, which J publishes for its tests | Read with OpenFOH's own code: every setting has a value, except the preamps, which come after its end, and the names are right. The file isn't in this project. To repeat it: `SQ_STATE=file cargo test real_state` |
+| **D** | The first 41,880 bytes of a real SQ-5's state, which J publishes for its tests | Read with OpenFOH's own code: every setting has a value, except the preamps, which come after its end, and the names are right. The file isn't in this project. To repeat it: `SQ_STATE=file cargo test real_state -- --ignored` |
 | **Y** | The notes of [yurividal/Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls), read 2026-12-29 | Its author recorded a real SQ-5 with firmware 1.6.0 and a stage box. GPL, so only facts were taken and no code |
 | **W** | Mixing Station 3.3.1, watched on 2026-12-29 while it was connected to a pretend desk that sent D | What it sent for each control, and what it showed when a byte of the state was changed. No real desk was involved |
 | **P** | [ipavlex/sq-router-control](https://github.com/ipavlex/sq-router-control) (MIT by its package.json), its notes and a whole state of its author's SQ-5, firmware 1.6, read 2026-12-30 | For facts only. The state isn't in this project. All the marks that we look for are in it, at the same places |
@@ -222,7 +222,7 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
   - **Unknown:** what the choices are called that show as 1, 2, 3, and what 0 to 48 for the cut or boost of the dynamic EQ and 0 to 52 for the ratio of the compressors stand for.
   - **Unknown:** the last two of the 15 notes of the tap delays. W only showed 13.
   - Left out, because they look internal or no preset of the desk uses them: the type and mode of the modulation effects, the phaser's distortion and its low and high cut, the de-esser's type, the side chain of the dynamic EQ and the link state of the compressors.
-- **Loading an effect** is **reported** (A) and never sent. SQ MixPad recalls an entry of the desk's effect library: `F7 sender 04 op unit 01 entry`, with the unit from 0 to 7 and the entry as 2 bytes, low byte first. The op is 0F or 10. That 0F is the factory library and 10 the user's own is a **guess**, and so is the sender, 00. The entry is a place in the library and not the kind of effect, and **which entry is which effect is unknown**. So OpenFOH can't say what it would load, and sends nothing. What the desk says when someone loads one is unknown too. A recording of SQ MixPad loading three or four known effects on a real SQ would settle all of this. Until then the state (97 kB) is read again every 5 seconds. That a desk doesn't mind this is a **guess**. For up to 5 seconds after someone loads an effect at the desk, the page still shows the old one, and a move then changes whatever has the same number in the new one. So don't adjust an effect here while someone loads one there. The desk's dials for feedback go from 0 to 10 (Y). That the doubler's do too is a **guess**.
+- **Loading an effect** is **read** (A) and never sent. SQ MixPad recalls an entry of the desk's effect library: `F7 sender 04 op unit 01 entry`, with the unit from 0 to 7 and the entry as 2 bytes, low byte first. The op is 0F or 10. That 0F is the factory library and 10 the user's own is a **guess**, and so is the sender, 00. The entry is a place in the library and not the kind of effect, and **which entry is which effect is unknown**. So OpenFOH can't say what it would load, and sends nothing. What the desk says when someone loads one is unknown too. A recording of SQ MixPad loading three or four known effects on a real SQ would settle all of this. Until then the state (97 kB) is read again every 5 seconds. That a desk doesn't mind this is a **guess**. For up to 5 seconds after someone loads an effect at the desk, the page still shows the old one, and a move then changes whatever has the same number in the new one. So don't adjust an effect here while someone loads one there. The desk's dials for feedback go from 0 to 10 (Y). That the doubler's do too is a **guess**.
 - **Scenes** count from 0 in the messages and from 1 on the desk (Y). They are still loaded over the first connection. Saving, renaming and deleting go over this one, see below.
 - **Outputs:** they count from 0. Kinds: 0F left (or mono), 10 right, 16 and 17 an FX return's left and right with its number from 0 where the strip is, 11 the monitor (0 and 1 solo, 2 to 4 listen left, right and mono, 5 talkback), and in the state 01 one of the desk's own inputs and 00 nothing. 1A means the desk's own outputs. hrueger has 1B for a personal mixer system, 1C SLink, 1D USB and 1E the I/O Port.
   - The table has 436 places. That the first 12 are the desk's own XLR outputs is Y's **guess**. In the state of P they hold 10 likely feeds and the listening bus, which fits.
@@ -276,7 +276,7 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 
 | What | Why |
 |---|---|
-| Loading an effect | The message is reported (A), but not which number loads which effect |
+| Loading an effect | The message is read (A), but not which number loads which effect |
 | The level of direct outs, where they are taken and what they follow | W shows what to send, but not where the state has it. Sending one to an output works as above |
 | Where an insert goes | W shows what to send, but not where the state has it |
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as S from '../ui/schema.js';
 import { fakeSq } from './fake-sq.mjs';
 import { FXRANGES, fakeSqSide } from './fake-sqside.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8061, [IP, FULL, STRANGE, PLUS] = [34, 35, 36, 37].map((n) => `127.0.0.${n}`);
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', GAIN = '/ch/01/eq/2/g', GATE = '/ch/02/gate/on', TYPE = '/grp/01/eq/1/type', MAIN = '/main/st/config/name';
@@ -20,7 +20,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   const full = fakeSqSide({ host: FULL, full: true }), strange = fakeSqSide({ host: STRANGE, strange: true }), plus = fakeSqSide({ host: PLUS }), all = [desk, side, ...rest, full, strange, plus];
   side.rename(0, 'Kick'); side.rename(104, 'LR'); side.rename(72, 'hhs'); side.put(72, 'lf shape', 11);
   await Promise.all(all.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of all) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

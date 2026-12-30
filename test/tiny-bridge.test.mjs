@@ -7,14 +7,14 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fakeTiny } from './fake-tiny.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', IP = '127.0.0.5', PORT = 8043;
 
 test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) => {
   const mixer = fakeTiny({ host: IP }), second = fakeTiny({ host: '127.0.0.6', name: 'Other' });
   await Promise.all([mixer.ready, second.ready]);
-  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const exe = built();
   const server = spawn(exe, ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); mixer.stop(); second.stop(); });
   await new Promise((ready, fail) => {

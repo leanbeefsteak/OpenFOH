@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { level } from '../ui/schema.js';
 import { fakeDlive, lv } from './fake-dlive.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8055, [IP, OTHER, EVERYWHERE, HOLD] = [70, 71, 72, 73].map((n) => `127.0.0.${n}`);
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', SEND = '/ch/128/to/sbus/04/level', MTX = '/main/01/to/mtx/02/level', NAME = '/ch/02/config/name', PHANTOM = '/headamp/063/phantom', GAIN = '/headamp/000/gain', MUTES = '/config/mute/8';
@@ -27,7 +27,7 @@ test('OpenFOH and a dLive stay in step', { timeout: 120000 }, async (t) => {
   const desk = fakeDlive({ host: IP, channel: 1 }), other = fakeDlive({ host: OTHER, channel: 12, rough: true, echo: true, has: { 'Stereo Aux': 24, Mains: 3 }, sockets: 128 }), everywhere = fakeDlive({ host: EVERYWHERE, everywhere: true }), hold = fakeDlive({ host: HOLD, channel: 5, echo: true });
   const desks = [desk, other, everywhere, hold];
   await Promise.all(desks.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of desks) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

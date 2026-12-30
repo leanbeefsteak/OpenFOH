@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { level } from '../ui/schema.js';
 import { fakeQu } from './fake-qu.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8053, [IP, AUDIO, OLD, FREE] = [50, 51, 52, 53].map((n) => `127.0.0.${n}`);
 const FADER = '/ch/32/mix/fader', ON = '/ch/32/mix/on', USB = '/auxin/03/mix/fader', USBON = '/auxin/03/mix/on', PAN = '/auxin/02/mix/07/pan', SEND = '/auxin/01/mix/03/level', FXON = '/ch/02/mix/15/on', LR = '/fxrtn/06/mix/st', GROUP = '/fxrtn/06/to/10', FROMGRP = '/grp/10/mix/08/level', GROUPMUTE = '/bus/10/mix/on',
@@ -19,7 +19,7 @@ const near = (a, b, by = 0.1) => a === b || Math.abs(a - b) < by, db = (p, a) =>
 test('OpenFOH and a Qu stay in step', { timeout: 120000 }, async (t) => {
   const desk = fakeQu({ host: IP, channel: 5, rough: true }), audio = fakeQu({ host: AUDIO, channel: 16, law: 'audio' }), old = fakeQu({ host: OLD, old: true }), fourth = fakeQu({ host: FREE });
   await Promise.all([desk, audio, old, fourth].map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of [desk, audio, old, fourth]) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

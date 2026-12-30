@@ -11,7 +11,8 @@ pub static PLAN: SidePlan = SidePlan {
     ask: &ASK,
     // As often as the program that this comes from. The answers are also how we notice that the desk is still there.
     look: Duration::from_millis(1500),
-    again: Duration::from_secs(60),
+    // The desk takes several apps, so there is no place to leave free for long.
+    again: Duration::from_secs(10),
     stated: |a| a.ends_with("/linked"),
     scenes: false,
     full: SILENT,
@@ -30,7 +31,7 @@ const SCENES: usize = 100;
 const SCENE: usize = 40;
 
 pub fn has(addr: &str) -> bool {
-    let number = |start, end| addr.strip_prefix(start).and_then(|a| a.strip_suffix(end)).filter(|n| n.len() >= 2 && !n.starts_with('+')).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    let number = |start, end| addr.strip_prefix(start).and_then(|a| a.strip_suffix(end)).and_then(|n| n.parse::<usize>().ok().filter(|i| format!("{i:02}") == n)).unwrap_or(0);
     (1..=INPUTS).contains(&number("/ch/", "/config/linked")) || (1..=SCENES).contains(&number("/-snap/", "/name"))
 }
 
@@ -61,7 +62,11 @@ impl super::Side for Side {
                 [0xf7, ..] => (0xf7, 1, 8),
                 [0x7f, kind, low, high, ..] => (*kind, 4, usize::from(u16::from_le_bytes([*low, *high]))),
                 [] | [0x7f, ..] => break,
-                _ => return None,
+                // A stray byte between messages, as the SQ has them.
+                [_, more @ ..] => {
+                    b = more;
+                    continue;
+                }
             };
             let Some(p) = b.get(head..head + len) else { break };
             match (kind, p) {
@@ -151,8 +156,9 @@ mod tests {
         for p in [list, scenes(&[])[1..].to_vec(), vec![1, 0], vec![]] {
             assert_eq!(Side::default().decode(&long(0x16, &p)), Some(vec![]));
         }
-        assert_eq!(Side::default().decode(&[5]), None);
-        for a in ["/ch/00/config/linked", "/ch/33/config/linked", "/ch/1/config/linked", "/-snap/101/name", "/-snap/+1/name", "/bus/01/config/linked"] {
+        // A stray byte is skipped, and what came before and after it counts.
+        assert_eq!(Side::default().decode(&[&[5][..], &long(6, &state(&[])), &[0], &long(6, &[])].concat()).map(|s| s.len()), Some(2));
+        for a in ["/ch/00/config/linked", "/ch/33/config/linked", "/ch/1/config/linked", "/ch/001/config/linked", "/-snap/0005/name", "/-snap/101/name", "/-snap/+1/name", "/bus/01/config/linked"] {
             assert!(!has(a), "{a}");
         }
     }

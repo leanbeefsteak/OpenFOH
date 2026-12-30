@@ -1183,10 +1183,11 @@ mod tests {
         assert_eq!(message(8, &list[..5000], 12), None);
     }
 
-    /// SQ_STATE=file cargo test real_state: a real desk's state, or its first 41,880 bytes. It belongs to another project, so it isn't in this one.
+    /// SQ_STATE=file cargo test real_state -- --ignored: a real desk's state, or its first 41,880 bytes. It belongs to another project, so it isn't in this one.
     #[test]
+    #[ignore = "needs a file that isn't in this project"]
     fn a_real_state_reads_completely() {
-        let Ok(file) = std::env::var("SQ_STATE") else { return };
+        let file = std::env::var("SQ_STATE").expect("SQ_STATE=file");
         let mut p = std::fs::read(file).unwrap();
         (p[MIXES.0], p[MIXES.1]) = (0, 0); // so that the mixes that aren't set up are read too
         let all: HashMap<_, _> = state(&p, 14).unwrap().into_iter().collect();

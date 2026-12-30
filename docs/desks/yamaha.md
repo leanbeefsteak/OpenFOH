@@ -65,7 +65,7 @@ The DM5's counts and parameters are in Yamaha's own document (Y7), except that i
 
 ## Settings in use
 
-Paths start with `MIXER:Current/` unless they say `IO:`. X is the strip and Y what is listed. All sizes and limits are **confirmed** (PL), and those marked Y also by an extract from Yamaha's own document.
+Paths start with `MIXER:Current/` unless they say `IO:`. X is the strip and Y what is listed. All sizes and limits are **reported** (PL: a desk's own answers, passed on by others), and those marked Y also by an extract from Yamaha's own document.
 
 | Path | Y | Values | Models |
 |---|---|---|---|
@@ -129,7 +129,7 @@ The page's list of named scenes counts from 1 and knows a single list, while the
 | Fact | Status |
 |---|---|
 | The two lines, and the 10 seconds | **Reported** on a TF (TF). DM: **guess** |
-| The points `PreFader` and `PostOn`, and values from 0 to 127 | **Confirmed** (PL), but on the DM7 the values must go higher, see below |
+| The points `PreFader` and `PostOn`, and values from 0 to 127 | **Reported** (PL), but on the DM7 the values must go higher, see below |
 | DM3: level in dB = value − 126 | **Reported**: Companion's author compares it with his own DM3 (C41) |
 | DM7: the full byte, on a curve of its own, see below | **Reported**, see below. It only moves the drawing |
 | DM5: the same as the DM7 | **Guess**. Companion has one setting for both |
@@ -224,7 +224,7 @@ Added on 2026-12-28, for the CL1, CL3, CL5, QL1, QL5, TF1, TF3, TF5 and TF-RACK.
 
 ## Settings in use
 
-As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything is **confirmed** by PC and PT, except where it says otherwise.
+As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything is **reported** by PC and PT (the desks' own answers, passed on by others), except where it says otherwise.
 
 | Path | Y | Values | Series |
 |---|---|---|---|

@@ -373,7 +373,8 @@ fn table() -> Table {
                 }
             }
             if theirs == "ch" {
-                put(format!("{p}/gate/mode"), format!("{d}/gate"), GateMode, None, false);
+                // Tied to the model like the rest of the gate, or it could undo a model that was only just chosen.
+                put(format!("{p}/gate/mode"), format!("{d}/gate"), GateMode, Some((format!("{d}/gate/mdl"), &["GATE", "DUCK"])), false);
             }
             for (part, side) in [("gate", "gatesc"), ("dyn", "dynsc")] {
                 if theirs == "ch" || (part == "dyn" && !input) {

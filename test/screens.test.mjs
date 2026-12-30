@@ -13,7 +13,7 @@ const nav = () => page.ids.nav.children.map((b) => b.attrs['aria-label']);
 
 /** Opens everything there is, and returns every setting that was asked for. */
 function everywhere() {
-  const used = new Set(), at = (v) => { page.go({ ...HOME, layer: Object.keys(S.LAYERS)[0], ...v }); page.draw(); assert.ok(page.main.children.length); for (const a of page.subs.keys()) used.add(a); };
+  const used = new Set(), at = (v) => { page.go({ ...HOME, layer: Object.keys(S.LAYERS)[0], ...v }); page.draw(); assert.ok(page.main.children.length); assert.doesNotMatch(page.text(), /undefined|NaN|\[object/, JSON.stringify(v, (k, x) => x?.id ?? x)); for (const a of page.subs.keys()) used.add(a); };
   for (const layer of Object.keys(S.LAYERS)) at({ layer });
   for (const t of S.TARGETS) at({ bus: S.sendNo(t) });
   for (const strip of S.ALL) for (const stage of page.stagesOf(strip)) { at({ strip, stage }); assert.ok(page.main.querySelector('.page').children[0].children.length || page.main.querySelector('.page').textContent, `${strip.id} ${stage} is empty`); }
@@ -28,7 +28,6 @@ for (const model of S.BRANDS.flatMap(([, list]) => list.flatMap(([, , , models])
   test(`${model}: every page can be drawn, and nothing on it is undefined`, () => {
     page.goOffline(model);
     assert.ok(everywhere().every((a) => /^\/[\w./-]+$/.test(a) && !/undefined|NaN|null/.test(a)));
-    assert.doesNotMatch(page.text(), /undefined|NaN|\[object/);
   });
 }
 
@@ -469,8 +468,12 @@ test('the DM3 has no DCAs, so its mute groups are beside the main fader', () => 
 test('what people saved before there were families still works', () => {
   page.store.set('layers', '[{"id":"own-1","name":"Band","strips":["ch3"]}]');
   page.store.set('layers-xair', '[{"id":"own-2","name":"Duo","strips":["ch1","bus1"]}]');
-  const preset = (xair) => ({ from: 'ch1', name: xair ? 'Small' : 'Big', ...(xair && { xair }), v: { EQ: {} } });
-  page.store.set('presets', JSON.stringify([preset(false), preset(true)]));
+  // A whole EQ of that mixer's channel 1: half of one doesn't count as fitting.
+  const eq = (model) => { page.goOffline(model); return Object.fromEntries(S.COPYABLE(S.CH[0]).EQ.map(([path]) => [path, 0])); };
+  const preset = (xair) => ({ from: 'ch1', name: xair ? 'Small' : 'Big', ...(xair && { xair }), v: { EQ: eq(xair ? 'XR18' : 'X32') } });
+  const saved = [preset(false), preset(true)];
+  page.goOffline('');
+  page.store.set('presets', JSON.stringify(saved));
   page.store.set('offline', '[["/ch/03/mix/fader",0.5]]');
   page.store.set('gain-at-bottom', '1');
   for (const [model, layer, usable] of [['X32', 'Band', [true, false]], ['XR18', 'Duo', [false, true]], ['Tiny', undefined, [false, false]]]) {
@@ -821,6 +824,16 @@ test('a Qu preset with the ratio of an older version isn’t offered for the com
   page.set('/ch/01/dyn/ratio', 80);
   page.goOffline(''); page.goOffline('Qu-16');
   assert.ok(page.vals.get('/ch/01/dyn/ratio') === undefined || page.vals.get('/ch/01/dyn/ratio') <= 16);
+});
+
+test('a preset from a model with more EQ bands isn’t offered on one with fewer', () => {
+  const mix = () => S.ALL.find((s) => s.id === 'bus1'), offered = () => { page.go({ ...HOME, strip: mix(), copying: true }); return !buttonNamed('Load').disabled; };
+  page.goOffline(''); page.goOffline('DM7');
+  page.store.set('presets', JSON.stringify([{ name: 'Keys', from: 'bus1', family: S.FAMILY, v: { EQ: Object.fromEntries(S.COPYABLE(mix()).EQ.map(([path]) => [path, 0])) } }]));
+  assert.equal(offered(), true);
+  page.goOffline(''); page.goOffline('DM3');
+  assert.equal(offered(), false);
+  page.store.delete('presets');
 });
 
 test('a preset from a kind of strip that this mixer lacks can be deleted, not loaded', () => {

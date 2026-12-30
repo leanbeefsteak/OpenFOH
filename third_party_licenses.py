@@ -29,6 +29,8 @@ for p in packages:
     for file in files:
         users.setdefault(file.read_text("utf-8", "replace").strip(), []).append(name)
     if not files:
+        # Only these two are sure to be printed in full below, with the Rust standard library.
+        assert set(re.split(r"\s+(?:OR|AND)\s+|[()/]", p["license"])) - {""} <= {"MIT", "Apache-2.0"}, f"{name} ships no licence text"
         authors = ", ".join(re.sub(r"\s*<.*?>", "", a) for a in p["authors"]) or "its authors"
         users.setdefault(f"Copyright (c) {authors}\n{p['repository']}\n"
                          "Used under the licence named above; its full text appears elsewhere in this file.", []).append(name)

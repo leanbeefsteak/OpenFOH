@@ -24,6 +24,6 @@ Start with the README's [Build and test](README.md#build-and-test). To add a des
 
 - The makers' published documents, your own desk, and what you see on your own network.
 - Other open-source projects, if you name them. Facts from any of them, code only if its licence allows it in an MIT project. That rules out GPL code.
-- Never decompiled code, and never firmware files, code, icons or artwork from a maker or another app. Facts that somebody read from a maker's published firmware must be marked as such, because a real desk may still do something else.
+- Never decompiled code, and never firmware files, code, icons or artwork from a maker or another app. Facts that somebody read from a maker's published firmware or from the maker's own app must be marked as such, with the version, because a real desk may still do something else. Give them a source of their own in the desk's notes, and never send a message that rests on them alone.
 
 What you contribute is under the [MIT licence](LICENSE).

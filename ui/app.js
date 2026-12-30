@@ -2,6 +2,13 @@ import * as S from './schema.js';
 import * as P from './panels.js';
 import { CONSOLES } from './consoles.js';
 
+// A browser that blocks site storage throws on every use of it. Then layers, presets and the last mixer are kept until the page is closed.
+const unsaved = new Map();
+const store = {
+  getItem: (k) => { try { return unsaved.get(k) ?? localStorage.getItem(k); } catch { return unsaved.get(k) ?? null; } },
+  setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { unsaved.set(k, String(v)); } },
+};
+
 // ---- Connection and values ----
 const vals = new Map(); // address -> what the mixer last said
 const subs = new Map(); // address -> functions drawing it on the current view
@@ -115,7 +122,7 @@ const send = (o) => ws?.readyState === 1 && ws.send(JSON.stringify({ ...o, t: st
 
 const offlineValue = (a) => vals.get(a) ?? S.start(a, offlineValue);
 const mixKey = () => (offline === 'X32' ? 'offline' : `offline-${offline}`);
-const save = () => { saving = undefined; if (offline) localStorage.setItem(mixKey(), JSON.stringify([...vals])); };
+const save = () => { saving = undefined; if (offline) store.setItem(mixKey(), JSON.stringify([...vals])); };
 /** Starts practice mode as this model, or ends it with ''. Each model keeps its own mix. */
 function goOffline(on) {
   clearTimeout(saving);
@@ -127,10 +134,10 @@ function goOffline(on) {
   out.clear();
   if (on) {
     // Once: mixes saved while mic gain still started at 0 dB hold that as if it was chosen.
-    const old = on !== 'X32' || localStorage.getItem('gain-at-bottom') ? undefined : S.HEADAMP.gain[1].from(0);
-    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if ((!a.endsWith('/gain') || v !== old) && !a.endsWith('/config/linked') && !(S.FAMILY === 'quold' && a.endsWith('/dyn/ratio') && v > 16)) vals.set(a, v); // linked can't be changed, and once started wrong; a Qu's ratio used to be another number
+    const old = on !== 'X32' || store.getItem('gain-at-bottom') ? undefined : S.HEADAMP.gain[1].from(0);
+    for (const [a, v] of JSON.parse(store.getItem(mixKey()) ?? '[]')) if ((!a.endsWith('/gain') || v !== old) && !a.endsWith('/config/linked') && !(S.FAMILY === 'quold' && a.endsWith('/dyn/ratio') && v > 16)) vals.set(a, v); // linked can't be changed, and once started wrong; a Qu's ratio used to be another number
     save();
-    if (on === 'X32') localStorage.setItem('gain-at-bottom', 1);
+    if (on === 'X32') store.setItem('gain-at-bottom', 1);
   }
   go({ page: on ? 'Mix' : 'Connect', strip: null, adding: null });
 }
@@ -302,7 +309,7 @@ function choices(a, label, names) {
   });
   return h('div', { class: 'choices', role: 'group', 'aria-label': label }, ...btns);
 }
-function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger } = {}) {
+function control(a, label, spec, { confirmOn, confirmOff, danger } = {}) {
   /** Asks first. The control may have been replaced meanwhile, because the channel now plays another socket. */
   const agreed = async (text, el) => {
     if (!text) return true;
@@ -321,10 +328,7 @@ function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger 
     return el;
   }
   if (spec.kind === 'enum') {
-    const el = h('select', { disabled: true, title, 'aria-label': label, onchange: async () => {
-      const v = el.selectedIndex;
-      if (await agreed(confirmChange, el)) set(a, v); else el.selectedIndex = vals.get(a);
-    } }, ...spec.names.map((n) => h('option', {}, n)));
+    const el = h('select', { disabled: true, title, 'aria-label': label, onchange: () => set(a, el.selectedIndex) }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
     bind(a, (v) => { el.disabled = fixed; el.selectedIndex = v; });
     return el;
@@ -347,7 +351,6 @@ const line = (a, label, spec) => h('div', { class: 'line' }, label, hslider(a, s
 const tabs = (names, now, pick) => h('div', { class: 'bar tabs', role: 'group', 'aria-label': 'Sections' }, ...names.map((n) => h('button', { 'aria-pressed': n === now, onclick: () => pick(n) }, n)));
 const row = (a, label, spec, opt) => h('div', { class: 'row' }, h('span', {}, label), control(a, label, spec, opt));
 const card = (title, ...kids) => h('section', { class: 'card' }, h('h2', {}, title), ...kids);
-const rows = (base, list) => list.map(([a, label, spec]) => row(`${base}/${a}`, label, spec));
 
 /** Text that follows a strip's name, for example "Bus 3 · Drums". */
 function named(el, s) {
@@ -499,13 +502,13 @@ function strip(s, bus = 0) {
 
 // shortcut: own layers stay in this browser, move them to a file beside the program if people want the same ones on every device
 const layerKey = () => (S.FAMILY === 'x32' ? 'layers' : `layers-${S.FAMILY}`); // each family has its own strips
-const ownLayers = () => JSON.parse(localStorage.getItem(layerKey()) ?? '[]'); // [{id, name, strips: [strip id, in order]}]
-const keepLayers = (list) => localStorage.setItem(layerKey(), JSON.stringify(list));
+const ownLayers = () => JSON.parse(store.getItem(layerKey()) ?? '[]'); // [{id, name, strips: [strip id, in order]}]
+const keepLayers = (list) => store.setItem(layerKey(), JSON.stringify(list));
 const stripsOf = (o) => o.strips.map((id) => S.ALL.find((s) => s.id === id)).filter(Boolean);
 /** Where a strip's Solo is. The DM7 has a second cue, and its switches are counted on after those of the first. */
 const soloAt = (s) => `/-stat/solosw/${S.nn(s.solo + (view.cueB ? S.CUEB : 0))}`;
 const modes = () => [
-  h('button', { class: 'fine', 'aria-pressed': view.fine, title: 'Controls move five times slower', onclick: () => go({ fine: !view.fine }) }, 'Fine'),
+  h('button', { class: 'fine', 'aria-pressed': view.fine, title: 'Controls move five times slower', onclick: (e) => { view.fine = !view.fine; press(e.currentTarget, view.fine); } }, 'Fine'), // no redraw: it would drop a fader that another finger holds
   h('button', { class: 'mutes', 'aria-pressed': view.mutes, title: 'Off: mute buttons do nothing, so a stray tap can’t cut the sound', onclick: () => go({ mutes: !view.mutes }) }, 'Mute Enable'),
   ...(S.CUEB ? [h('button', { class: 'fine', 'aria-pressed': view.cueB, title: 'What the Solo buttons press: cue A, or with this on cue B', onclick: () => go({ cueB: !view.cueB }) }, 'Solo to cue B')] : []),
 ];
@@ -632,8 +635,8 @@ const pickPage = () => h('div', { class: 'page' }, ...Object.entries(S.LAYERS).m
 let clip, undo, metered = 0; // {from: strip id, name, v: {part: {path: value}}}
 const parts = new Set(['Gate', 'EQ', 'Compressor']);
 // shortcut: presets stay in this browser, move them to a file beside the program if people want them on every device
-const presets = () => JSON.parse(localStorage.getItem('presets') ?? '[]');
-const keep = (list) => { localStorage.setItem('presets', JSON.stringify(list)); render(); };
+const presets = () => JSON.parse(store.getItem('presets') ?? '[]');
+const keep = (list) => { store.setItem('presets', JSON.stringify(list)); render(); };
 const label = (s) => [s.short, vals.get(`${s.base}/config/name`)].filter(Boolean).join(' · ');
 /** True once every address is known. A setting that was never read can't be written either. */
 async function known(list) {
@@ -662,7 +665,8 @@ async function snapshot(s, name, names) {
 /** The strip a part came from, or one of its kind if this mixer has fewer of them. */
 const origin = (c) => { const kind = (id) => id.replace(/\d+$/, ''); return S.ALL.find((x) => x.id === c.from) ?? S.ALL.find((x) => kind(x.id) === kind(c.from)); };
 const familyOf = (c) => c.family ?? (c.xair ? 'xair' : 'x32'); // presets saved before there were more than two
-const inList = (c, s, p) => S.COPYABLE(s)[p].every(([path, , spec]) => !(c.v[p][path] >= spec.names?.length)); // a preset from before a list was corrected can point past its end
+/** A part fits only if it has exactly this strip's settings: another model of the family can have more EQ bands, and half a curve isn't the preset. A preset from before a list was corrected can also point past its end. */
+const inList = (c, s, p) => { const rows = S.COPYABLE(s)[p]; return Object.keys(c.v[p]).length === rows.length && rows.every(([path, , spec]) => { const v = c.v[p][path]; return (typeof v === 'string' || Number.isFinite(v)) && !(v >= spec.names?.length); }); };
 const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s) && inList(c, s, p)) : []); // the families scale and number things differently
 const spoken = (names) => names.map((p) => (p === 'EQ' ? p : p.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function paste(c, s) {
@@ -702,7 +706,7 @@ function copyPage(s) {
       clip ? load(clip, `Paste ${clip.name}`) : null, undo?.s === s ? h('button', { onclick: async () => { const u = undo; if (await sure(`Put the ${spoken(u.names)} of ${label(s)} back to what it was before the paste?`) && u === undo) await put(u.c, s, u.names, 'Put back'); } }, 'Undo paste') : null,
       h('p', { class: 'dim' }, clip ? fitting(clip, s).length ? 'Go to another channel with the arrows above, then paste.' : `Nothing chosen from ${clip.name} fits ${s.short}. Parts only fit strips with the same controls.` : 'Copy this channel, go to another with the arrows above, then paste.')),
     panel('Presets', h('div', { class: 'stored' }, list.length ? null : h('p', { class: 'dim' }, 'No presets yet.'), ...list.map((c, i) => h('div', { class: 'row' }, h('span', {}, h('b', {}, c.name), h('small', {}, spoken(Object.keys(c.v)))),
-      load(c, 'Load'), h('button', { 'aria-label': `Delete ${c.name}`, onclick: async () => { if (await sure(`Delete the preset “${c.name}”? This can’t be undone.`, true)) keep(presets().filter((_, k) => k !== i)); } }, 'Delete')))),
+      load(c, 'Load'), h('button', { 'aria-label': `Delete ${c.name}`, onclick: async () => { if (await sure(`Delete the preset “${c.name}”? This can’t be undone.`, true)) keep(presets().filter((x) => JSON.stringify(x) !== JSON.stringify(c))); } }, 'Delete')))),
     h('form', { onsubmit: async (e) => {
       e.preventDefault();
       const got = await snapshot(s, name.value.trim());
@@ -1069,7 +1073,10 @@ function tapButton(a, spec, title) {
   const tap = (e) => {
     taps = S.addTap(taps, e.timeStamp);
     const ms = S.beat(taps);
-    if (ms) set(a, spec.from(ms));
+    if (!ms) return;
+    const to = spec.from(ms);
+    if (to < 0 || to > 1) return say('That beat is outside what this delay can do, so it wasn’t changed.');
+    set(a, to);
   };
   bind(a, (v) => { tempo.textContent = `${Math.round(60000 / spec.to(v))} bpm`; });
   return h('button', { class: 'tap', title,
@@ -1634,8 +1641,8 @@ function scenesPage() {
 
 // ---- Connect ----
 /** The mixers this browser has used: [{ ip, name, model }]. The address alone was kept before there was a list. */
-const ownMixers = () => { const old = localStorage.getItem('mixer'); return JSON.parse(localStorage.getItem('mixers')) ?? (old ? [{ ip: old }] : []); };
-const keepMixers = (list) => localStorage.setItem('mixers', JSON.stringify(list));
+const ownMixers = () => { const old = store.getItem('mixer'); return JSON.parse(store.getItem('mixers')) ?? (old ? [{ ip: old }] : []); };
+const keepMixers = (list) => store.setItem('mixers', JSON.stringify(list));
 function keepMixer(ip, change) {
   const list = ownMixers(), m = list.find((x) => x.ip === ip);
   keepMixers(m ? list.map((x) => (x === m ? { ...m, ...change } : x)) : [...list, { ip, ...change }]);

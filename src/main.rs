@@ -68,6 +68,8 @@ const MAX_MOVE_DELAY_MS: i64 = 1000;
 /// How long the mixer gets to finish a big change of its own (a scene, a stereo link) before everything is read again.
 const SETTLE: Duration = Duration::from_millis(1500);
 const MAX_QUEUE: usize = 20_000;
+/// How many questions may wait for an answer at once.
+const MAX_PENDING: usize = 2000;
 /// A WING stops sending meters 5 seconds after it was last asked.
 const METERS_AGAIN: Duration = Duration::from_secs(2);
 
@@ -500,7 +502,10 @@ async fn meter_stream(app: Arc<App>, session: u64, at: SocketAddrV4) {
     let mut m = app.lock();
     if m.metering == Some(session) {
         m.metering = None;
-        m.meters_at = Instant::now() + METERS_FAILED;
+        // Not after a dropout or another mixer: then nothing failed, and the meters should be back with the rest.
+        if wanted(&m) {
+            m.meters_at = Instant::now() + METERS_FAILED;
+        }
     }
 }
 
@@ -624,8 +629,8 @@ async fn side_stream(app: Arc<App>, id: u64, plan: &'static SidePlan, at: Socket
                     let _ = hear_side(&app, id, said);
                 }
                 _ = alive.tick() => {
-                    // Solo comes with the meters only, so without them it may be old.
-                    if metered.is_some_and(|t| t.elapsed() > TCP_SILENCE) {
+                    // Solo comes with the meters only, so without them it may be old. Not on a desk whose solos come another way: they couldn't be asked for again.
+                    if metered.is_some_and(|t| t.elapsed() > TCP_SILENCE) && app.lock().desk.on_side(&format!("{SOLO}01")) {
                         metered = None;
                         app.lock().forget_list(SOLO);
                         app.tell(Out::Text(json!({"forget": SOLO}).to_string()));
@@ -763,7 +768,8 @@ async fn tick(app: Arc<App>) {
                         reads.push(a);
                     }
                 }
-                while reads.len() < batch {
+                // With a limit, or questions that the mixer never answers would pile up faster than they are given up.
+                while reads.len() < batch && m.pending.len() < MAX_PENDING {
                     let Some(a) = m.queue.pop_front() else { break };
                     m.queued.remove(&a);
                     m.pending.insert(a.clone(), (now, 1));
@@ -1197,7 +1203,8 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
             app.tell(Out::Only(id, json!({"say": text}).to_string()));
         });
     }
-    if let Some(ip) = v["connect"].as_str().and_then(|s| s.trim().parse::<Ipv4Addr>().ok()) {
+    // No address that reaches every device: all of them would be asked over and over, and none could ever be the mixer.
+    if let Some(ip) = v["connect"].as_str().and_then(|s| s.trim().parse::<Ipv4Addr>().ok()).filter(|ip| !(ip.is_broadcast() || ip.is_multicast() || ip.is_unspecified())) {
         if slow {
             app.tell(Out::Only(id, json!({"say": "That arrived too late, so the mixer wasn’t changed. Try again.", "unasked": true}).to_string())); // others may be mixing by now
         } else {
@@ -1373,7 +1380,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let here = format!("http://localhost:{http}");
-    println!("OpenFOH is running. Leave this window open.\n\n  On this computer:  {here}");
+    println!("OpenFOH {} is running. Leave this window open.\n\n  On this computer:  {here}", env!("CARGO_PKG_VERSION"));
     if at.is_unspecified() {
         if let Some(ip) = local_ip_towards(Ipv4Addr::new(192, 168, 0, 1)) {
             println!("  Phone or tablet:   http://{ip}:{http}  (same Wi-Fi)");

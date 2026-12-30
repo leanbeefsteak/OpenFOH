@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { fakeQu } from './fake-quold.mjs';
 import { fakeQuSide } from './fake-quoldside.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8067, [IP, ODD, SHUT] = [110, 111, 112].map((n) => `127.0.0.${n}`);
 const FADER = '/ch/01/mix/fader', LINKS = ['01', '02', '03', '04'].map((n) => `/ch/${n}/config/linked`), SCENES = ['/-snap/01/name', '/-snap/02/name', '/-snap/100/name'], WATCH = [FADER, ...LINKS, ...SCENES];
@@ -16,7 +16,7 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
   const all = [desk, side, odd, oddSide, shut, shutSide];
   side.linked.add(3); side.scenes.set(2, 'Encore').set(100, '');
   await Promise.all(all.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of all) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

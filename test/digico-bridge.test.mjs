@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as S from '../ui/schema.js';
 import { fakeDigico } from './fake-digico.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', PORT = 8054, UDP = 7054, IP = '127.0.0.60', BIG = '127.0.0.61', ODD = '127.0.0.62', SLOW = '127.0.0.63';
 const near = (a, b, by = 0.002) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= by : a === b);
@@ -27,7 +27,7 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
   slow.most = 3; // of what comes within 20 ms
   odd.deaf = /^\/Console\/(Matrix_Outputs|Channels)$|send_pan$/;
   await Promise.all([mixer.ready, big.ready, odd.ready, slow.ready]);
-  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const exe = built();
   const server = spawn(exe, ['--no-open', '--local', '--port', `${PORT}`, '--udp-port', `${UDP}`]);
   t.after(() => { server.kill(); mixer.stop(); big.stop(); odd.stop(); slow.stop(); });
   await new Promise((ready, fail) => {

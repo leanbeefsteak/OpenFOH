@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
+import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { spectrum } from '../ui/schema.js';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const ON = '/ch/01/mix/on', FADER = '/ch/01/mix/fader', LOST = '/ch/02/mix/on', PARTNER = '/ch/02/mix/fader', LINK = '/config/chlink/1-2';
 const SCENE = '/-show/showfile/scene/007', COPY = '/-show/showfile/scene/009', TAPE = '/-stat/tape/state', CARD = '/-stat/urec/state';
@@ -100,7 +101,7 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
   await new Promise((done, fail) => { udp.once('error', fail); udp.bind(10023, '127.0.0.4', done); });
   const stream = setInterval(() => reply(osc('/-stat/alive', 'i', 1)), 50); // stands in for the meters
   // The address is a start argument, so this can never point an OpenFOH that is already running at the fake mixer.
-  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const exe = built();
   const server = spawn(exe, ['--no-open', '--local', '--port', '8041', '127.0.0.4']);
   t.after(() => { server.kill(); clearInterval(stream); udp.close(); });
   await new Promise((ready, fail) => {
@@ -224,6 +225,12 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
   });
   await t.test('the page can’t be put inside another website', async () => {
     assert.equal((await fetch('http://127.0.0.1:8041/')).headers.get('x-frame-options'), 'DENY');
+    // A page of another website must not get the connection that moves faders.
+    const knock = (origin) => new Promise((ok, fail) => {
+      const ask = http.get({ host: '127.0.0.1', port: 8041, path: '/ws', headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', Origin: origin } });
+      ask.on('response', (answer) => { answer.resume(); ok(answer.statusCode); }).on('upgrade', (answer, socket) => { socket.destroy(); ok(answer.statusCode); }).on('error', fail);
+    });
+    assert.deepEqual([await knock('http://evil.example'), await knock('http://127.0.0.1:8041')], [403, 101]);
   });
   await t.test('saving a scene is confirmed and appears in the list', async () => {
     send({ save: [7, 'Soundcheck', 'Friday'], t: stamp });

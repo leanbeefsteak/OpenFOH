@@ -5,10 +5,14 @@
 use super::{Desk, Event, Order, Port, Then, Val, db_to_level, level_to_db};
 use serde_json::Value;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap, HashSet},
     sync::LazyLock,
+    time::{Duration, Instant},
 };
+
+/// How long after asking which buses exist a mute still counts as the desk's answer.
+const KNOCK_ANSWERED: Duration = Duration::from_secs(3);
 
 /// The strips we offer: our name, how many, their MIDI channel counted from the desk's own, and their first number there.
 /// The desk's numbers go on after some of these (62 mono and 31 stereo of each kind). That many wouldn't fit on a page.
@@ -85,6 +89,8 @@ pub struct Dlive {
     /// How many times AT_ONCE strips have been asked whether they exist, and those that do.
     rounds: usize,
     there: HashSet<u16>,
+    /// When we last asked which buses exist. Only then does a mute say that one does: a mute key of the desk's own MIDI strips sends the same bytes.
+    knocked: Cell<Option<Instant>>,
     /// What we last sent. The desk only keeps the nearest step, and reading that back would move a fader that someone is holding.
     sent: RefCell<HashMap<String, f32>>,
 }
@@ -106,6 +112,7 @@ impl Desk for Dlive {
     /// Someone may have set up more buses since.
     fn read_all(&self) -> Vec<Vec<u8>> {
         let Some(base) = self.base else { return vec![] };
+        self.knocked.set(Some(Instant::now()));
         OPTIONAL.iter().filter(|id| !self.there.contains(id)).map(|&id| knock(base, id)).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
@@ -234,7 +241,7 @@ impl Dlive {
         let channel = *channel;
         if self.base.is_none() {
             // The second answer comes after every channel has had the question. If more than one has an input 128, this isn't what we think it is.
-            if matches!(data, [0x02, LAST_INPUT, ..]) && !self.answered.insert(channel) && self.answered.len() == 1 {
+            if matches!(data, [0x02, LAST_INPUT, ..]) && channel < 12 && !self.answered.insert(channel) && self.answered.len() == 1 {
                 self.base = Some(channel);
             }
             return;
@@ -267,6 +274,10 @@ impl Dlive {
     fn value(&mut self, id: Option<u16>, what: What, b: u8, events: &mut Vec<Event>) {
         let Some((id, a)) = id.and_then(|id| Some((id, address(id, what)?))) else { return };
         let Some(mut v) = from_byte(what, b) else { return };
+        let connected = self.rounds * AT_ONCE >= OPTIONAL.len();
+        if connected && id >= INPUTS && matches!(what, Mute | MuteGroup) && !self.there.contains(&id) && self.knocked.get().is_none_or(|t| t.elapsed() > KNOCK_ANSWERED) {
+            return;
+        }
         // Someone set up another bus while we were connected. The pages asked for the rest of it before it was known to exist.
         if self.there.insert(id) && id >= INPUTS && self.rounds * AT_ONCE >= OPTIONAL.len() {
             events.push(Event::Reload { hold: false });
@@ -633,6 +644,9 @@ mod tests {
         assert_eq!(d.read_all().len(), OPTIONAL.len() - 1); // in case someone has set up more
         let reloads = |d: &mut Dlive| d.decode(&hex("98 41 3F")).unwrap().iter().filter(|e| matches!(e, Event::Reload { .. })).count();
         assert_eq!((reloads(&mut d), reloads(&mut d)), (1, 0)); // stereo aux 2 is new, and only once
+        // Unasked, a mute proves nothing: a mute key of the desk's own MIDI strips sends the same bytes.
+        d.knocked.set(None);
+        assert_eq!((d.decode(&hex("98 42 3F")), d.read("/sbus/03/mix/fader")), (Some(vec![]), None));
     }
 
     #[test]

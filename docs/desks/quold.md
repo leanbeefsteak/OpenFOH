@@ -144,7 +144,7 @@ Targets (VX): mix 00–06, LR 07, group 08–0B, matrix 0C and 0D, FX send 10–
 - **HPF and delay of FX returns:** a real Qu-SB reports both (**measured**, A). That the delay ends at 85 ms there, as on inputs, is a **guess**, but a step is the same 1.33 ms on every strip. A desk that doesn't report them shows them grey.
 - **DCA assign:** the document says "Mute Grp" in that place as well. Taken as a slip.
 - **A group** has levels, pans and taps to it only in mix mode. In group mode it only has assigns, and the rest stays grey. When someone changes the mode, everything is read again.
-- **Which strips have what** is only told in broad terms. The page offers: gate and HPF on inputs; EQ also on FX returns (**guess**, because their meters have "Pre PEQ" and "Post PEQ"); EQ, compressor, delay and insert on inputs, mixes, LR, groups and matrices; graphic EQ on the same without inputs; sends from inputs to mixes, groups and FX, from FX returns to mixes and groups, and from mixes, groups and LR to matrices (**guess**). Whatever the desk doesn't report stays grey and can't be moved.
+- **Which strips have what** is only told in broad terms. The page offers: gate on inputs; HPF on inputs and FX returns; EQ also on FX returns (**guess**, because their meters have "Pre PEQ" and "Post PEQ"); EQ, compressor, delay and insert on inputs, mixes, LR, groups and matrices; graphic EQ on the same without inputs; sends from inputs to mixes, groups and FX, from FX returns to mixes and groups, and from mixes, groups and LR to matrices (**guess**). Whatever the desk doesn't report stays grey and can't be moved.
 
 ## Preamps and 48 V
 
@@ -182,7 +182,7 @@ What is shown and what isn't:
 | Tap tempo and link of a delay effect (48, 49) | The desk doesn't say which effect is loaded. In a reverb the same numbers may be something else. The document also doesn't say which CH they use |
 | Everything else about effects | Not in the document, see Qu-Pad's connection |
 | Spectrum (31 bands) | Known, but the page can't show it truthfully yet, see Meters |
-| Reading or saving scenes, stereo links, ducker | Not in the document, see Qu-Pad's connection |
+| Saving scenes, ducker | Not in the document, see Qu-Pad's connection. Scene names and stereo links are read there |
 | Colours, output patching, talkback, monitor levels | Not in the document, and nobody has found them |
 | MIDI fader strips, MMC | For recording software, not for the mix |
 
@@ -219,7 +219,7 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 - **Loading an effect preset** throws away the settings of that unit. Switching the ducker to gang resets its times and levels.
 - **Storing** over a scene can't be undone, and the list looks the same before and after.
 - **Changes by others** to the ducker and the scene names aren't told. A reads the state every 2 seconds and the names every 20.
-- OpenFOH only believes a state of exactly 25,888 bytes, in which the first byte of all 32 inputs is 0 or 1 and the same for both of a pair. Otherwise it hangs up, says so on the page, and shows no links and no names. It looks again after 60 seconds.
+- OpenFOH only believes a state of exactly 25,888 bytes, in which the first byte of all 32 inputs is 0 or 1 and the same for both of a pair. Otherwise it hangs up, says so on the page, and shows no links and no names. It looks again after 10 seconds.
 - `7F 04 02 00 00 01` ("I am Qu-Pad") isn't needed for any of this, and can push another client out. Don't send it.
 - The places in the state are A's, on a Qu-SB with 1.97. Another model or firmware can differ, so before anything is shown or sent, the length and every value must be checked for being possible.
 

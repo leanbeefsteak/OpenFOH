@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as S from '../ui/schema.js';
 import { fakeWing } from './fake-wing.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', COLOUR = '/ch/01/config/color', PORT = 8050, IP = '127.0.0.20', FULL = '127.0.0.21';
 const near = (a, b, by = 0.006) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= by : a === b);
@@ -38,7 +38,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
   const mixer = fakeWing({ host: IP }), full = fakeWing({ host: FULL, model: 'wing-fullsize', name: 'Main, left', whoAt: '/*' });
   mixer.desk['/ch/20/clink'].v = 0; // this one shows its own name
   await Promise.all([mixer.ready, full.ready]);
-  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const exe = built();
   const server = spawn(exe, ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); mixer.stop(); full.stop(); });
   await new Promise((ready, fail) => {
@@ -108,7 +108,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
       for (const [a, v, spec] of part) {
         // The outer EQ bands stop at 2 kHz and 50 Hz.
         const want = /eq\/1\/f$/.test(a) ? Math.min(v, S.EQ.f.from(2000)) : v;
-        if (!near(page.v[a], want, 0.02) || !near(other.v[a] ?? page.v[a], page.v[a], 0.001)) wrong.push(`${a} (${spec.kind}): ${v} became ${page.v[a]}`);
+        if (!near(page.v[a], want, 0.02) || !near(other.v[a], page.v[a], 0.001)) wrong.push(`${a} (${spec.kind}): ${v} became ${page.v[a]}`);
       }
       assert.ok(mixer.wrote.length >= before + part.length, `${part[0][0]}: ${mixer.wrote.length - before} of ${part.length} arrived`);
     }

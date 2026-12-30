@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { levels, use } from '../ui/schema.js';
 import { fakeXair, osc } from './fake-xair.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/-snap/05/name';
 const near = (a, b) => Math.abs(a - b) < 0.002;
@@ -26,7 +26,7 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
   });
   await new Promise((done, fail) => { x32.once('error', fail); x32.bind(10023, '127.0.0.2', done); });
 
-  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const exe = built();
   const server = spawn(exe, ['--no-open', '--local', '--port', '8042', '127.0.0.1']);
   t.after(() => { server.kill(); mixer.stop(); small.stop(); x32.close(); });
   await new Promise((ready, fail) => {

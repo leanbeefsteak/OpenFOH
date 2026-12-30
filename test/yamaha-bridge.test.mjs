@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as S from '../ui/schema.js';
 import { fakeYamaha } from './fake-yamaha.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8052, DM3 = '127.0.0.40', DM7 = '127.0.0.41', RIVAGE = '127.0.0.42', SPLIT = '127.0.0.43', CL5 = '127.0.0.44', QL1 = '127.0.0.45', TF = '127.0.0.46', TFOLD = '127.0.0.47';
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', MAIN = '/main/01/mix/fader';
@@ -40,7 +40,7 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   const mixers = [dm3, dm7, rivage, split, cl5, ql1, tf, gaps];
   dm7.desk['MIXER:Current/InCh/Port/HA/Gain 5 0'].v = 3000; // one that isn't at 0 dB, so that the unit can be known
   await Promise.all(mixers.map((m) => m.ready));
-  const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  const exe = built();
   const server = spawn(exe, ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const m of mixers) m.stop(); });
   await new Promise((ready, fail) => {

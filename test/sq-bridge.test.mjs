@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { level } from '../ui/schema.js';
 import { fakeSq } from './fake-sq.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8051, [IP, AUDIO, STRANGE, LOW] = [30, 31, 32, 33].map((n) => `127.0.0.${n}`);
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', PAN = '/ch/01/mix/pan', SEND = '/ch/02/mix/03/level', SENDON = '/ch/02/mix/15/on', LR = '/ch/01/mix/st', GROUP = '/ch/48/to/04', DCA = '/dca/8/fader', DCAON = '/dca/8/on', MUTES = '/config/mute/8', MTX = '/main/st/mix/19/level', MAIN = '/main/st/mix/fader';
@@ -19,7 +19,7 @@ test('OpenFOH and an SQ stay in step', { timeout: 120000 }, async (t) => {
   const low = fakeSq({ host: LOW, law: 'audio' });
   for (const k of Object.keys(low.desk)) if (k.startsWith('level')) low.desk[k] = -Infinity;
   await Promise.all([desk, audio, strange, low].map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of [desk, audio, strange, low]) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

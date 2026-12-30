@@ -112,7 +112,7 @@ Say so in your report if your desk needs one of these to change. Don't work arou
 - 48 V must never reach the wrong socket. If it isn't certain which preamp feeds a channel, show no preamp.
 - If the desk doesn't offer something, or you couldn't confirm it, leave it out. A missing control is better than one that does the wrong thing.
 
-**Sources.** Use the maker's published protocol. Never open or copy decompiled code from another mixer app. Don't copy GPL code: take only facts. No brand logos, artwork or screenshots in the repo.
+**Sources.** Use the maker's published protocol. Never copy decompiled code, and never look inside another company's mixer app. A fact read from the maker's own firmware or app is allowed if it is marked as that, see [CONTRIBUTING](../CONTRIBUTING.md). Don't copy GPL code: take only facts. No brand logos, artwork or screenshots in the repo.
 
 **Real desks.** Never point a test at a real desk. Until someone has tried the real thing, the menu says "Untested".
 
@@ -165,13 +165,13 @@ node --test test/schema.test.mjs test/xair.test.mjs test/screens.test.mjs   # qu
 node --test test/<name>-bridge.test.mjs                                     # yours. Needs the release build
 ```
 
-Run those while you work, and everything before a pull request, with `node --test test/*.test.mjs`. Never leave out that part: a bare `node --test` also starts the pretend mixers, which never end. It uses the fixed ports below, so only one copy of it can run at a time on a computer.
+Run those while you work, and everything before a pull request, with `node --test --test-concurrency=1 test/*.test.mjs`. One file at a time, because the connection tests measure time. Never leave out that part: a bare `node --test` also starts the pretend mixers, which never end. It uses the fixed ports below, so only one copy of it can run at a time on a computer.
 
 | Test | Web port | Addresses |
 |---|---|---|
 | `bridge` (X32) | 8041 | 127.0.0.4 |
 | `xair-bridge` | 8042 | 127.0.0.1 to 127.0.0.3 |
-| `tiny-bridge` | 8043 | 127.0.0.5 to 127.0.0.7 |
+| `tiny-bridge` | 8043 | 127.0.0.5 to 127.0.0.7, and 127.0.0.41 and 127.0.0.42 on UDP 51320 |
 | `wing-bridge` | 8050 | 127.0.0.20 to 127.0.0.23 |
 | `sq-bridge` | 8051 | 127.0.0.30 to 127.0.0.33 |
 | `sqside-bridge` | 8061 | 127.0.0.34 to 127.0.0.37 |
@@ -181,5 +181,7 @@ Run those while you work, and everything before a pull request, with `node --tes
 | `dlive-bridge` | 8055 | 127.0.0.70 to 127.0.0.73 |
 | `quold-bridge` | 8056 | 127.0.0.80 to 127.0.0.83 |
 | `cq-bridge` | 8057 | 127.0.0.90 to 127.0.0.94 |
+| `cqside-bridge` | 8066 | 127.0.0.99 to 127.0.0.106 |
+| `quoldside-bridge` | 8067 | 127.0.0.110 to 127.0.0.112 |
 
 `test/e2e.mjs` compares every X32 setting with an X32 emulator. It changes settings, so never aim it at a real desk, and it needs the emulator open.

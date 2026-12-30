@@ -446,8 +446,14 @@ impl Yamaha {
         } else if let Kind::Gain(min, max) = spot.kind {
             // 1 dB is 100 in one unit, and no preamp reaches 100 dB in the other. Taking hundredths for whole dB only makes our moves too small.
             let n = said.parse::<i32>().ok()?;
+            // A number that fits neither unit says nothing about it.
+            match n.unsigned_abs() {
+                0 => {}
+                1..=66 => self.per_db = Some(1),
+                100..=6600 => self.per_db = Some(100),
+                _ => return None,
+            }
             if n != 0 {
-                self.per_db = Some(if n.abs() >= 100 { 100 } else { 1 });
                 self.zero.remove(addr);
             }
             let Some(unit) = self.per_db else {

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as S from '../ui/schema.js';
 import { fakeQu, settingsOf } from './fake-quold.mjs';
 import { deskName, everything } from './quold-names.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8056, [IP, SMALL, PAC, TAKEN] = [80, 81, 82, 83].map((n) => `127.0.0.${n}`);
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', AMP = '/ch/06/config/amp', MASK = '/ch/01/grp/dca';
@@ -19,7 +19,7 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
   const desk = fakeQu({ host: IP, channel: 5, hold: HOLD }), small = fakeQu({ host: SMALL, model: 'Qu-16', channel: 16, rough: true, echo: true }), pac = fakeQu({ host: PAC, model: 'Qu-Pac', mutes: false, extraMeters: 8 }), taken = fakeQu({ host: TAKEN, model: 'Qu-24' });
   const desks = [desk, small, pac, taken];
   await Promise.all(desks.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of desks) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

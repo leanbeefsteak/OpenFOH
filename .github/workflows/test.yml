@@ -28,4 +28,4 @@ jobs:
         run: node --test $(ls test/*.test.mjs | grep -v bridge)
       # On their own, because they measure time.
       - name: Connection tests with pretend mixers
-        run: node --test test/*bridge.test.mjs
+        run: node --test --test-concurrency=1 test/*bridge.test.mjs

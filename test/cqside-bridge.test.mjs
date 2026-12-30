@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as S from '../ui/schema.js';
 import { fakeCq } from './fake-cq.mjs';
 import { db, fakeCqSide, hz, ms } from './fake-cqside.mjs';
-import { sleep, until } from './wait.mjs';
+import { sleep, until, built } from './wait.mjs';
 
 const PORT = 8066, [IP, SMALL, ...BAD] = [100, 101, 102, 103, 104, 105, 106].map((n) => `127.0.0.${n}`), LR = 0x38;
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', GAIN = '/headamp/001/gain', EQ = '/ch/01/eq/2/g', GATE = '/ch/02/gate/on', DCAS = '/bus/01/grp/dca', RTA = '/-stat/rta/source';
@@ -29,7 +29,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
   side.rename(0, 'Kick'); side.amp(0, 30, 1); side.put(0, 'band 2 gain', db(7.5)); side.state[384 + 0x30 * 280 + 264] = 0b0101; side.state[68] = 0b1; side.state[76] = 0b10_0000;
   side.put(1, 'source', 2); side.put(2, 'trim', 0); // far out of range
   await Promise.all(all.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of all) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);
