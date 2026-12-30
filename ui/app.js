@@ -146,7 +146,7 @@ function bind(a, f) {
   if (vals.has(a)) f(vals.get(a)); else ask([a]);
 }
 function set(a, v) {
-  if (!online() || !vals.has(a) || vals.get(a) === v) return;
+  if (!online() || !vals.has(a) || vals.get(a) === v || S.fixedAt(a)) return;
   learn(a, v);
   if (offline) {
     // Inputs and routing decide which preamp a channel shows. A real mixer works this out itself.
@@ -290,21 +290,22 @@ function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger 
     return el.isConnected;
   };
   if (spec.kind === 'num') return hslider(a, spec, label);
+  const fixed = !!S.fixedAt(a), title = fixed ? 'This can only be changed at the desk' : undefined;
   if (spec.kind === 'toggle') {
-    const el = h('button', { class: danger ? 'tog danger' : 'tog', disabled: true, 'aria-label': label, onclick: async () => {
+    const el = h('button', { class: danger ? 'tog danger' : 'tog', disabled: true, title, 'aria-label': label, onclick: async () => {
       const v = vals.get(a) ? 0 : 1;
       if (await agreed(v ? confirmOn : confirmOff, el)) set(a, v);
     } }, '–');
-    bind(a, (v) => { el.disabled = false; press(el, v); el.textContent = v ? spec.on : spec.off === spec.on ? 'Off' : spec.off; });
+    bind(a, (v) => { el.disabled = fixed; press(el, v); el.textContent = v ? spec.on : spec.off === spec.on ? 'Off' : spec.off; });
     return el;
   }
   if (spec.kind === 'enum') {
-    const el = h('select', { disabled: true, 'aria-label': label, onchange: async () => {
+    const el = h('select', { disabled: true, title, 'aria-label': label, onchange: async () => {
       const v = el.selectedIndex;
       if (await agreed(confirmChange, el)) set(a, v); else el.selectedIndex = vals.get(a);
     } }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
-    bind(a, (v) => { el.disabled = false; el.selectedIndex = v; });
+    bind(a, (v) => { el.disabled = fixed; el.selectedIndex = v; });
     return el;
   }
   const el = h('input', { disabled: true, maxlength: S.NAMES, 'aria-label': label, onchange: () => set(a, el.value) });
@@ -712,7 +713,7 @@ function configPage(s) {
       return el;
     }),
     S.automixFor(s).length ? panel('Automix', S.automixMeterOf(s) ? levelNow('Gain now', S.automixMeterOf(s), 12) : null, ...tiles('', S.automixFor(s))) : null,
-    S.linkedAt(s) ? panel('Linked inputs', linkedWith(s)) : null,
+    S.linkedAt(s) ? panel(s.type === 'bus' ? 'Linked outputs' : 'Linked inputs', linkedWith(s)) : null,
     S.linkOf(s) ? panel('Stereo link', linkTile(s), offline ? h('p', { class: 'dim' }, 'Offline, linked strips don’t follow each other.') : null,
       ...(S.LINKPARTS.length ? [h('p', { class: 'dim' }, 'What linked pairs share, for the whole mixer'), ...tiles('', S.LINKPARTS)] : [])) : null,
     groups.mute ? panel('Mute groups', bitButtons(`${b}/grp/mute`, upTo(groups.mute))) : null, groups.dca ? panel('DCA', bitButtons(`${b}/grp/dca`, upTo(groups.dca))) : null);
@@ -831,6 +832,7 @@ function spectrum(s) {
   svg.setAttribute('viewBox', '0 0 100 80'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'spectrum');
   svg.append(area);
   let asked = false, last = [];
+  if (!known()) note.textContent = 'The mixer hasn’t said yet what its analyser shows.';
   meters.push({ at: [S.SPECTRUM], draw: (f) => {
     if (!mine()) return;
     last = f.map((d, i) => Math.max(d, (last[i] ?? -128) - 1.5)); // fast up, slower down
@@ -856,7 +858,7 @@ function eqBody(s, graphic) {
   const n = graphic ? 0 : S.eqBands(s), b = `${s.base}/eq`, hz = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
   const box = h('div', { class: 'graph' });
   plot(box, eqAddresses(s), eqY(s), `${b}/on`, hz.map((f) => `M${S.EQ.f.from(f) * 300} 0V100`).join('') + [-15, -10, -5, 0, 5, 10, 15].map((d) => `M0 ${eqDb(d)}H300`).join(''));
-  if (view.rta && !offline) box.prepend(...spectrum(s));
+  if (view.rta && !offline && S.rtaAt(s).length) box.prepend(...spectrum(s));
   box.append(...hz.slice(1).map((f) => h('span', { class: 'hz', style: `left:${S.EQ.f.from(f) * 100}%` }, f < 1000 ? `${f}` : `${f / 1000}k`)),
     ...[-15, -10, -5, 5, 10, 15].map((d) => h('span', { class: 'out', style: `top:${eqDb(d)}%` }, `${d}`.replace('-', '−'))));
   const bands = Array.from({ length: n }, (_, k) => k + 1);
@@ -879,8 +881,8 @@ function eqBody(s, graphic) {
   };
   if (n) choose(Math.min(view.band, n));
   const step = (d, text, label) => h('button', { 'aria-label': label, onclick: () => choose(((view.band - 1 + d + n) % n) + 1) }, text);
-  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.pluginOf(s, 'eq') ? tile(`${b}/model`, 'Model', S.pluginOf(s, 'eq').spec) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, ...tiles(`${s.base}/`, S.eqMoreFor(s)), offline || !S.SPECTRUM ? null : h('div', { class: 'tile', title: 'Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser, so its own screen follows.' }, h('span', {}, 'Spectrum'),
-    h('div', { class: 'choices' }, ...['', 'Before EQ', 'After EQ'].map((x) => h('button', { 'aria-pressed': view.rta === x, onclick: () => go({ rta: x }) }, x || 'Off'))))), box,
+  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.pluginOf(s, 'eq') ? tile(`${b}/model`, 'Model', S.pluginOf(s, 'eq').spec) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, ...tiles(`${s.base}/`, S.eqMoreFor(s)), offline || !S.SPECTRUM || !S.rtaAt(s).length ? null : h('div', { class: 'tile', title: 'Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser, so its own screen follows.' }, h('span', {}, 'Spectrum'),
+    h('div', { class: 'choices' }, ...['', ...S.RTATAPS].map((x) => h('button', { 'aria-pressed': view.rta === x, onclick: () => go({ rta: x }) }, x || 'Off'))))), box,
     graphic ? h('div', { class: 'geq', 'data-keep': 'bands' }, ...S.GEQBANDS.map(([a, label, spec]) => slide(`${s.base}/${a}`, label, spec, [15, 10, 5, 0, -5, -10, -15])))
       : h('div', { class: 'band-bar' }, step(-1, '‹', 'Previous band'), ...sets, step(1, '›', 'Next band')));
 }
