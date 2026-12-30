@@ -166,6 +166,9 @@ impl Desk for Quold {
         if !self.writable(addr) {
             return vec![];
         }
+        if self.on_side(addr) {
+            return quoldside::write(addr, v);
+        }
         if let (Some(ch), Val::Text(name)) = (self.named(addr), v) {
             return vec![sysex(self.channel, &[&[0x03, ch], name.as_bytes()].concat())];
         }
@@ -248,6 +251,9 @@ impl Desk for Quold {
     }
     /// A preamp can only be changed while an input plays it.
     fn writable(&self, addr: &str) -> bool {
+        if self.on_side(addr) {
+            return quoldside::writable(addr);
+        }
         if self.told_only(addr) {
             return false;
         }

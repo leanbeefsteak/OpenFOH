@@ -28,6 +28,21 @@ const COMP = [
   ['dyn/attack', 'Attack', fine(log(0.3, 300, 'ms'))], ['dyn/release', 'Release', fine(log(100, 2000, 'ms'))],
 ];
 const BALANCE = [['Balance', [['mix/bal', 'Balance', pan]]]];
+// The ducker and the effect presets go over the desk's second connection. Measured by others on a Qu-SB: docs/desks/quold.md, "Qu-Pad's connection".
+/** What a ducker can listen to, by the desk's number. Nobody has seen 75 to 82. */
+const TRIGGERS = ['None', ...range(32, (i) => `Ch ${i}`), ...range(6, (i) => `ST${Math.ceil(i / 2)} ${'RL'[i % 2]}`), ...range(8, (i) => `FX return ${Math.ceil(i / 2)} ${'RL'[i % 2]}`), ...range(10, (i) => `Mix ${i}`),
+  'LR pre-fader L', 'LR pre-fader R', 'LR L', 'LR R', 'L+R pre-fader', 'L+R', ...range(8, (i) => `Group ${i}`), ...range(4, (i) => `Matrix ${i}`), ...range(8, () => '–'), 'PAFL L', 'PAFL R'];
+const DUCKER = [
+  ['duck/slot', 'This input has', pick('An insert', 'A ducker')], ['duck/on', 'Ducker', toggle()],
+  ['duck/gang', 'Gang', toggle(), { confirmOn: 'Switch this ducker to gang? The desk then puts its threshold, depth and times back to where they start.' }],
+  ['duck/src', 'Listens to', pick(TRIGGERS)], ['duck/thr', 'Threshold', lin(-72, 18, 'dB')], ['duck/depth', 'Depth', lin(0, 60, 'dB')],
+  ['duck/attack', 'Attack', log(20, 600, 'ms')], ['duck/hold', 'Hold', log(40, 10000, 'ms')], ['duck/release', 'Release', log(250, 5000, 'ms')],
+];
+/** The maker's effect presets in the desk's order, as quoldside.rs has them. Loading one is all that can be done to an effect from here. */
+const PRESETNAMES = `ADT 2Trk Vox|ADT Choral Dly|ADT Classic|ADT EkoChorus|Arena 1|Arena 2|Chamber Large|Chamber Mid|Chamber Small|Chorus Bright|Chorus Classic|Chorus Deep|Delay 2tap|Delay Brass|Delay Kraftwerk|Delay Perc|Delay Sax|Delay Shimmer|Delay Slap|Delay Stereo|Delay Vocal|Delay Vocal 2|EMT + Echo|EMT 250|EMT HF Vocal|EMT Large|EMT Live|Empty Rack|Flange Classic|Flange Hard|Flange Jangle|Flange Space|Hall 480|Hall 481 Live|Hall 482 Live|Hall Barfoot|Hall Brass|Hall Bright|Hall Choral HF|Hall Drums|Hall Echo|Hall Large|Hall Massive|Hall Natural Small|Hall Small Vocal|Hall Small/Stage|Hall Strings|Hall Wide Large|Hall Wide Small|Overheads|Plate Big Echo|Plate Bright|Plate Gold Dly'd|Plate Gold US|Plate Keys Barfoot|Plate Perc|Plate Small Space|Plate Snare|Plate Vocal|Plate Vocal F|Room KickBox|Room Large|Room Live Drums|Room PianoBar|Room Small|Room Speech|Slap Reverse|Slap Verb|SymphonicVox|SymphonyStrngs|Gate Echo|Gate RevPan|Gate Short|Gated Big Pan|Gated Drum Big|Gated Drums Sml|Gated Kick|Gated Rev|Gated Snare|Gated Vocal|Phaser Classic|Phaser Manual|Phaser Spatial`.split('|');
+const kindOfPreset = (i) => (i === 27 ? 'Empty' : i >= 70 && i < 80 ? 'Gated reverb' : i >= 12 && i < 22 ? 'Delay' : i < 4 || (i >= 9 && i < 12) || (i >= 28 && i < 32) || i >= 68 ? 'Modulation' : 'Reverb');
+const EFFECTS = { ...Object.fromEntries(PRESETNAMES.map((name, i) => [`q${i}`, [name, [], kindOfPreset(i).replace('Gated reverb', 'Reverb').replace('Empty', '')]])), other: ['Another effect', [], ''] }, CODES = Object.keys(EFFECTS);
+const KINDS = Object.fromEntries(['Reverb', 'Gated reverb', 'Delay', 'Modulation', 'Empty'].map((k) => [k, PRESETNAMES.map((_, i) => i).filter((i) => kindOfPreset(i) === k).map((i) => `q${i}`).join(' ')]));
 const INSERT = [['insert/on', 'Insert', toggle()]], TAP = pick('Post fader', 'Pre fader');
 const LOCALGAIN = ['Mic gain', fine(lin(-5, 60, 'dB'))], RACKGAIN = ['dSNAKE gain', fine(lin(5, 60, 'dB'))];
 const SOURCE = [['config/usb', 'Plays from', pick('Preamp', 'USB')], ['config/rack', 'Preamp', pick('This mixer', 'dSNAKE')]], POLARITY = ['preamp/invert', 'Polarity', toggle('Reversed', 'Normal')];
@@ -51,7 +66,7 @@ function tablesFor(model) {
   const input = (s) => ['ch', 'st'].includes(s.type), output = (s) => OUTS.includes(s), returned = (s) => s.type === 'fxrtn', toMain = (s) => input(s) || returned(s) || s.type === 'grp';
 
   return {
-    NAMES: 8, SOLOS: ALL.length, MUTES: 4, REDUCTIONS: 2, CH, FXR, BUS, FXS, MTX, DCA, MAIN, ALL, TARGETS,
+    NAMES: 8, SOLOS: ALL.length, MUTES: 4, REDUCTIONS: 2, RACKS: 4, EFFECTS, KINDS, effectsFor: () => CODES, CH, FXR, BUS, FXS, MTX, DCA, MAIN, ALL, TARGETS,
     LAYERS: { ...(size > 24 ? { 'Ch 1–16': CH.slice(0, 16), 'Ch 17–32': CH.slice(16) } : { [`Ch 1–${size}`]: CH }), 'ST/FX': [...ST, ...FXR], 'Mix/FX send': [...BUS, ...FXS], ...(groups ? { 'Grp/Mtx': [...GRP, ...MTX] } : {}), Main: [MAIN], DCA },
     LEVELS: [['Channels', CH], ['Stereo inputs', ST], ['FX returns', FXR], ['Mixes', BUS], ['Groups', GRP], ['FX sends', FXS], ['Matrices', MTX], ['Main', [MAIN]]].filter(([, l]) => l.length),
     meterOf: (s) => (s.type === 'dca' ? undefined : s.type === 'ch' || (s.type === 'bus' && s.n < 5) ? [1, s.solo * 2 - 2] : [1, s.solo * 2 - 2, s.solo * 2 - 1]),
@@ -66,7 +81,8 @@ function tablesFor(model) {
 
     filterFor: (s) => (input(s) || returned(s) ? INPUTFILTER : output(s) ? OUTDELAY : []), gateFor: (s) => (input(s) ? GATE : []), compFor: (s) => (input(s) || output(s) ? COMP : []), insertFor: (s) => (input(s) || output(s) ? INSERT : []),
     // Not the pan of a strip: a group has that too, for its way to main LR.
-    extrasFor: (s) => (output(s) && !(s.type === 'bus' && s.n < 5) ? BALANCE : []),
+    // The ducker only where it was tried: on a single input, not on half of a linked pair.
+    extrasFor: (s) => (s.type === 'ch' ? [['Ducker', DUCKER, ['config/linked', 0]]] : output(s) && !(s.type === 'bus' && s.n < 5) ? BALANCE : []),
     INSERTNOTE: 'What it goes to is chosen on the desk.', RATIOS,
     // The type isn't called mode, because the drawing would take every type but the first for an expander.
     DYN_GROUPS: { gate: [['Gate', ['on']], ['Level', ['thr', 'range']], ['Time', ['attack', 'hold', 'release']]], dyn: [['Compressor', ['on', 'type']], ['Level', ['thr', 'ratio', 'mgain', 'knee']], ['Time', ['attack', 'release']]] },
@@ -91,6 +107,8 @@ function tablesFor(model) {
       if (part === 'eq' && sub !== 'on') return { f: EQ.f.from([100, 500, 2500, 10000][sub - 1]), g: 0.5, q: WIDTH.from(1.4), type: 0 }[last];
       if (part === 'geq') return last === 'on' ? 0 : 0.5;
       if (part === 'delay' || part === 'insert') return 0;
+      if (kind === 'fx') return 27;
+      if (part === 'duck') return { thr: 0.4, depth: 1 / 3, attack: DUCKER[6][2].from(275), hold: DUCKER[7][2].from(200), release: DUCKER[8][2].from(800) }[last] ?? 0;
       return {
         name: '', amp: kind === 'st' ? -3 : +id > (/Pac|SB/i.test(model) ? 16 : 32) ? -1 : +id, fader: source && kind !== 'grp' ? 0 : 0.75, on: +(part === 'mix' || part === 'eq' || kind === 'dca'), st: 1, pan: 0.5, bal: 0.5, trim: 0.5, usbtrim: 0.5,
         hpf: FILTER[1][2].from(80), thr: part === 'gate' ? GATE[1][2].from(-50) : COMP[2][2].from(0), range: 0.5, attack: 0.5, hold: 0.5, release: 0.5, ratio: 10,

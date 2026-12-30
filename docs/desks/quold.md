@@ -180,15 +180,15 @@ What is shown and what isn't:
 |---|---|
 | Remote shutdown (5F) | Never sent. It switches the desk off, and only a person at the desk can switch it on again |
 | Tap tempo and link of a delay effect (48, 49) | The desk doesn't say which effect is loaded. In a reverb the same numbers may be something else. The document also doesn't say which CH they use |
-| Everything else about effects | Not in the document, see Qu-Pad's connection |
+| The settings of an effect | Not in the document. Loading a preset goes over Qu-Pad's connection |
 | Spectrum (31 bands) | Known, but the page can't show it truthfully yet, see Meters |
-| Saving scenes, ducker | Not in the document, see Qu-Pad's connection. Scene names and stereo links are read there |
+| Saving scenes | Not in the document, see Qu-Pad's connection. Scene names and stereo links are read there, and the ducker is set there |
 | Colours, output patching, talkback, monitor levels | Not in the document, and nobody has found them |
 | MIDI fader strips, MMC | For recording software, not for the mix |
 
 ## Qu-Pad's connection
 
-**Measured by A on a Qu-SB. OpenFOH only reads two things there: which inputs are linked, and the names of the scenes. It never changes anything over it.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
+**Measured by A on a Qu-SB. OpenFOH reads four things there: which inputs are linked, the names of the scenes, the ducker of each input and the preset in each effect unit. It sets only the last two, and sends nothing else. No real desk has been tried with OpenFOH itself.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
 
 Two kinds of messages: `7F`, a type, the length in two bytes and the content; or `F7` and 8 bytes.
 
@@ -201,9 +201,11 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 | Scene names | `7F 04 02 00 0F 00`, and `7F 16` comes back: `01 00`, then 100 records of 40 bytes: number from 0 (2 bytes), 1 if stored, 5 unknown bytes, name | measured, A |
 | Name a scene | `7F 17 28 00` and such a record. An empty scene then counts as stored, without a mix in it | measured, A |
 | Store or clear a scene | `F7 0F 0F <06 or 08> 00 00 00 <scene>`. No answer | measured, A |
-| Ducker | Read: bytes 24 to 38 (decimal) of an input's 192. Set: `F7 44 44 <setting> 00 <input> 00 <value>`: 06 in, 08 gang, 09 threshold, 0A depth, 0B attack, 0C hold, 0D release, 0E source | measured on inputs, A |
+| Ducker | Read: bytes 24 to 38 (decimal) of an input's 192: attack at 24, release 26, hold 28, threshold 30, depth 32 (two bytes each), in 34, source 35, gang 36. Set: `F7 44 44 <setting> 00 <input> 00 <value>`: 06 in, 08 gang, 09 threshold, 0A depth, 0B attack, 0C hold, 0D release, 0E source | measured on inputs, A |
+| Its limits | Threshold −72 to +18 dB, depth 0 to 60 dB, attack 20 to 600 ms, hold 40 ms to 10 s, release 250 ms to 5 s. It starts at −36 dB, 20 dB, 275, 200 and 800 ms | measured, A |
+| Its source | 0 none, 1 to 32 the inputs, 33 to 38 ST1 L to ST3 R, 39 to 46 the FX returns, 47 to 56 mix 1 to 10, 57 and 58 LR before the fader, 59 and 60 LR, 61 L+R before the fader, 62 L+R, 63 to 70 the groups, 71 to 74 the matrices, 83 and 84 PAFL. 75 to 82 were never seen, so OpenFOH doesn't send them. Those between the ones A saw on the screen are filled in by their order | measured in part, A |
 | Ducker or insert | Byte 38. `F7 47 47 06 00 <input> 00 <0 insert, 1 ducker> 00` | measured, A |
-| Load an effect preset | `F7 11 11 09 00 <unit> 00 <preset>`, 0 to 82 | measured, A |
+| Load an effect preset | `F7 11 11 09 00 <unit> 00 <preset>`, 0 to 82: the maker's presets in the desk's own order, from "ADT 2Trk Vox" to "Phaser Spatial". The list is in `src/desk/quoldside.rs`. The firmware has the same message (FW) | measured, A: 23 of them |
 | One setting of an effect | `F7 1A 1A 06 00 <unit> <setting> <value>` | measured, A |
 | Which effect is loaded | In the state at 11574 + 74 × unit (decimal): the preset's name, 20 bytes, then its settings. The byte before the name is the kind of effect | measured, A |
 | Fader | `F7 04 04 07 04 <strip> 00 <value>`. 00 is input 1. The desk reports it with 0A instead of 07 | measured on one input of a Qu-16, C |
@@ -223,18 +225,18 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 - `7F 04 02 00 00 01` ("I am Qu-Pad") isn't needed for any of this, and can push another client out. Don't send it.
 - The places in the state are A's, on a Qu-SB with 1.97. Another model or firmware can differ, so before anything is shown or sent, the length and every value must be checked for being possible.
 
-**What it could bring here**, best first. The first two are built, the rest isn't.
+**What it could bring here**, best first. The first four are built, the rest isn't.
 
 | | Verdict |
 |---|---|
 | Stereo links shown | **Built**, only tried with a pretend desk: MIDI can't tell them |
 | Scene names shown | **Built**, only tried with a pretend desk. Loading stays with MIDI |
-| Ducker | Possible, with everything measured. On inputs only: ST1 to ST3 and linked pairs weren't tried |
-| Loading effect presets | Possible, with a question first, because the unit's settings are lost. The effect's own settings are a larger job, each kind has others |
+| Ducker | **Built**, only tried with a pretend desk. On single inputs only: ST1 to ST3 and linked pairs weren't tried by A, so the page doesn't offer it there. An input whose numbers are outside the limits shows no ducker |
+| Loading effect presets | **Built**, only tried with a pretend desk, on the Effects page, with a question first, because the unit's settings are lost. A unit that holds something else than one of the maker's presets, like one of the user's, shows as "Another effect". The effect's own settings are a larger job, each kind has others |
 | Making and breaking links | Later, with a warning about the copying |
 | Storing, naming and clearing scenes | Last, because of the unknown neighbour |
 
-It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`. The state and the names are read about every 2 seconds, as A does. The desk takes up to 8 of them (**reported**, FW).
+It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`. The state and the names are read every 1.5 seconds. The desk takes up to 8 of them (**reported**, FW).
 
 ## For the first person with a real one
 
@@ -245,3 +247,4 @@ It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`
 5. Move a fader here and look at the desk, and the other way round.
 6. An input on dSNAKE: does the page name the right socket? Then patch it to another socket at the desk while connected: the page must show the new one before you touch 48 V. Only then try 48 V, with nothing plugged in.
 7. Load a scene from the page and from the desk.
+8. On a spare input, with the speakers off: does its ducker here show what the desk's screen shows? Change the depth here and look at the desk. Then load an effect preset into a unit nobody uses, and compare its name on the desk.

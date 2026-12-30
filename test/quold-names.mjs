@@ -31,7 +31,7 @@ export function everything(S) {
     if (S.hasPan(s)) add(`${mix}/pan`, S.pan);
     for (const m of S.mainsOf(s) ?? []) { add(`${b}/${m.level}`, S.level); add(`${b}/${m.on}`, TOGGLE); add(`${b}/${m.pan}`, S.pan); }
     for (const t of S.targetsOf(s) ?? []) { const o = S.sendOf(s, t); add(o.level, S.level); add(o.on, TOGGLE); add(o.tap[0], o.tap[2]); if (o.pan) add(o.pan[0], S.pan); }
-    for (const [a, , spec] of [...(from?.source ?? []), ...(from?.pre ?? []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s), ...S.extrasFor(s).flatMap(([, list]) => list)]) if (a !== 'preamp/pad') add(`${b}/${a}`, spec);
+    for (const [a, , spec] of [...(from?.source ?? []), ...(from?.pre ?? []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s), ...S.extrasFor(s).flatMap(([, list]) => list)]) if (a !== 'preamp/pad' && !a.startsWith('duck/')) add(`${b}/${a}`, spec); // the ducker isn't MIDI: quoldside-bridge.test.mjs has it
     if (S.eqBands(s)) add(`${b}/eq/on`, TOGGLE);
     for (let i = 1; i <= S.eqBands(s); i++) for (const [p, , spec] of S.eqBand(s, i)) add(`${b}/eq/${i}/${p}`, spec);
     if (groups.mute) add(`${b}/grp/mute`, TOGGLE);
