@@ -435,6 +435,21 @@ test('another effect starts with its own settings, also in the racks with two di
   page.goOffline('');
 });
 
+test('the drawn panels of the WING and the SQ have all controls, and still say so if nobody tried an effect', () => {
+  page.media.matches = true;
+  for (const desk of ['WING', 'SQ']) {
+    page.goOffline(desk);
+    for (const [i, code] of S.effectsFor(1).entries()) {
+      page.set('/fx/1/type', i);
+      page.go({ ...HOME, page: 'Effects', fx: 1 });
+      assert.equal(!!page.main.querySelector('.laid'), !['w-NONE', 'w-EXT', 'w-GEQ', 'none', 'other'].includes(code), code);
+      assert.equal(/Not tried on a real desk/.test(page.main.textContent), !!S.EFFECTS[code][3], code);
+      assert.ok(S.EFFECTS[code][1].every((_, k) => page.subs.has(S.parOf(1, code, k))), code);
+    }
+  }
+  page.goOffline('');
+});
+
 test('every effect of the SQ has all its controls, only the bands it has, and says so if nobody tried it', () => {
   page.goOffline('SQ');
   page.media.matches = false;

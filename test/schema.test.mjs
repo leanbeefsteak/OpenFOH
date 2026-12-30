@@ -164,22 +164,40 @@ test('offline mode starts every setting at a value its control can show', () => 
   set.set('/ch/01/config/source', 12); assert.equal(X.socket(amp(0)), 'Local 12');
 });
 
-test('every control of an effect has its place on the front panel', () => {
+for (const family of ['x32', 'xair', 'wing', 'sq']) test(`${family}: every control of an effect has its place on the front panel`, () => {
+  S.use(family, '');
+  try { places(); } finally { S.use('x32', ''); }
+});
+function places() {
   for (const code of Object.keys(S.EFFECTS)) {
     const p = P.panelOf(code);
-    if (!p) { assert.equal(S.lookOf(code)[1], 'bands', code); continue; }
+    if (!p) { assert.ok(S.lookOf(code)[1] === 'bands' || ['w-NONE', 'w-EXT', 'none', 'other'].includes(code), code); continue; }
+    if (p.tabs) {
+      const list = S.EFFECTS[code][1];
+      assert.deepEqual([...new Set(p.tabs.flatMap((t) => t.at.map(([i]) => i)))].sort((a, b) => a - b), [...list.keys()], code);
+      for (const t of p.tabs) fits(`${code} ${t.title}`, t, list);
+      continue;
+    }
     const sides = p.twice ? S.sidesOf(code).map(([, l]) => l.map(([, name, spec]) => [name, spec])) : [S.EFFECTS[code][1]];
     assert.equal(sides.length, p.twice ? 2 : 1, code);
     for (const list of sides) {
       assert.deepEqual([...new Set(p.at.map(([i]) => i))].sort((a, b) => a - b), [...(p.pages ? Array(p.pages) : list).keys()], code);
-      for (const at of p.at) {
-        const { id, k, x, y } = P.placed(p, at), [name, spec] = list[id];
-        assert.ok(x > 0 && x < 560 && y > 0 && y < p.h, `${code} ${name} is off the panel`);
-        assert.equal(spec.kind, { fader: 'num', read: 'num', led: 'toggle', keys: 'enum', col: 'enum' }[k] ?? (spec.kind === 'enum' ? 'enum' : 'num'), `${code} ${name}`);
-      }
+      fits(code, p, list);
     }
   }
-});
+}
+/** Controls are on the plate and of the right kind, and no name runs into its neighbour's. A letter is about 3.4 wide. */
+function fits(code, p, list) {
+  const words = [];
+  for (const at of p.at) {
+    const c = P.placed(p, at), { id, k, x, y } = c, [name, spec] = list[id], label = P.nameOn(p, c, name), half = label.length * 1.7;
+    assert.ok(x > 0 && x < 560 && y > 0 && y < p.h, `${code} ${name} is off the panel`);
+    assert.equal(spec.kind, { fader: 'num', read: 'num', led: 'toggle', keys: 'enum', col: 'enum' }[k] ?? (spec.kind === 'enum' ? 'enum' : 'num'), `${code} ${name}`);
+    if (c.side || !label || p.pages) continue;
+    for (const o of words) assert.ok(Math.abs(o.y - y - c.l) > 5 || Math.abs(o.x - x) > o.half + half - 2, `${code}: ${label} runs into ${o.label}`);
+    words.push({ label, x, y: y + c.l, half });
+  }
+}
 
 test('tap tempo', () => {
   const after = (...times) => S.beat(times.reduce(S.addTap, []));

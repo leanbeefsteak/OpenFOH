@@ -31,7 +31,7 @@ Shared by every family. Don't change these for one desk:
 | `src/desk/osc.rs` | OSC messages, for desks that speak OSC |
 | `ui/schema.js` | What the tables hold, with a comment on every name. Also `FAMILIES`, the mixer menu `BRANDS`, and helpers |
 | `ui/specs.js` | Building blocks for settings: `lin`, `log`, `pick`, `toggle`, `level`, `pan` |
-| `ui/effects.js`, `ui/panels.js` | The X32 and X Air effects, and our own drawings of effects |
+| `ui/effects.js`, `ui/panels.js` | The X32 and X Air effects, and our own drawings of the effects of every family. `unit` and `tabs` in `ui/panels.js` make a new front panel from boxes of controls; without one, an effect only shows its name and the simple layout |
 | `ui/consoles.js` | Our own small drawing of each series for the mixer menu |
 | `ui/app.js` | Draws the screens from the tables. Knows no family |
 | `test/dom.mjs` | Just enough of a browser to draw every screen in Node, with no window |

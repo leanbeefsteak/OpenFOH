@@ -93,7 +93,7 @@ export const KINDS = {
 const LOOKS = {
   cream: ['pages', 'HALL AMBI RPLT ROOM CHAM'], night: ['faders', 'VREV'], silver: ['faders', 'LIM'], navy: ['screen', 'VRM'], blue: ['screen', 'PLAT D/RV CR/R FL/R PIT'], green: ['screen', 'GATE RVRS DLY D/CR D/FL MODD'],
   carbon: ['', '3TAP 4TAP PIT2'], sky: ['', 'CRS'], violet: ['', 'FLNG'], leaf: ['', 'PHAS'], mint: ['', 'PAN'], wood: ['', 'ROTA'], coal: ['', 'DIMC'], petrol: ['', 'FILT'], brick: ['', 'SUB'],
-  slate: ['bands', 'GEQ2 GEQ TEQ2 TEQ'], teal: ['', 'P1A P1A2 PQ5 PQ5S'], ivory: ['', 'DES2 DES'], royal: ['', 'WAVD'], multi: ['', 'CMB CMB2'], valve: ['needle', 'FAC FAC1M FAC2'], chrome: ['needle', 'LEC LEC2'], black: ['needle', 'ULC ULC2'],
+  slate: ['bands', 'GEQ2 GEQ TEQ2 TEQ w-GEQ'], teal: ['', 'P1A P1A2 PQ5 PQ5S'], ivory: ['', 'DES2 DES'], royal: ['', 'WAVD'], multi: ['', 'CMB CMB2'], valve: ['needle', 'FAC FAC1M FAC2'], chrome: ['needle', 'LEC LEC2'], black: ['needle', 'ULC ULC2'],
   gold: ['', 'ENH2 ENH'], steel: ['', 'EXC2 EXC'], white: ['', 'IMG EDI'], red: ['', 'SON'], rose: ['', 'DRV2 DRV'], amp: ['', 'AMP2 AMP'],
 };
 /** [look, what it has] */

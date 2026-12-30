@@ -316,6 +316,7 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
     radial-gradient(circle, #111 0 3px, #777 3.5px 5px, transparent 5.5px) 0 100% / 26px 40px no-repeat, radial-gradient(circle, #111 0 3px, #777 3.5px 5px, transparent 5.5px) 100% 100% / 26px 40px no-repeat, linear-gradient(var(--light), var(--plate) 55%); }
 .front :focus-visible { outline-color: currentColor; }
 .brand { display: grid; gap: .7rem; min-width: 0; }
+.front p.dim { color: inherit; }
 .front h2 { margin: 0; color: var(--ink); font-size: 1.45rem; line-height: 1.05; font-weight: 700; letter-spacing: .01em; }
 .front .glass { padding: .5rem; border: 3px solid #0009; border-radius: 5px; color: var(--glow); display: grid; box-shadow: inset 0 0 14px #000c; }
 .glass svg { height: 46px; width: 100%; } .glass b { font-size: 1.25rem; font-weight: 600; }
@@ -378,9 +379,10 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .shades { position: absolute; width: 0; height: 0; }
 .face text, .laid text { font-family: inherit; } .digits { font-family: Consolas, "Courier New", monospace !important; letter-spacing: .04em; }
 .cap-black { --cap1: #55585e; --cap2: #0c0d0e; --mark: #fff; } .cap-teal { --cap1: #4f9a97; --cap2: #0d3a3b; --mark: #fff; } .cap-silver { --cap1: #f4f5f6; --cap2: #7c8086; --mark: #17191c; }
-.cap-white { --cap1: #fff; --cap2: #b9bcc0; --mark: #17191c; } .cap-ring { --cap1: #3b3d41; --cap2: #1b1c1e; --mark: #fff; } .cap-scallop { --cap1: #4a4d50; --cap2: #121314; --mark: #fff; } .cap-redcap { --cap1: #ff5a4c; --cap2: #8d120b; }
+.cap-white { --cap1: #fff; --cap2: #b9bcc0; --mark: #17191c; } .cap-ring { --cap1: #3b3d41; --cap2: #1b1c1e; --mark: #fff; } .cap-scallop { --cap1: #4a4d50; --cap2: #121314; --mark: #fff; } .cap-red { --cap1: #f0574c; --cap2: #7d1009; --mark: #fff; } .cap-blue { --cap1: #4f7cf0; --cap2: #10226e; --mark: #fff; } .cap-sky { --cap1: #5fd0f0; --cap2: #0f5a80; --mark: #fff; } .cap-green { --cap1: #4fc26a; --cap2: #0c4a1c; --mark: #fff; }
+.cap-orange { --cap1: #ff9a4c; --cap2: #9a3a08; --mark: #fff; } .cap-yellow { --cap1: #fff07a; --cap2: #b08a10; --mark: #17191c; } .cap-purple { --cap1: #a97be6; --cap2: #3c1670; --mark: #fff; } .cap-redcap { --cap1: #ff5a4c; --cap2: #8d120b; }
 .face circle[class] { fill: color-mix(in srgb, var(--cap1) 45%, var(--cap2)); stroke: #000; } .face .cap-ring { stroke: #e4e6e8; stroke-width: 2; } .face path[class] { stroke: var(--mark, #fff); stroke-width: 2; }
-.mark-silver, .mark-white { --mark: #17191c; }
+.mark-silver, .mark-white, .mark-yellow { --mark: #17191c; }
 .hardware { margin: auto; width: min(100%, 1500px, (100dvh - 215px) * 3.5); display: grid; gap: .8rem; }
 .laid { container-type: inline-size; position: relative; aspect-ratio: 560 / var(--h); color: var(--ink); border-radius: 4px; box-shadow: 0 6px 24px #000a; }
 .laid[hidden] { display: none; }

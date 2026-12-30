@@ -14,22 +14,22 @@ const title = (x, y, words, size, more = '') => words.split('|').map((w, i) => t
 
 const spread = (ids, x0, step, y, o) => ids.map((id, k) => [id, +(x0 + step * k).toFixed(1), y, o]);
 
-const cream = (tab, glow) => ({
+const cream = (tab, glow, tabs = ['Hall', 'Ambience', 'Plate', 'Room', 'Chamber']) => ({
   h: 155, ink: '#2a2620', pages: 6, glow, cap: 'white',
   at: spread([0, 1, 2, 3, 4, 5], 36, 97.6, 46, { k: 'fader', len: 78, l: -29, v: -18 }),
   art: plate(155, '#f3ead3', 'soft') + '<rect width="560" height="155" fill="url(#middle)"/>' + box(5, 7, 550, 30, 3, '#060707', 'stroke="#3d1613" stroke-width="2"')
     + Array.from({ length: 5 }, (_, i) => line(Array.from({ length: 9 }, (_, k) => `M${56 + i * 97.6} ${51 + k * 8.4}h58`).join(''), '#1b1916', 1.4)).join('')
-    + ['Hall', 'Ambience', 'Plate', 'Room', 'Chamber'].map((t, i) => box(12 + i * 117, 133, 72, 17, 2, t === tab ? '#8d8674' : '#dcd2ba', 'stroke="#a49b85"') + text(48 + i * 117, 145, t.toUpperCase(), 8, `fill="${t === tab ? '#0d0c0a' : '#a89f8a'}" font-weight="700"`)).join(''),
+    + tabs.map((t, i) => box(12 + i * 117, 133, 72, 17, 2, t === tab ? '#8d8674' : '#dcd2ba', 'stroke="#a49b85"') + text(48 + i * 117, 145, t.toUpperCase(), 8, `fill="${t === tab ? '#0d0c0a' : '#a89f8a'}" font-weight="700"`)).join(''),
 });
 const blue = (words, at) => ({
   h: 155, glow: '#4fb7ff', at,
   art: plate(155, '#303236') + box(84, 45, 385, 25, 0, '#12a5d6') + lcd(91, 18, 175, 40, '#07107c', '#4fb7ff', words) + line('M0 79H560', '#08090a', 2) + line('M0 80.6H560', '#55585d', 0.8) + buttons(388, 24, 4, 2, 17, 9) + screws(155),
 });
 const pair = (words, first) => blue(words, [[5, 51, 42], [10, 302, 42], [11, 355, 42], ...spread(first, 51, 50.8, 118), ...spread([6, 7, 8, 9], 355, 51, 118)]);
-const green = (words, ids, x0) => ({
+const green = (words, ids, x0, top = 5, step = 54.8) => ({
   h: 155, art: plate(155, '#1b1c1e') + box(112, 10, 268, 58, 3, '#050505') + lcd(196, 25, 176, 35, '#35d468', '#0b5c28', words) + text(284, 20, 'REVERB', 7, 'font-weight="700" fill="#fff"') + buttons(395, 18, 4, 2, 21, 20) + box(24, 14, 26, 46, 2, 'url(#key)', 'stroke="#000"') + line('M0 76H560', '#000', 2)
     + '<circle cx="518" cy="26" r="7" fill="#050505" stroke="#ddd"/><circle cx="518" cy="52" r="7" fill="#050505" stroke="#ddd"/>' + screws(155),
-  at: [[5, 80, 40], ...spread(ids, x0, 54.8, 116)],
+  at: [[top, 80, 40], ...spread(ids, x0, step, 116)],
 });
 const pedal = (colour, words, at, ink = '#06181f') => ({
   h: 155, at, art: plate(155, colour, 'gloss') + title(3, 72, words, 14, `fill="${ink}"`) + [0, 1, 2, 3].map((i) => box(66, 64 + i * 5.5, 36, i ? 2 : 4, 0, ink) + box(461, 64 + i * 5.5, 96, i ? 2 : 4, 0, ink)).join('') + box(103, 6, 353, 143, 9, '#3f4144', 'stroke="#111" stroke-width="1.5"') + screws(155),
@@ -156,11 +156,154 @@ const PANELS = {
 };
 PANELS.DES = { ...PANELS.DES2, at: [...PANELS.DES2.at.slice(0, 4), [4, 151, 58, { k: 'col', w: 40, l: -24 }], [5, 409, 58, { k: 'col', w: 44, l: -24 }]], art: PANELS.DES2.art.replace('>DUAL<', '>STEREO<') };
 PANELS.ENH2 = { ...PANELS.ENH, at: [[7, 66, 50, { k: 'led', l: 14 }], ...spread([0, 1, 2, 3, 4, 5, 6], 128, 58, 42)], art: PANELS.ENH.art.replace('Stereo enhancer', 'Dual enhancer') };
+// ---- The WING and the SQ ----
+// A panel made of boxes. zones: [x, width, colour, title, options, ...rows of controls]. A control is its index, or [index, options].
+const led = (id, o) => [id, { k: 'led', l: 14, ...o }], keys = (id, w, o) => [id, { k: 'keys', w, l: -14, ...o }], col = (id, w, n, o) => [id, { k: 'col', w, l: -8 * n - 6, ...o }], fade = (id, o) => [id, { k: 'fader', len: 92, l: 104, v: 112, ...o }];
+const MIX = [0, { name: 'Rack mix' }];
+const row = (x, w, y, ids, o) => ids.map((e, i) => { const [id, own] = [].concat(e); return [id, +(x + (w * (i + 0.5)) / ids.length).toFixed(1), y, { ...o, ...own }]; });
+const unit = (colour, zones, { sheen, h = 155, under = '', art = '', ty = 15, ys = [52, 118], one = 84, round = 5, ...more } = {}) => ({
+  h, ...more, at: zones.flatMap(([x, w, , , o, ...rows]) => rows.flatMap((ids, k) => row(x, w, o.y ?? (rows.length > 1 ? ys[k] : one), ids, o.all))),
+  art: plate(h, colour, sheen) + under + zones.map(([x, w, fill, words, o]) => (fill ? box(x, 5, w, h - 10, round, fill, `stroke="${o.edge ?? '#0009'}" stroke-width="1.2"`) : '') + (words ? text(x + w / 2, ty, words, 8, `fill="${o.ink ?? more.ink ?? '#fff'}" font-weight="700"`) : '')).join('') + art + screws(h),
+});
+const cap = (c, o) => ({ all: { cap: c }, ...o });
+const wood = (colour = '#4a2817') => Array.from({ length: 13 }, (_, i) => line(`M0 ${6 + i * 12}Q180 ${i % 3 + 1 + i * 12} 330 ${8 + i * 12}T560 ${5 + i * 12}`, colour, 1.6)).join('');
+/** Pedals on a wooden board, joined by a lead. */
+const board = (...zones) => unit('#5d3620', zones, { under: wood('#3d2212') + line('M0 74H560', '#0a0a0a', 7) + line('M0 73H560', '#4b4d52', 1.5), ty: 147, ys: [40, 104], one: 72, round: 9 });
+/** A guitar amp: its cloth or grille, its controls on a strip above or below, its name on the cloth. */
+const amp = (cloth, weave, strip, ink, words, ids, { top, caps = 'black', name = '#fff', font = 'Georgia,serif' } = {}) => ({
+  h: 155, ink, r: 10, l: -20, v: 19, cap: caps, at: row(16, 528, top ? 38 : 116, ids),
+  art: plate(155, '#141416') + box(8, top ? 72 : 7, 544, 76, 4, cloth) + Array.from({ length: 90 }, (_, i) => line(`M${11 + i * 6} ${top ? 73 : 8}v74`, weave, 1.3)).join('') + Array.from({ length: 12 }, (_, i) => line(`M9 ${(top ? 76 : 11) + i * 6}h542`, weave, 1)).join('')
+    + box(8, top ? 7 : 87, 544, 61, 3, strip, 'stroke="#000"') + box(190, top ? 92 : 27, 180, 36, 4, '#0c0c0d', 'stroke="#c9ccd0" stroke-width=".8"') + text(280, top ? 116 : 51, words, 18, `fill="${name}" font-style="italic" font-weight="700" font-family="${font}"`),
+});
+const reel = (x) => `<circle cx="${x}" cy="28" r="42" fill="#17181a" stroke="#8a8d92"/><circle cx="${x}" cy="28" r="14" fill="#b9bcc0"/>` + [0, 1, 2].map((i) => `<circle cx="${x + Math.cos(i * 2.1) * 27}" cy="${(28 + Math.sin(i * 2.1) * 27).toFixed(1)}" r="8" fill="#3a3c40"/>`).join('');
+
+// The EQs are on a panel of their own and in a channel strip, where they start o places later.
+const soul = (o, first, last) => [
+  [22, 98, '#4a4c50', 'LOW', cap('silver'), [2 + o, 3 + o], [first]], [124, 146, '#4a4c50', 'LOW MID', cap('blue'), [4 + o, 7 + o], [6 + o, led(5 + o)]],
+  [274, 146, '#4a4c50', 'HIGH MID', cap('green'), [8 + o, 11 + o], [10 + o, led(9 + o)]], [424, 114, '#4a4c50', 'HIGH', cap('purple'), [12 + o, 13 + o], last]];
+const even88 = (o, first, last) => [
+  [22, 128, '#25292c', 'LOW', cap('black'), [2 + o, 3 + o], [[4 + o, { name: 'Q' }], [5 + o, { name: 'Type' }]]], [154, 98, '#25292c', 'LOW MID', cap('sky'), [6 + o, 7 + o], [8 + o]], [256, 98, '#25292c', 'HIGH MID', cap('blue'), [9 + o, 10 + o], [11 + o]],
+  [358, 116, '#25292c', 'HIGH', cap('green'), [12 + o, 13 + o], [[14 + o, { name: 'Q' }], [15 + o, { name: 'Type' }]]], [478, 60, '#25292c', '', cap('silver'), first, last]];
+const even84 = (o, first, last) => [
+  [22, 76, '', '', cap('red', { all: { cap: 'red', r: 17, l: -30, v: 27 } }), [2 + o]], [102, 108, '#2b3036', 'LOW', cap('sky'), [3 + o, 4 + o]], [214, 150, '#2b3036', 'MID', cap('sky'), [5 + o, 6 + o, 7 + o]], [368, 108, '#2b3036', 'HIGH', cap('sky'), [8 + o, 9 + o]], [480, 58, '#2b3036', '', cap('silver'), first, last]];
+const pulsar = (o, end) => [
+  [22, 276, '#46565c', 'EQ1', {}, [led(2 + o, { name: 'On' }), 3 + o, 4 + o, 7 + o, 9 + o], [5 + o, 6 + o, 8 + o, 10 + o]],
+  [302, end ? 236 : 178, '#46565c', 'EQ5', {}, [led(11 + o, { name: 'On' }), 12 + o, 14 + o, 16 + o], [13 + o, 15 + o, 17 + o]], ...(end ? [] : [[484, 54, '', '', cap('silver'), [1], [MIX]]])];
+const mach = (o, last) => [[22, 408, '', '', {}, [[2 + o, { cap: 'black' }], [3 + o, { cap: 'sky' }], [4 + o, { cap: 'green' }], [5 + o, { cap: 'red' }], [6 + o, { cap: 'orange' }], [7 + o, { cap: 'yellow' }]]], [434, 104, '', '', cap('blue'), [8 + o], last]];
+const ultra = (o, p, first, last) => [
+  [22, 170, '#d9a95c', 'STEREO AND MONO', {}, [1 + o, 3 + o, 2 + o], [4 + o, 5 + o]], [196, 268, '#d9a95c', 'BASS, MID AND HIGH', cap('white'), [6 + o, 7 + o, 8 + o], [10 + p, 11 + p, 12 + p]], [468, 70, '#d9a95c', '', {}, first, last]];
+const limit = (o, first, last) => [
+  [22, 210, '#b4b8bd', '', cap('white', { all: { cap: 'white', r: 17, l: -30, v: 28 } }), [1 + o, 2 + o, 3 + o]], [236, 210, '#b4b8bd', '', cap('white'), [4 + o, 6 + o, 7 + o]], [450, 88, '#b4b8bd', '', cap('white'), first, last]];
+const DARK = { ink: '#141517' };
+const twins = (zones) => unit('#1a2430', zones, { under: box(12, 2, 536, 151, 4, '#0b0c0e'), l: -25 });
+const lilac = (ids) => [446, 100, '#8f74d6', 'FILTER', { ink: '#150a33' }, ...ids];
+
+const smr = (words, gone = []) => {
+  const at = (ids) => ids.filter((i) => !gone.includes(i)).map((i) => i - gone.filter((g) => g < i).length), dim = '#36184f', o = { edge: '#8d63b5' };
+  const brand = (...rows) => [22, 150, dim, words, { ...o, y: 116 }, ...rows], make = (...zones) => unit('#4b1f6b', zones, { cap: 'black', ink: '#eadcf7', art: zones[0][3] === words ? text(97, 66, 'SMR', 40, 'fill="#d9c2ee" font-weight="700"') : '' });
+  return { tabs: [['Reverb', make(brand(at([0, 1])), [176, 362, dim, 'DECAY', o, at([2, 3, 4, 5]), at([6, 7, 8, 9])])],
+    ['Echoes', make(brand(), [176, 362, dim, 'ECHOES', o, at([10, 11, 12, 13])])],
+    ['Tail', make([22, 150, dim, 'LEVELS', o, at([22, 23])], [176, 362, dim, 'TAIL', o, at([14, 15, 18, 19]), at([20, 21, 16, 17])])]] };
+};
+const TINTS = ['#17606b', '#71306f', '#6b6a1c', '#234f86'];
+/** Bands side by side, then what they share. The desk counts one setting for every band, then the next setting. */
+const multi = (n) => {
+  const of = (k, b) => k * n + b, shared = 4 * n + n - 1, w = 516 / n, after = shared + 5;
+  return { tabs: [['Bands', { ...unit('#24272b', Array.from({ length: n }, (_, b) => [22 + b * w, w - 4, TINTS[b], `BAND ${b + 1}`, {}, [of(0, b), of(3, b), of(2, b)], [after + b, after + n + b, led(of(1, b))]])), cut: /^Band \d / }],
+    ['Shared', unit('#24272b', [[22, 200, '#3a3e44', 'CROSSOVER', {}, Array.from({ length: n - 1 }, (_, i) => 4 * n + i), [shared]], [226, 312, '#3a3e44', 'ALL BANDS', {}, [shared + 1, shared + 2], [led(shared + 3), led(shared + 4)]]])]] };
+};
+
+Object.assign(PANELS, {
+  'w-HALL': cream('Hall', '#ff4a3d'), 'w-ROOM': cream('Room', '#ffb52e'), 'w-CHAMBER': cream('Chamber', '#f1e534'), 'w-PLATE': cream('Plate', '#49e85a'), 'w-AMBI': cream('Ambience', '#38e0ea'), 'w-CONCERT': cream('Concert', '#c78bff', ['Hall', 'Ambience', 'Plate', 'Room', 'Concert']),
+  'w-V-ROOM': { ...PANELS.VRM, at: [...[[1, 2, 4, 5], [6, 7, 8, 9], [11, 12, 14, 0]].flatMap((l, c) => l.map((id, k) => [id, [172, 385, 487][c], 24 + 35 * k, { k: 'read' }])), [3, 278, 74, { r: 28, cap: 'silver', l: -48, v: 41 }], [10, 257, 133, { k: 'led', l: 12 }], [13, 299, 133, { k: 'led', l: 12 }]] },
+  'w-V-REV': { ...PANELS.VREV, at: [...[[1], [2], [3, 'Low mult.'], [4, 'High mult.'], [5], [6], [7], [0]].map(([i, name], k) => [i, [108, 150, 212, 250, 316, 354, 420, 458][k], 30, { k: 'fader', len: 92, l: 102, v: 111, name, cap: k ? 'silver' : 'redcap' }]), [9, 42, 42, { k: 'led', l: 13 }], [8, 42, 90, { k: 'col', w: 38, l: -19 }]] },
+  'w-V-PLATE': { h: 155, ...DARK, cap: 'scallop', needle: [398, 30, 100], at: [[1, 52, 24, { k: 'fader', len: 92, l: -14, v: 104, cap: 'silver' }], [3, 106, 24, { k: 'fader', len: 92, l: -14, v: 104, cap: 'silver' }], [4, 176, 78], [2, 280, 76, { r: 30, l: -46, v: 43 }], [0, 522, 78]], art: plate(155, '#b9bcc0', 'brush') + frame(24, 5, 110, 143) + title(400, 122, 'Vintage plate', 14, 'fill="#141517" font-style="italic"') + screws(155) },
+  'w-GATED': green('GATED', [1, 2, 3, 4, 5, 6, 7, 8, 9], 62, 0, 55.5), 'w-REVERSE': green('REVERSE', [1, 2, 3, 4, 5, 6, 7, 8], 80, 0),
+  'w-DEL/REV': blue('DELAY + REVERB', [[0, 51, 42], [10, 302, 42, { name: 'Low cut' }], [11, 355, 42, { name: 'To reverb' }], ...spread([1, 2, 3, 4], 51, 50.8, 118), [5, 254, 118, { name: 'To reverb' }], ...spread([6, 7, 8, 9], 355, 51, 118)]),
+  'w-BPLATE': blue('BLUE PLATE', [[0, 53, 40], ...spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 53, 45.6, 118)]),
+  'w-PITCH': blue('STEREO PITCH', [[0, 53, 40, { name: 'Rack mix' }], ...spread([1, 2, 3, 4, 5, 6], 98, 72, 118)]),
+  'w-D-PITCH': { ...PANELS.PIT2, at: [[11, 55, 62], [12, 55, 118], [0, 502, 78], ...spread([1, 2, 3, 4, 5], 134, 73, 33), ...spread([6, 7, 8, 9, 10], 134, 73, 105)] },
+  'w-VSS3': { tabs: [['Early', 'EARLY REFLECTIONS', [1, 2, 3, 4], [5, 6, 7, 8]], ['Reverb', 'REVERB', [9, 10, 11, 12], [13, 14, 15, 0]], ['Tail', 'DECAY AND MODULATION', [16, 17, 18, 19, 20, 24, 25], [21, 22, 23, 26, 27, 28, 29]]].map(([t, words, ...rows]) => [t, unit('#a9acb0', [[22, 516, '#c9ccd0', words, { edge: '#6d7075' }, ...rows]], { ...DARK, sheen: 'brush', cap: 'black' })]) },
+  'w-SHIMMER': board([14, 112, '#7a1d6e', 'SHIMMER', cap('black'), [7], [8]], [150, 260, '#1f3fa8', 'REVERB', cap('silver'), [1, 2, 3], [6, 0]], lilac([[4], [5]])),
+  'w-SPRING': unit('#e4e4de', [[60, 440, '', '', { y: 108 }, [1, 2, 3, 4, 0]]], { ...DARK, cap: 'white', r: 14, l: -28, v: 25, under: box(0, 0, 40, 155, 0, '#6b3a20') + box(520, 0, 40, 155, 0, '#6b3a20') + box(70, 12, 420, 48, 3, '#07140a', 'stroke="#3b3d40" stroke-width="2"') + [26, 46].map((y) => line(`M84 ${y}${'q3 -12 6 0t6 0'.repeat(33)}`, '#3fd06a', 1)).join('') }),
+  'w-DIMCRS': { ...PANELS.DIMC, at: [[5, 82, 24, { k: 'col', w: 40, l: 24 }], [6, 82, 68, { k: 'led', l: 13 }], ...[1, 2, 3, 4].map((id, k) => [id, 164 + 34 * k, 34, { k: 'led', big: true, l: 20 }]), [0, 489, 48]] },
+  'w-CHORUS': board([14, 122, '#2a62b8', 'MODULATOR', cap('silver'), [11, 3], [4, 10]], [160, 262, '#2fb9c9', 'CHORUS', { ink: '#04272c' }, [6, 7, 8], [9, 5, MIX]], lilac([[1], [2]])),
+  'w-FLANGER': board([14, 122, '#1f7a48', 'SWEEP', {}, [11, 10], [12]], [160, 262, '#c98f12', 'FLANGER', cap('white'), [6, 7, 5, 3], [8, 9, MIX, 4]], lilac([[1], [2]])),
+  'w-ST-DL': unit('#1f7d38', [[22, 120, '#17632b', 'DELAY', { all: { r: 20, l: -34, v: 31 } }, [1]], [146, 150, '#17632b', 'PATTERN', {}, [2, 3], [4, 5]], [300, 126, '#17632b', 'FEEDBACK', {}, [6], [7, 8]], [430, 108, '#17632b', 'FILTER', {}, [9, 10], [0]]]),
+  'w-TAP-DL': unit('#2b2c2f', [[22, 170, '#1d1e20', 'TAPS', cap('orange'), [1, 2], [4, 5]], [196, 170, '#1d1e20', 'SHAPE', cap('yellow'), [3, 8], [6, 7]], [370, 168, '#1d1e20', 'FILTER', cap('black'), [9, 10], [0]]]),
+  'w-TAPE-DL': unit('#c4c7ca', [[30, 170, '', '', {}, [1, 2]], [360, 170, '', '', {}, [3, 4]], [200, 160, '', '', { y: 116 }, [0]]], { cap: 'silver', r: 16, l: -29, v: 27, needle: [228, 26, 104], under: box(14, 18, 532, 130, 5, '#1c3326', 'stroke="#0b140f" stroke-width="2"') + title(24, 13, 'TAPE DELAY', 9, 'fill="#1b1c1e"') }),
+  'w-OILCAN': unit('#d2d3d0', [[50, 460, '', '', { y: 100 }, [1, 2, 3, 4, 0]]], { ...DARK, cap: 'ring', r: 17, l: -31, v: 28, under: box(0, 0, 34, 155, 0, '#5b2e1a') + box(526, 0, 34, 155, 0, '#5b2e1a') + box(196, 10, 168, 34, 3, '#141517') + text(280, 33, 'OIL · CAN', 17, 'fill="#eceae4" font-weight="700" letter-spacing="3"') }),
+  'w-BBD-DL': board([170, 330, '#a51fd0', 'BUCKET BRIGADE DELAY', { all: { r: 17, l: -31, v: 28 } }, [1, 2, 0]]),
+  'w-PIA': unit('#17262b', [[70, 360, '#101c20', '', { y: 18, all: { cap: 'silver' } }, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => fade(i))], [440, 98, '#101c20', '', cap('blue'), [2, 1], [MIX]]], { under: title(26, 26, 'PIA|560', 13, 'fill="#59b8ea"') }),
+  'w-DOUBLE': unit('#232527', [[60, 440, '', '', { y: 90 }, [[1, { cap: 'orange' }], 2, 3, MIX]]], { cap: 'ring', r: 19, l: -34, v: 31, ink: '#f0a040', under: box(0, 0, 560, 34, 0, '#3a4650') + box(0, 0, 34, 34, 0, '#ee7d44') + title(44, 23, 'DOUBLE VOCAL', 14, 'fill="#e8e8e4" font-weight="400"') }),
+  'w-PCORR': { h: 155, ink: '#a9dfe2', cap: 'ring', at: [...row(50, 460, 48, [1, 2, 3, 0], { r: 16, l: -29, v: 27 }), ...row(20, 520, 118, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], { k: 'led', big: true, l: 20 })], art: plate(155, '#15282b') + line('M0 8Q280 -6 560 8M0 92H560', '#2f8f96', 2) + screws(155) },
+  'w-LIMITER': unit('#d3d6d9', limit(0, [led(5)], [0]), { ...DARK, sheen: 'brush' }),
+  'w-DE-S2': { ...PANELS.DES2, at: [[1, 92, 49], [2, 210, 49], [3, 350, 49], [4, 468, 49], [5, 151, 58, { k: 'col', w: 40, l: -24 }], [6, 409, 58, { k: 'col', w: 40, l: -24 }], [0, 280, 46, { r: 11, l: -20, v: 18, dark: true }]], art: PANELS.DES2.art.split('<text')[0] + text(280, 86, 'DE-ESSER', 8, 'fill="#111" font-weight="700"') },
+  'w-ENHANCE': unit('#a8742a', ultra(0, 0, [led(9)], [0]), { ink: '#241a06' }),
+  'w-EXCITER': { ...PANELS.EXC, cap: 'green', at: [[7, 86, 52, { k: 'led', l: 14 }], ...spread([1, 2, 3, 4, 5, 6], 140, 58, 50), [0, 500, 50, { name: 'Rack mix', cap: 'black' }]] },
+  'w-P-BASS': unit('#161b40', [[40, 480, '', '', { y: 116 }, [1, 2, 3, led(4), 0]]], { cap: 'silver', r: 14, l: -27, v: 25, needle: [228, 8, 104], under: wood('#0f1330') + title(30, 40, 'PSYCHO BASS', 15, 'fill="#8fa2ff" font-weight="400"') }),
+  'w-ROTARY': { ...PANELS.ROTA, at: [...row(108, 344, 52, [2, 3, 4, 5, 6, MIX]), [1, 178, 120, { k: 'keys', w: 112, l: -15 }], [7, 306, 116, { name: 'Drum accel.' }], [8, 390, 116, { name: 'Horn accel.' }]] },
+  'w-PHASER': twins([[20, 236, '#3a6ea8', 'PHASER', cap('silver'), [1, 4, 5, 10], [11, 12, MIX]], [260, 108, '#6e7378', 'WAVE', {}, [2], [3]], [372, 168, '#b5714c', 'ENVELOPE', {}, [6, 7], [8, 9]]]),
+  'w-PANNER': twins([[20, 236, '#74787c', 'TREMOLO', cap('silver'), [6, 9], [0]], [260, 108, '#5a5e63', 'WAVE', {}, [7], [8]], [372, 168, '#b5714c', 'ENVELOPE', {}, [4, 5], [1, 2, 3]]]),
+  'w-TAPE': unit('#d5d2c8', [[40, 480, '', '', { y: 116 }, [1, 2, led(3), led(4), 5, 0]]], { ...DARK, needle: [234, 8, 92], under: box(0, 0, 560, 74, 0, '#8d9095') + reel(110) + reel(450) }),
+  'w-MOOD': { ...PANELS.FILT, at: [...row(27, 422, 47, [1, 4, 2, 5, 6, 11, 12], { dark: true }), ...row(27, 422, 118, [7, 8, 9, 13, 14, 10, MIX], { dark: true }), [3, 505, 90, { k: 'keys', w: 56, l: 13 }]] },
+  'w-SUB': board([120, 320, '#7a2f22', 'SUB OCTAVER', { all: { r: 15, l: -28, v: 26 } }, [1, 2, 3, 0]]),
+  'w-SUB-M': unit('#5b6b78', [[24, 300, '#46545f', '', { y: 18, all: { cap: 'silver' } }, [3, 4, 5, 6, 7].map((i) => fade(i))], [330, 208, '', '', cap('white', { y: 100, all: { cap: 'white', r: 16, l: -29, v: 27 } }), [2, 1, MIX]]], { under: title(352, 42, 'Sub monster', 20, 'font-style="italic" fill="#12181d"') }),
+  'w-RACKAMP': board([14, 414, '#4d5140', 'RACK AMP', cap('black', { edge: '#c4cf4a' }), [1, 2, 3, 4, 5], [7, 8, 6, led(9)]], [446, 100, '#2fa03c', 'BLEND', {}, [0]]),
+  'w-UKROCK': amp('#17171a', '#26262b', '#c9a552', '#1f1605', 'UK rock', [1, 2, 3, 4, 5, 6, 7, 8, led(9), 0], { caps: 'silver' }),
+  'w-ANGEL': amp('#2a2c2f', '#6b6f74', '#1c1d1f', '#e8e8e4', 'ANGEL', [1, 2, 3, 4, 5, 6, 7, 8, led(9), led(10), led(11), led(12), 0], { font: 'inherit' }),
+  'w-JAZZC': amp('#22252a', '#4e545c', '#2a3a48', '#e8f0f4', 'Jazz clean', [led(6), 1, 2, 3, 4, 5, led(7), 0], { top: true, caps: 'silver', name: '#9fd0ea', font: 'inherit' }),
+  'w-DELUXE': amp('#8f938f', '#c9ccc6', '#101113', '#f2f2ee', 'Deluxe', [1, 2, 3, 4, 5, led(6), 0], { top: true, caps: 'silver' }),
+  'w-BODY': board([110, 340, '#1c1d20', 'BODY RESONANCE', {}, [[1, { r: 26, l: -40, v: 38, cap: 'scallop' }], 0]]),
+  'w-SOUL': unit('#3b3d40', soul(0, 1, [MIX])),
+  'w-E88': unit('#1a1d1f', even88(0, [1], [MIX])), 'w-E84': unit('#1d2126', even84(0, [1], [MIX]), { sheen: 'brush' }),
+  'w-F110': unit('#1e2c78', [
+    [22, 246, '#a9abae', 'MID BANDS', {}, [led(2, { name: 'On' }), [3, { cap: 'yellow' }], [4, { cap: 'white' }], [5, { cap: 'yellow' }], led(6)], [[7, { cap: 'yellow' }], [8, { cap: 'white' }], [9, { cap: 'yellow' }], led(10)]],
+    [272, 176, '#a9abae', 'SHELVES', {}, [led(11, { name: 'On' }), [12, { cap: 'yellow' }], [13, { cap: 'white' }]], [[14, { cap: 'yellow' }], [15, { cap: 'white' }]]], [452, 86, '#a9abae', 'OUTPUT', {}, [16], [1, MIX]]], DARK),
+  'w-PULSAR': { ...unit('#39474c', pulsar(0)), cut: /^EQ\d / }, 'w-MACH4': unit('#3f93d6', mach(0, [led(9), 1, MIX]), { ink: '#04182a', r: 14, l: -27, v: 25 }),
+  'w-C5-CMB': { ...unit('#a9acb0', [[14, 200, '#2b2d31', 'ALL BANDS', {}, [1, 3, 2, 5, 6], [led(7), led(9), 8, 4, 30, MIX]], ...['#7d2d2d', '#7d5f2d', '#6a4183', '#3b4a8c', '#1f7470'].map((c, b) => [218 + 66 * b, 64, c, `BAND ${b + 1}`, { all: { r: 10 } }, [10 + b, 15 + b], [25 + b, led(20 + b)]])]), cut: /^Band \d / },
+  'w-V-IMG': unit('#8d1230', [[30, 330, '#6f0c24', 'IMAGE', { all: { cap: 'silver', r: 20, l: -34, v: 31 } }, [1, 2, 3]], [366, 164, '#6f0c24', '', {}, [col(4, 46, 2), led(5), 0]]]),
+  'w-SPKMAN': { tabs: [['Speaker', unit('#1c2f4e', [[22, 170, '#142238', 'FILTERS', {}, [1, 2], [3, 4]], [196, 170, '#142238', 'TILT AND PHASE', {}, [5, 6], [7, led(8)]], [370, 168, '#142238', 'PLACE', {}, [9, 10], [0]]], { cap: 'white' })],
+    ['Dynamic EQ', unit('#1c2f4e', [[22, 516, '#142238', 'DYNAMIC EQ', {}, [[11, { k: 'led', l: 14, name: 'On' }], 12, 13, 14, 15], [16, 18, 17, 19, 20]]], { cap: 'white' })], ['Limiter', unit('#1c2f4e', [[22, 516, '#142238', 'LIMITER', {}, [led(21, { name: 'On' }), 22, led(23), 24]]], { cap: 'white' })]] },
+  'w-DEQ3': { tabs: [1, 2, 3].map((b) => { const i = (k) => (b - 1) * 9 + k; return [`Band ${b}`, unit('#4b4d38', [[22, 516, '#33201c', `BAND ${b}`, {}, [i(5), i(7), i(6), i(8), i(9)], [i(1), i(2), i(3), i(4), ...(b > 1 ? [] : [0])]]], { cap: 'white' })]; }) },
+  'w-*EVEN*': { tabs: [['Gate', unit('#5a1614', [[22, 330, '#46100f', 'GATE', cap('red'), [1, 2, 3, 4]], [356, 182, '#46100f', '', {}, [led(7, { name: 'On' }), led(5), led(6)], [MIX]]])], ['EQ', unit('#3a1d63', even88(7, [led(8)], [23]))],
+    ['Comp', unit('#1d5560', [[22, 200, '#164049', 'LIMITER', {}, [led(24, { name: 'On' }), 25], [26, led(27)]], [226, 312, '#164049', 'COMPRESSOR', {}, [led(28, { name: 'On' }), 29, 30], [31, led(32), 33]]])]] },
+  'w-*SOUL*': { tabs: [['Gate', unit('#8d1f5f', [[22, 330, '#6f174b', 'GATE', cap('silver'), [1, 2, 3, 4]], [356, 182, '#6f174b', '', {}, [led(7, { name: 'On' }), led(5)], [6, MIX]]])], ['EQ', unit('#1f5a66', soul(7, 21, [led(8)]))],
+    ['Comp', unit('#4f6b1f', [[22, 330, '#3c5217', 'COMPRESSOR', cap('silver'), [23, 24, 26]], [356, 182, '#3c5217', '', {}, [led(22, { name: 'On' }), led(25), led(27)]]])]] },
+  'w-*VINTAGE*': { tabs: [['Comp', unit('#143a1c', [[22, 220, '#0e2a14', 'COMPRESSOR', { all: { cap: 'green', r: 20, l: -34, v: 31 } }, [1, 2]], [246, 292, '#0e2a14', '', cap('green'), [3, 4, 5], [led(6, { name: 'On' }), MIX]]])], ['EQ', { ...unit('#7c2426', pulsar(5, true)), cut: /^EQ\d / }],
+    ['Limiter', unit('#a9a2d6', [[22, 330, '#8f87c4', 'LIMITER', { all: { cap: 'blue', r: 22, l: -36, v: 33 } }, [23, 24]], [356, 182, '#8f87c4', '', {}, [col(25, 44, 2), led(26, { name: 'On' })]]], DARK)]] },
+  'w-*BUS*': { tabs: [['Warmth', unit('#3a2f16', [[22, 400, '#2b2310', 'WARMTH', cap('yellow'), [1, 2, 3, 4, 5]], [426, 112, '#2b2310', '', {}, [led(6, { name: 'On' })], [MIX]]])], ['EQ', unit('#1d4a26', even84(6, [led(7)], [16]))],
+    ['Comp', unit('#5e1422', [[22, 420, '#470e19', 'COMPRESSOR', cap('purple'), [17, 18, 19, 20, 21]], [446, 92, '#470e19', '', {}, [led(22, { name: 'On' })]]])]] },
+  'w-*MASTER*': { tabs: [['Tape', unit('#a33a3a', [[22, 330, '#8a2e2e', 'TAPE', { all: { cap: 'white', r: 18, l: -32, v: 29 } }, [1, 2, MIX]], [356, 182, '#8a2e2e', '', {}, [led(5, { name: 'On' }), led(3), led(4)]]])], ['EQ', unit('#7d8f7a', mach(4, [led(13)]), { ...DARK, r: 14, l: -27, v: 25 })],
+    ['Enhancer', unit('#a8972a', ultra(13, 12, [led(25, { name: 'On' })], []), { ink: '#241a06' })], ['Limiter', unit('#a9b6cc', limit(25, [led(33, { name: 'On' })], [led(30)]), DARK)]] },
+
+  SMR: smr('SMR REVERB'), SMRH: smr('SMR HALL', [8]), SMRR: smr('SMR ROOM', [8]), SMRE: smr('SMR EMT', [6, 7, 9]),
+  GVRB: unit('#1b1c1e', [[22, 118, '#141516', 'GATED REVERB', { edge: '#e8e8e4' }, [7, 8]], [144, 270, '#141516', 'GATE', { edge: '#e8e8e4', all: { r: 15, l: -28, v: 26 } }, [0, 2, 3, 4]], [418, 120, '#141516', '', { edge: '#e8e8e4' }, [col(1, 34, 3), col(5, 34, 3)], [6]]], { cap: 'silver', ys: [44, 118] }),
+  TAPD: unit('#1d5488', [[22, 116, '#1a4a78', 'INPUT FILTERS', { edge: '#dfe9f2' }, [9, 10]], [142, 240, '', 'STEREO TAP DELAY', {}, [[0, { r: 16, l: -29, v: 27 }], led(2), [1, { r: 16, l: -29, v: 27 }]], [4, 3, 5]], [386, 152, '#1a4a78', 'FEEDBACK', { edge: '#dfe9f2' }, [11, 12, led(8)], [6, 7]]], { sheen: 'brush' }),
+  ADT: unit('#4a4b4d', [[60, 130, '#434446', 'ADT DOUBLER', { edge: '#e8e8e4' }, [keys(0, 84)]], [194, 210, '#434446', 'DOUBLING', { edge: '#e8e8e4', all: { cap: 'red', r: 16, l: -29, v: 27 } }, [1, 2, led(3)]], [408, 92, '#434446', 'AUTO PAN', { edge: '#e8e8e4', all: { r: 12 } }, [[4, { cap: 'red' }]], [[5, { cap: 'blue' }]]]], { under: box(0, 0, 46, 155, 0, '#141516') + box(514, 0, 46, 155, 0, '#141516') }),
+  FLGR: unit('#c3c5c8', [[22, 210, '#a637a0', 'LFO', {}, [keys(0, 110)], [1, [2, { r: 16, l: -28, v: 27 }], 9]], [236, 90, '#a637a0', 'DEPTH', {}, [3], [led(4)]], [330, 208, '#a637a0', 'FLANGER', {}, [[5, { r: 16, l: -28, v: 27 }], 8], [6, 7]]], { sheen: 'brush' }),
+  CHOR: unit('#7accc8', [[22, 180, '#8ad8d4', 'STEREO FIELD', { edge: '#0c2a2a' }, [1, led(4), 5]], [206, 200, '#8ad8d4', 'CHORUS', { edge: '#0c2a2a', all: { cap: 'silver' } }, [[2, { r: 16, l: -28, v: 27 }], [3, { r: 16, l: -28, v: 27 }]], [keys(0, 90), 8]], [410, 128, '#8ad8d4', 'AUTO PAN', { edge: '#0c2a2a', all: { cap: 'silver' } }, [6], [7]]], { ink: '#0c2a2a' }),
+  SYMP: unit('#2a2b2d', [[22, 236, '', '', { y: 116 }, [keys(0, 90), 1, 5]], [262, 276, '', '', {}, [[2, { r: 16, l: -28, v: 27 }], [3, { r: 16, l: -28, v: 27 }], led(4)], [6, 7, 8]]], { sheen: 'brush', under: box(28, 14, 226, 58, 1, '#0d0d0a', 'stroke="#9a9da1" stroke-width="3"') + text(141, 40, 'SYMPHONIC', 19, 'fill="#2fc7ac"') + text(141, 60, 'CHORUS', 16, 'fill="#f4f4f0" font-weight="700"') }),
+  SUBH: unit('#5b5c5e', [[40, 130, '', '', { all: { cap: 'red', r: 17, l: -31, v: 28 }, y: 100 }, [0]], [190, 210, '#505153', 'SUB LEVELS', { edge: '#e8e8e4', all: { cap: 'red', r: 17, l: -31, v: 28 } }, [1, 2]], [404, 134, '#505153', 'UPPER', { edge: '#e8e8e4' }, [[3, { cap: 'blue', r: 17, l: -31, v: 28 }], col(4, 30, 2)]]], { sheen: 'brush', under: title(38, 28, 'Sub|harmonics', 17, 'fill="#ff7a6c" font-weight="400"') }),
+  PHSR: unit('#55585b', [[22, 110, '#494c4f', 'PHASER', { edge: '#d8d8d4' }, [keys(0, 84)], [1]], [136, 190, '#494c4f', 'STAGES', { edge: '#d8d8d4' }, [6, 7], [3]], [330, 208, '#494c4f', 'SWEEP', { edge: '#d8d8d4' }, [[2, { r: 16, l: -28, v: 27 }], [8, { r: 16, l: -28, v: 27 }]], [4, 5, 9]]], { sheen: 'brush', cap: 'silver' }),
+  DSSR: unit('#3c3e41', [[22, 118, '', '', {}, [led(6)]], ...[0, 1].map((s) => [144 + 199 * s, 195, '#4a4d50', `DE-ESSER ${s + 1}`, { edge: '#8d9196' }, [[3 * s, { cap: 'red' }], [3 * s + 1, { cap: 'green' }], 3 * s + 2]])], { sheen: 'brush', r: 16, l: -29, v: 27, under: title(30, 40, 'De-esser', 19, 'fill="#e8e8e4" font-weight="400" font-family="Georgia,serif"') }),
+  BBDL: unit('#2c2c2c', [[22, 130, '#383838', 'FILTER', {}, [5, 6], [3]], [156, 214, '#383838', 'BUCKET BRIGADE', {}, [[0, { cap: 'red' }], led(4), [1, { cap: 'red' }], 16], [13, 12, 14, 15]], [374, 164, '#383838', 'FEEDBACK', {}, [8, 7, 9], [2, 10, 11]]], { cap: 'silver', ink: '#d9cfae' }),
+  SQEC: unit('#1a1b1c', [[30, 130, '', '', { y: 86 }, [0, led(7)]], [164, 110, '', '', { y: 82, all: { r: 23, l: -38, v: 34 } }, [2]], [278, 150, '', '', {}, [4, 5], [1, 3]], [432, 100, '', '', { y: 86, all: { r: 17, l: -31, v: 28 } }, [6]]], { cap: 'silver', ys: [53, 110], under: Array.from({ length: 28 }, (_, i) => line(`M${i * 20} 0l20 155M${i * 20 + 20} 0l-20 155`, '#2b2c2b', 1)).join('') + box(16, 8, 528, 139, 3, '#121314') + box(16, 8, 528, 11, 0, '#c4c7ca') + box(16, 136, 528, 11, 0, '#c4c7ca') + line('M162 24V131M276 24V131M430 24V131', '#6fae3f', 1) + title(28, 145, 'ECHO', 10, 'fill="#17181a"') }),
+  DYEQ: { ...unit('#1b2027', [...[0, 1, 2, 3].map((b) => [14 + 118 * b, 115, TINTS[b], `BAND ${b + 1}`, {}, [4 + b, b, 8 + b], [12 + b, [16 + b, { name: 'Side' }], 20 + b]]), [486, 60, '#2c323b', '', {}, [29], [led(28)]]]), cut: /^Band \d / },
+  MBC4: multi(4), MBC3: multi(3),
+});
+PANELS.DYEQ.at.push(...[0, 1, 2, 3].map((b) => [24 + b, 120 + 118 * b, 13, { k: 'led', name: '' }]));
+
 // Two of the same device: one panel for each side.
 const DOUBLE = { P1A2: 'P1A', PQ5S: 'PQ5', CMB2: 'CMB', FAC1M: 'FAC', FAC2: 'FAC', LEC2: 'LEC', ULC2: 'ULC', ENH2: 'ENH2', EXC2: 'EXC', AMP2: 'AMP', DRV2: 'DRV' };
 
-/** The panel of an effect, or undefined for the graphic EQs. twice: it has a side A and a side B with the same controls. */
-export const panelOf = (code) => { const p = PANELS[DOUBLE[code] ?? code]; return p && { ink: '#eceae4', cap: 'black', r: 12, l: -26, v: 21, glow: '#ddd', more: '', ...p, twice: code in DOUBLE }; };
+const filled = (p, title) => ({ ink: '#eceae4', cap: 'black', r: 12, l: -26, v: 21, glow: '#ddd', more: '', title, ...p });
+/** The panel of an effect, or undefined for the graphic EQs and the empty racks. twice: it has a side A and a side B with the same controls. tabs: it has a panel for each of its parts, and the first one is its picture. */
+export const panelOf = (code) => { const p = PANELS[DOUBLE[code] ?? code]; return p && { ...filled(p.tabs?.[0][1] ?? p, p.tabs?.[0][0]), twice: code in DOUBLE, split: code.startsWith('w-*'), tabs: p.tabs?.map(([t, part]) => filled(part, t)) }; };
+/** The picture of a panel for the rack and the effect list. A channel strip shows a slice of each of its parts. */
+export const faceOf = (p, list) => (!p.split ? plateOf(p) + stillOf(p, list) : p.tabs.map((t, i, { length }) => { const w = 560 / length; return `<svg x="${i * w}" width="${w}" height="155" viewBox="${i * w} 0 ${w} 155">${plateOf(t)}${stillOf(t, list)}</svg>${i ? line(`M${i * w} 0V155`, '#fff', 3) : ''}`; }).join(''));
+/** What a panel calls a control: "Gate range" is only "Range" on the Gate tab. */
+export const nameOn = (p, c, label) => { const s = (label.startsWith(`${p.title} `) ? label.slice(p.title.length + 1) : label).replace(p.cut ?? '', ''); return c.name ?? s[0].toUpperCase() + s.slice(1); };
 /** Picture of an effect that has no drawn panel: its name, and a glyph of 80 × 56 if there is one. */
 export const wordsOf = (name, glyph) => plate(155, '#15171b') + screws(155) + text(280, 26, name.toUpperCase(), 15, 'fill="#8d939c" font-style="italic" font-weight="700"') + (glyph ? `<path d="${glyph}" transform="translate(180 38) scale(2.5 2)" fill="none" stroke="#7fd4ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '');
 /** Picture of a graphic EQ, whose working page is all faders. */
@@ -182,8 +325,8 @@ export const plateOf = (p) => p.art + p.more + p.at.map((c) => placed(p, c)).fil
   `<path d="${Array.from({ length: 11 }, (_, i) => `M${turn(c.x, c.y, i * 27 - 135, c.r + 2.5)}L${turn(c.x, c.y, i * 27 - 135, c.r + 5)}`).join('')}" stroke="${p.ink}" stroke-width=".9" fill="none"/>`).join('');
 /** A still picture of the controls, for the rack and the effect list. list has each control's [name, spec]. */
 export const stillOf = (p, list) => (p.needle ? needleBox(...p.needle) : '') + (p.meters ? [38, 54, 78, 94].map((x) => box(x - 4, 24, 11, 116, 1, '#5a1512')).join('') : '') + p.at.map((c, i) => {
-  const { id, k, x, y, r, cap, len, w, l, name, side, big, dark, glow } = placed(p, c), at = (i * 7) % 5, n = list[id][1].names?.length;
-  const words = text(side ? x + 11 : x, side ? y + 2.4 : y + l + 2.4, name ?? list[id][0], 6.5, `font-weight="600" fill="${dark ? '#06222b' : glow || p.pages ? p.glow : p.ink}"${side ? ' text-anchor="start"' : ''}`);
+  const { id, k, x, y, r, cap, len, w, l, side, big, dark, glow } = placed(p, c), at = (i * 7) % 5, n = list[id][1].names?.length;
+  const words = text(side ? x + 11 : x, side ? y + 2.4 : y + l + 2.4, nameOn(p, placed(p, c), list[id][0]), 6.5, `font-weight="600" fill="${dark ? '#06222b' : glow || p.pages ? p.glow : p.ink}"${side ? ' text-anchor="start"' : ''}`);
   const key = (kx, ky, kw, kh, on) => box(kx - kw / 2, ky - kh / 2, kw, kh, 1.5, 'url(#key)', `stroke="${on ? '#3ecf5a' : '#000'}"`);
   if (k === 'fader') return `${words}${line(`M${x} ${y}V${y + len}`, '#0a0a0a', 3)}${box(x - 12, y + 8 + at * 13, 24, 13, 1.5, cap === 'redcap' ? '#d42a20' : '#d9dbde', 'stroke="#222"')}${line(`M${x - 12} ${y + 14.5 + at * 13}h24`, '#1a1b1d', 1.5)}`;
   if (k === 'read') return `${words}${box(x - 44, y - 10, 88, 20, 3, glow ? 'none' : '#0a0303')}${text(x, y + 4, ['100', '1.41', '51.0', '2.00', '0.50'][at], glow ? 10 : 13, `class="digits" fill="${p.glow}" font-weight="700"`)}`;

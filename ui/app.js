@@ -930,7 +930,7 @@ function shortNames(code) {
 /** Small picture of an effect's front panel. A picture only: nothing on it moves. */
 function face(code) {
   const p = P.panelOf(code), [name, , glyph] = S.EFFECTS[code], el = h('span', { class: 'face', 'aria-hidden': 'true' });
-  el.innerHTML = `<svg viewBox="0 0 560 ${p?.h ?? 155}">${p ? P.plateOf(p) + P.stillOf(p, p.twice ? S.sidesOf(code)[0][1].map(([, ...c]) => c) : shortNames(code)) : glyph === undefined ? P.bandsOf(name) : P.wordsOf(name, GLYPHS[glyph])}</svg>`;
+  el.innerHTML = `<svg viewBox="0 0 560 ${p?.h ?? 155}">${p ? P.faceOf(p, p.twice ? S.sidesOf(code)[0][1].map(([, ...c]) => c) : shortNames(code)) : S.lookOf(code)[1] === 'bands' ? P.bandsOf(name) : P.wordsOf(name, GLYPHS[glyph])}</svg>`;
   return el;
 }
 /** What goes in or comes out of an effect, left and right. */
@@ -1025,8 +1025,8 @@ function front(n, code) {
   if (!S.EFFECTS[code][1].length) return h('p', { class: 'dim' }, code === 'none' ? 'This slot is empty. Effects are loaded at the desk.' : 'Nobody has worked out this effect’s controls yet. Change it at the desk.');
   const knobs = (list) => list.map(([i, label, spec]) => tile(at(i), label, spec)), slides = (list, marks) => list.map(([i, label, spec]) => slide(at(i), label, spec, marks));
   if (has === 'bands') {
-    const parts = sides.map(([side, l]) => h('div', { class: 'geq', 'data-keep': `geq${side}` }, ...slides(l, [15, 10, 5, 0, -5, -10, -15])));
-    return h('div', { class: 'front bands' }, parts.length > 1 ? flip(sides.map(([x]) => `Side ${x}`), parts, 'Side') : null, ...parts);
+    const own = sides.flatMap(([, l]) => l).filter(([, label]) => /^[A-Z]/.test(label) && !label.startsWith('Master')), parts = sides.map(([side, l]) => h('div', { class: 'geq', 'data-keep': `geq${side}` }, ...slides(l.filter((c) => !own.includes(c)), [15, 10, 5, 0, -5, -10, -15])));
+    return h('div', { class: 'front bands' }, own.length ? h('div', { class: 'tiles' }, ...knobs(own)) : null, parts.length > 1 ? flip(sides.map(([x]) => `Side ${x}`), parts, 'Side') : null, ...parts);
   }
   if (has === 'pages') {
     const all = sides[0][1], pages = Array.from({ length: Math.ceil(all.length / 6) }, (_, k) => h('div', { class: 'slides' }, ...slides(all.slice(k * 6, k * 6 + 6))));
@@ -1054,24 +1054,24 @@ function rotary(a, label, spec) {
 }
 /** The front panel drawn like the hardware, for screens wide enough to read it. front() has the same controls for the others. */
 function laid(n, code) {
-  const p = P.panelOf(code), names = shortNames(code), all = S.EFFECTS[code][1].map(([label, spec], i) => [i, label, spec]);
-  const lists = p.twice ? S.sidesOf(code).map(([x, l]) => [`Side ${x}`, l]) : p.pages ? Array.from({ length: Math.ceil(all.length / p.pages) }, (_, k) => [`Page ${k + 1}`, all.slice(k * p.pages, (k + 1) * p.pages)]) : [[S.EFFECTS[code][0], all]];
-  const put = (c, [i, label, spec]) => {
+  const p = P.panelOf(code), names = shortNames(code), note = S.EFFECTS[code][3], all = S.EFFECTS[code][1].map(([label, spec], i) => [i, label, spec]);
+  const lists = p.tabs ? p.tabs.map((t) => [t.title, all, t]) : p.twice ? S.sidesOf(code).map(([x, l]) => [`Side ${x}`, l]) : p.pages ? Array.from({ length: Math.ceil(all.length / p.pages) }, (_, k) => [`Page ${k + 1}`, all.slice(k * p.pages, (k + 1) * p.pages)]) : [[S.EFFECTS[code][0], all]];
+  const put = (p, c, [i, label, spec]) => {
     const a = S.parOf(n, code, i), value = h('span', { class: 'value' }, '–');
     if (c.k === 'fader') bind(a, (v) => { value.textContent = S.show(spec, v); });
     return h('div', { class: `ctl ${c.k} cap-${c.cap}${c.side ? ' beside' : ''}${c.big ? ' big' : ''}${c.dark ? ' dark' : ''}${c.glow ? ' glow' : ''}`, style: `--x:${c.x};--y:${c.y};--r:${c.r};--l:${c.l};--at:${c.v};--w:${c.w ?? 0};--len:${c.len ?? 0}` },
-      h('span', { class: 'name' }, c.name ?? names[i][0]),
+      h('span', { class: 'name' }, P.nameOn(p, c, names[i][0])),
       ...(c.k === 'fader' ? [value, fader(a, spec, label)] : [c.k === 'keys' || c.k === 'col' ? choices(a, label, spec.names) : spec.kind === 'num' ? knob(a, spec, label) : spec.kind === 'enum' ? rotary(a, label, spec) : control(a, label, spec)]));
   };
-  const parts = lists.map(([side, list], k) => {
-    const el = h('div', { class: `laid${p.pages ? ' digits' : ''}`, role: 'group', 'aria-label': side, style: `--h:${p.h};--ink:${p.ink};--glow:${p.glow}` });
-    el.innerHTML = `<svg viewBox="0 0 560 ${p.h}" aria-hidden="true">${P.plateOf(p)}</svg>`;
+  const parts = lists.map(([side, list, part = p], k) => {
+    const el = h('div', { class: `laid${p.pages ? ' digits' : ''}`, role: 'group', 'aria-label': side, style: `--h:${part.h};--ink:${part.ink};--glow:${part.glow}` });
+    el.innerHTML = `<svg viewBox="0 0 560 ${part.h}" aria-hidden="true">${P.plateOf(part)}</svg>`;
     if (p.needle) { const [x, y, w] = p.needle; el.append(h('div', { class: 'dialbox', style: `--x:${x};--y:${y};--w:${w}` }, needle(n, p.twice ? k : undefined))); }
     if (p.meters) el.append(h('div', { class: 'ladders' }, ...[0, 1, 2, 3].map((m) => meter(S.fxMeter(n, m)))));
-    el.append(...p.at.filter(([i]) => list[i]).map((c) => put(P.placed(p, c), list[c[0]])));
+    el.append(...part.at.filter(([i]) => list[i]).map((c) => put(part, P.placed(part, c), list[c[0]])));
     return el;
   });
-  return h('section', { class: 'hardware' }, ...parts, h('div', { class: 'under' }, parts.length > 1 ? flip(lists.map(([x]) => x), parts, p.twice ? 'Side' : 'Page') : null, tapper(n, code)));
+  return h('section', { class: 'hardware' }, ...parts, h('div', { class: 'under' }, parts.length > 1 ? flip(lists.map(([x]) => x), parts, p.twice ? 'Side' : p.tabs ? 'Part' : 'Page') : null, tapper(n, code)), note ? h('p', { class: 'dim' }, note) : null);
 }
 const wide = matchMedia('(min-width: 1000px) and (min-height: 560px)');
 wide.onchange = () => view.page === 'Effects' && render();
