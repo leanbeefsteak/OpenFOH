@@ -242,7 +242,8 @@ export function parameters(model, unit = 1) {
     for (const [kind, n] of [['InCh', 16], ['Mix', mixes], ['Mtrx', matrices]]) {
       put(`${kind}/PEQ/On`, n, 1, SWITCH, 1);
       put(`${kind}/PEQ/Band/Freq`, n, 4, [200, 200000], 1250); put(`${kind}/PEQ/Band/Gain`, n, 4, [-1800, 1800], 0); put(`${kind}/PEQ/Band/Q`, n, 4, [100, 16000], 700);
-      for (let x = 0; x < n; x++) for (let y = 0; y < 4; y++) all[`MIXER:Current/${kind}/PEQ/Band/Type ${x} ${y}`] = { v: 'Bell', words: ['Bell'] }; // the only word anyone has written down
+      // The only word anyone has written down. The DM3's firmware has no such address for an input: its bands have no type of their own.
+      if (kind !== 'InCh') for (let x = 0; x < n; x++) for (let y = 0; y < 4; y++) all[`MIXER:Current/${kind}/PEQ/Band/Type ${x} ${y}`] = { v: 'Bell', words: ['Bell'] };
     }
     return all;
   }
