@@ -1127,6 +1127,7 @@ mod tests {
         put(41_880 + 24 + 11, b"Band");
         put(RECORDS + 16, &[9, 9, 9, 0, 0]); // a colour that is switched off
         put(RECORDS + 336 + 36, &[0, 0, 0x0d]); // input 2 is keyed from input 1
+        put(RECORDS + 272, &[1]); // a soft knee, where a real SQ-5 had it
         let read = |p: &[u8]| state(p, 12).unwrap();
         let all = read(&p);
         assert!(all[..8].iter().all(|(a, _)| a.ends_with("/type")), "the controls would be forgotten again");
@@ -1138,6 +1139,7 @@ mod tests {
         assert_eq!((at("/config/pafl/select"), at("/config/pafl/mix"), at("/config/pafl/additive"), at("/config/pafl/source")), (Some(Val::Int(1)), Some(Val::Int(1)), Some(Val::Int(0)), Some(Val::Int(3))));
         assert_eq!((at("/dca/2/config/color"), at("/dca/2/config/name"), at("/ch/01/config/color")), (Some(Val::Int(4)), Some(Val::Text("Band".into())), Some(Val::Int(0))));
         assert_eq!((at("/ch/01/dyn/keysrc"), at("/ch/02/dyn/keysrc")), (Some(Val::Int(0)), Some(Val::Int(1))));
+        assert_eq!((at("/ch/01/dyn/knee"), at("/ch/02/dyn/knee")), (Some(Val::Int(1)), Some(Val::Int(0))));
         // Without its mark, each part stays empty and the rest goes on.
         for (mark, gone, stays) in [(87_400, "/fx/tempo", "/config/pafl/level"), (83_096, "/config/pafl/level", "/fx/tempo"), (PREAMPS_END.0, "/config/talk/gain", "/fx/1/type")] {
             let mut p = p.clone();
