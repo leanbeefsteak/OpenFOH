@@ -22,6 +22,7 @@ function everything(strips) {
     if (S.inputOf(s)) add(s.base, [...S.inputOf(s).pre, ['preamp/gain', '', S.gainOf()[1]]]);
     if (S.eqBands(s)) add(s.base, S.COPYABLE(s).EQ);
     if (S.hasPan(s)) add(s.base, [['mix/pan', '', S.pan]]);
+    for (const [, rows] of S.extrasFor(s)) add(s.base, rows);
     if (S.groupsOf(s).dca) add(s.base, [['grp/dca', '', S.pick(Array(2 ** S.groupsOf(s).dca).fill(0))]]);
     for (const m of S.mainsOf(s) ?? []) add(s.base, [[m.on, '', S.toggle()]]);
     for (const t of S.targetsOf(s) ?? []) { const o = S.sendOf(s, t); add('', [[o.level, '', S.level], [o.on, '', S.toggle()], ...(o.tap ? [[o.tap[0], '', o.tap[2]]] : []), ...(o.pan ? [[o.pan[0], '', S.pan]] : [])]); }
@@ -111,11 +112,20 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   await t.test('DM3: every setting of every screen reaches the desk, over its whole range', async () => {
     S.use('yamaha', page.status.model);
     const touched = await allTheWay(dm3, S.ALL);
-    // What the desk has and we leave alone: pans of stereo strips, link groups, and effect returns into effects.
-    const left = Object.keys(dm3.desk).filter((k) => !/(StInCh|FxRtnCh|St)\/\w+\/Pan|InputChLink|FxRtnCh\/ToFx/.test(k)).length;
+    // What the desk has and we leave alone: pans of stereo strips, link groups, effect returns into effects, the types of EQ bands and the names of mute groups.
+    const left = Object.keys(dm3.desk).filter((k) => !/(StInCh|FxRtnCh|St)\/\w+\/Pan|InputChLink|FxRtnCh\/ToFx|Band\/Type|MuteGrpCtrl\/Label/.test(k)).length;
     assert.equal(touched, left);
   });
 
+  await t.test('DM3: the names of the mute groups are shown, and can’t be changed from here', async () => {
+    const before = dm3.sets.length, named = S.muteNameAt(6);
+    dm3.change('MuteGrpCtrl/Label/Name 5 0', 'Drums');
+    page.ask([named]);
+    await until(() => page.v[named] === 'Drums', 'the last one');
+    page.press(named, 'Mine');
+    await sleep(300);
+    assert.deepEqual([dm3.sets.length, dm3.get('MuteGrpCtrl/Label/Name 5 0')], [before, 'Drums']);
+  });
   await t.test('a change at the desk shows on both pages, also a fader pulled to −∞', async () => {
     dm3.change('InCh/Fader/Level 0 0', -1000);
     await until(() => page.v[FADER] === 0.5 && other.v[FADER] === 0.5, '−10 dB');
@@ -151,6 +161,7 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     await until(() => page.v[FADER] === 0.875 && other.v[FADER] === 0.875, 'the desk’s own move');
   });
   await t.test('a linked strip follows even if the desk doesn’t say so', async () => {
+    page.wants = other.wants = [FADER, ON, NAME, MAIN]; // a new link reads all of these again, and every setting of the desk takes longer than we wait
     page.ask(['/ch/05/mix/fader', '/ch/09/mix/fader']);
     dm3.tellPartners = false;
     const resets = page.resets;
@@ -249,6 +260,7 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   });
 
   await t.test('the halves of an unlinked main stay together while it is dragged, also if the desk tells us our own moves', async () => {
+    await sleep(1000); // for a second after our own move, what the desk tells doesn’t count as a new pair
     split.put('MIXER:Current/St/Fader/Level 1 0', -1000);
     split.put('MIXER:Current/St/Fader/Level 0 0', -1000);
     split.tellSender = true;
@@ -271,6 +283,11 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     assert.deepEqual([page.status.name, page.status.model, dm7.sets], ['Arena', 'DM7 Compact', []]);
     S.use('yamaha', page.status.model);
     await allTheWay(dm7, S.ALL.filter((s, i) => S.ALL[i - 1]?.type !== s.type || S.ALL[i + 1]?.type !== s.type));
+  });
+  await t.test('DM7: its meters have a scale of their own', async () => {
+    page.meters = {};
+    await until(() => [1, 4, 5, 6].every((set) => page.meters[set]), 'four sets');
+    assert.deepEqual([page.meters[1].length, page.meters[1][0], page.meters[1][1].toFixed(3), page.meters[1][2] < 1e-6], [72, 1, '0.100', true]);
   });
   await t.test('DCAs: a change at the desk and one here, each only that one', async () => {
     const at = '/ch/72/grp/dca';
@@ -307,9 +324,9 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   const paths = (list) => [...new Set(list.map((k) => k.match(/^(?:MIXER:Current\/)?(\S+)/)[1]))].sort();
   for (const [mixer, ip, name, model, left] of [
     // What each has and we leave alone, or only read.
-    [cl5, CL5, 'Theatre', 'CL5', /PrePost|Patch|Balance|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
-    [ql1, QL1, 'FOH desk', 'QL1', /PrePost|Patch|Balance|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
-    [tf, TF, 'Pub', 'TF-RACK', /Balance|PanLink|PanMode|Role|(StInCh|FxRtnCh)\/\w+\/Pan|ToStereo|MuteMaster\/Label/],
+    [cl5, CL5, 'Theatre', 'CL5', /PrePost|Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
+    [ql1, QL1, 'FOH desk', 'QL1', /PrePost|Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
+    [tf, TF, 'Pub', 'TF-RACK', /PanLink|PanMode|Role|(StInCh|FxRtnCh)\/\w+\/Pan|ToStereo|MuteMaster\/Label/],
   ]) {
     await t.test(`${model}: connecting only reads, and every kind of setting reaches the desk, over its whole range`, async () => {
       await go(mixer, ip);

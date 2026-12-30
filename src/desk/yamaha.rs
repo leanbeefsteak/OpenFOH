@@ -208,6 +208,10 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                 let side = if input { "Input" } else { "Output" };
                 put(format!("{at}/link"), format!("{side}ChLink/{desk}/Assign"), x, 0, 1, Kind::Link); // the DM5 and DM7 before firmware 2.0, and the CL and QL, may not answer for their inputs
             }
+            // Beside the pan that a mix has on its way to the stereo bus. The mono master of a CL or QL has none.
+            if matches!(page, "bus" | "main") || page == "mtx" && !tf || page == "auxin" && cl {
+                put(format!("{at}/mix/balance"), format!("{desk}/Out/Balance"), x, 0, halves, Kind::Lin(-63.0, 63.0));
+            }
             if processed {
                 for (what, path, kind) in [
                     ("preamp/hpon", "HPF/On", Kind::Switch),
@@ -216,19 +220,24 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                     ("preamp/lpon", "LPF/On", Kind::Switch),
                     ("preamp/lpf", "LPF/Freq", Kind::Log(200.0, 200_000.0)),
                     ("preamp/lpslope", "LPF/Slope", Kind::Slope),
-                    ("eq/on", "PEQ/On", Kind::Switch),
                     ("eq/1/type", "PEQ/LowShelving/On", Kind::Switch),
                     (if page == "ch" { "eq/4/type" } else { "eq/8/type" }, "PEQ/HighShelving/On", Kind::Switch),
                 ] {
                     put(format!("{at}/{what}"), format!("{desk}/{path}"), x, 0, 1, kind);
                 }
-                for y in 0..if page == "ch" { 4 } else { 8 } {
-                    for (what, path, kind) in [
-                        ("f", "Freq", Kind::Log(200.0, 200_000.0)),
-                        ("g", "Gain", Kind::Lin(-1800.0, 1800.0)),
-                        ("q", "Q", Kind::Log(100.0, 16_000.0)),
-                        ("bypass", "Bypass", Kind::Switch),
-                    ] {
+            }
+            let bands = if processed { if page == "ch" { 4 } else { 8 } } else if dm3 && matches!(page, "bus" | "mtx") { 4 } else { 0 };
+            if bands > 0 {
+                put(format!("{at}/eq/on"), format!("{desk}/PEQ/On"), x, 0, 1, Kind::Switch);
+            }
+            for y in 0..bands {
+                for (what, path, kind) in [
+                    ("f", "Freq", Kind::Log(200.0, 200_000.0)),
+                    ("g", "Gain", Kind::Lin(-1800.0, 1800.0)),
+                    ("q", "Q", Kind::Log(100.0, 16_000.0)),
+                    ("bypass", "Bypass", Kind::Switch),
+                ] {
+                    if processed || what != "bypass" {
                         put(format!("{at}/eq/{}/{what}", y + 1), format!("{desk}/PEQ/Band/{path}"), x, y, 1, kind);
                     }
                 }
@@ -253,10 +262,9 @@ fn spots(z: Size) -> HashMap<String, Spot> {
         }
     }
     for i in 0..z.mutes {
-        put(format!("/config/mute/{}", i + 1), if cl || tf { "MuteMaster/On" } else { "MuteGrpCtrl/On" }.into(), i, 0, 1, Kind::Switch);
-        if cl || tf {
-            put(format!("{MUTE_NAME}{}", i + 1), "MuteMaster/Label/Name".into(), i, 0, 1, Kind::Name);
-        }
+        let group = if cl || tf { "MuteMaster" } else { "MuteGrpCtrl" };
+        put(format!("/config/mute/{}", i + 1), format!("{group}/On"), i, 0, 1, Kind::Switch);
+        put(format!("{MUTE_NAME}{}", i + 1), format!("{group}/Label/Name"), i, 0, 1, Kind::Name);
     }
     for i in 0..z.monitors {
         let at = format!("/config/monitor/{}", i + 1);
@@ -404,7 +412,7 @@ impl Yamaha {
             }
             // Answers to our own "set" are left out: every change is read back anyway, and by then the page may have moved on.
             ("OK" | "OKm", "get") | ("NOTIFY", "set") => self.setting(rest, told),
-            ("NOTIFY", "mtr") => meters(rest),
+            ("NOTIFY", "mtr") => meters(rest, self.size?.series),
             ("OK" | "OKm" | "ERROR", v) if v.starts_with("ssrecall") => Some(Event::Done("load", status != "ERROR")),
             // A scene was recalled. "modified" only says that something was changed since, and mustn't stop the hand that did it.
             ("NOTIFY", v) if (v.starts_with("sscurrent") || v.starts_with("ssrecall")) && rest.split(['"', ' ']).rfind(|w| !w.is_empty()) != Some("modified") => Some(Event::Reload { hold: true }),
@@ -472,12 +480,25 @@ impl Yamaha {
     }
 }
 
-/// "MIXER:Current/InCh/PreFader level 7E 40": two hexadecimal digits per strip, where 7E is 0 dB.
-fn meters(rest: &str) -> Option<Event> {
+/// What the DM5 and DM7 say for a level, and that in dB. In between it is a straight line. 255 is "over", which has no level of its own.
+const DM_METER: [(f32, f32); 12] = [(0.0, -190.0), (4.0, -130.0), (7.0, -100.0), (11.0, -80.0), (21.0, -60.0), (36.0, -45.0), (66.0, -30.0), (231.0, 3.0), (237.0, 6.0), (243.0, 12.0), (254.0, 34.0), (255.0, 34.0)];
+
+fn meter_db(v: u8, series: Series) -> f32 {
+    if series != Series::Dm {
+        return f32::from(v & 0x7f) - 126.0;
+    }
+    let v = f32::from(v);
+    let i = DM_METER.iter().skip(1).position(|p| v <= p.0).unwrap_or(0);
+    let ((a, low), (b, high)) = (DM_METER[i], DM_METER[i + 1]);
+    (low + (high - low) * (v - a) / (b - a)).max(-126.0) // the page's number can't go below −128
+}
+
+/// "MIXER:Current/InCh/PreFader level 7E 40": two hexadecimal digits per strip. 0 dB is 7E, and D8 on the DM5 and DM7.
+fn meters(rest: &str, series: Series) -> Option<Event> {
     let (bank, levels) = rest.split_once(" level ")?;
     let set = BANKS.iter().position(|b| bank.strip_prefix("MIXER:Current/") == Some(b))? as u8 + 1;
     let levels = levels.split_whitespace().map(|hex| u8::from_str_radix(hex, 16).ok()).collect::<Option<Vec<_>>>()?;
-    let dbs = levels.iter().flat_map(|v| ((i16::from(v & 0x7f) - 126) * 256).to_le_bytes());
+    let dbs = levels.iter().flat_map(|v| ((meter_db(*v, series) * 256.0).round() as i16).to_le_bytes());
     Some(Event::Meters([set, 1, 0, 0].into_iter().chain(dbs).collect()))
 }
 
@@ -648,13 +669,12 @@ mod tests {
 
     #[test]
     fn the_name_of_a_mute_group_can_only_be_read() {
-        for (model, last) in [("CL5", 8), ("TF1", 6)] {
+        for (model, last, path) in [("CL5", 8, "MuteMaster"), ("TF1", 6, "MuteMaster"), ("DM3", 6, "MuteGrpCtrl"), ("DM5", 12, "MuteGrpCtrl"), ("DM7", 12, "MuteGrpCtrl")] {
             let mut d = desk(model);
             let a = format!("/config/mutename/{last}");
             assert!(d.readable(&a) && !d.writable(&a) && !d.readable(&format!("/config/mutename/{}", last + 1)));
-            assert_eq!(said(&mut d, &format!("OK get MIXER:Current/MuteMaster/Label/Name {} 0 \"Drums\"", last - 1)), value_of(&a, Val::Text("Drums".into())));
+            assert_eq!(said(&mut d, &format!("OK get MIXER:Current/{path}/Label/Name {} 0 \"Drums\"", last - 1)), value_of(&a, Val::Text("Drums".into())));
         }
-        assert!(!desk("DM7").readable("/config/mutename/1")); // nobody has written down where those are
     }
 
     #[test]
@@ -671,6 +691,14 @@ mod tests {
             ("TF1", "/ch/01/mix/20/pre", Val::Int(1), "InCh/ToMix/PrePost 0 19 1"),
             ("TF1", "/ch/01/fx/02/pre", Val::Int(0), "InCh/ToFx/PrePost 0 1 0"),
             ("DM3", "/bus/06/mtx/02/pre", Val::Int(1), "Mix/ToMtrx/PrePost 5 1 1"),
+            ("DM3", "/bus/06/eq/4/f", Val::Float(0.0), "Mix/PEQ/Band/Freq 5 3 200"),
+            ("DM3", "/mtx/02/eq/1/g", Val::Float(1.0), "Mtrx/PEQ/Band/Gain 1 0 1800"),
+            ("DM3", "/mtx/02/eq/on", Val::Int(0), "Mtrx/PEQ/On 1 0 0"),
+            ("DM3", "/bus/06/mix/pan", Val::Float(0.0), "Mix/ToSt/Pan 5 0 -63"),
+            ("DM3", "/bus/06/mix/balance", Val::Float(0.0), "Mix/Out/Balance 5 0 -63"),
+            ("DM7", "/main/02/mix/balance", Val::Float(1.0), "St/Out/Balance 2 0 63"),
+            ("CL5", "/auxin/08/mix/balance", Val::Float(0.5), "StInCh/Out/Balance 14 0 0"),
+            ("TF1", "/bus/20/mix/balance", Val::Float(1.0), "Mix/Out/Balance 19 0 63"),
             ("TF1", "/ch/01/mono/01/level", Val::Float(1.0), "InCh/ToMono/Level 0 0 1000"),
             ("TF1", "/ch/01/fx/02/on", Val::Int(0), "InCh/ToFx/On 0 1 0"),
             ("TF1", "/mono/01/mtx/04/on", Val::Int(0), "Mono/ToMtrx/On 0 3 0"),
@@ -678,7 +706,8 @@ mod tests {
         ] {
             assert_eq!(sent(&desk(model), a, v), format!("set MIXER:Current/{line}\n"));
         }
-        for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/bus/01/config/patch"), ("CL5", "/ch/01/mix/01/pre"), ("DM7", "/ch/01/mix/01/pre"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
+        for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/bus/01/config/patch"), ("CL5", "/mono/01/mix/balance"), ("CL5", "/ch/01/mix/balance"), ("TF1", "/mtx/01/mix/balance"), ("TF1", "/auxin/01/mix/balance"), ("TF1", "/mono/01/mix/balance"), ("DM3", "/fxrtn/01/mix/balance"),
+            ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/ch/01/eq/on"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpon"), ("CL5", "/ch/01/mix/01/pre"), ("DM7", "/ch/01/mix/01/pre"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
             ("CL5", "/ch/01/mono/01/on"), ("CL5", "/fxrtn/01/mix/on"), ("CL5", "/headamp/01/phantom"), ("TF1", "/-stat/solosw/01"), ("TF1", "/ch/01/preamp/gain"), ("TF1", "/ch/01/grp/dca"), ("TF1", "/ch/01/mtx/01/on"), ("TF1", "/bus/01/mix/pan"), ("TF1", "/bus/01/mtx/01/pan"),
             ("TF1", "/fxrtn/01/fx/01/on"), ("TF1", "/config/monitor/1/on"), ("TF1", "/bus/01/link"), ("TF1", "/ch/01/mix/st1")] {
             assert!(!desk(model).readable(bad), "{model} {bad}");
@@ -852,6 +881,11 @@ mod tests {
         let mut d = desk("DM3");
         assert_eq!(said(&mut d, "NOTIFY mtr MIXER:Current/St/PostOn level 7E 6A 00"), [Event::Meters(vec![6, 1, 0, 0, 0, 0, 0, 236, 0, 130])]);
         assert_eq!(said(&mut d, "NOTIFY mtr MIXER:Current/St/PostOn level 7E x"), []);
+        // Two people saw −126 go wrong on real DM7s: their meters began at −29 dB and were full at −17.
+        for (v, db) in [(216, 0.0), (127, -17.8), (71, -29.0), (111, -21.0), (116, -20.0), (66, -30.0), (46, -40.0), (21, -60.0), (232, 3.5), (240, 9.0), (246, 18.0), (0, -126.0), (4, -126.0), (254, 34.0), (255, 34.0)] {
+            assert!((meter_db(v, Series::Dm) - db).abs() < 0.01, "{v}: {}", meter_db(v, Series::Dm));
+        }
+        assert_eq!(said(&mut desk("DM5"), "NOTIFY mtr MIXER:Current/St/PostOn level D8 74 00"), [Event::Meters(vec![6, 1, 0, 0, 0, 0, 0, 236, 0, 130])]);
         assert_eq!((d.keep_alive().len(), desk("DM7").keep_alive().len()), (6, 4));
         assert_eq!((desk("QL5").keep_alive().concat(), desk("TF1").keep_alive().len()), (b"mtrstart MIXER:Current/Mix/PostOn 100\nmtrstart MIXER:Current/Mtrx/PostOn 100\n".to_vec(), 7));
     }

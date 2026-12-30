@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../ui/schema.js';
 import { parameters } from './fake-yamaha.mjs';
+import { openPage } from './dom.mjs';
 
 const count = (desk, path) => Object.keys(desk).filter((k) => k.startsWith(`MIXER:Current/${path} `)).length;
 
@@ -21,7 +22,8 @@ for (const [model, layers] of [['DM3', 4], ['DM5', 7], ['DM5 Compact', 6], ['DM7
     assert.deepEqual(S.ALL.map((s) => s.solo), S.ALL.map((_, i) => i + 1));
     // Only the DM7 has a cue B, and its switches come after all of cue A.
     assert.deepEqual([S.SOLOS, S.CUEB], model.startsWith('DM7') ? [2 * S.ALL.length, S.ALL.length] : [S.ALL.length, 0]);
-    assert.equal(S.muteNameAt(1), undefined);
+    assert.deepEqual([S.start(S.muteNameAt(1)), count(desk, 'MuteGrpCtrl/Label/Name')], ['', S.MUTES]);
+    for (const [s, kind] of [[S.CH[0], 'InCh'], [S.BUS[0], 'Mix'], [S.MTX[0], 'Mtrx'], [S.MAIN, 'St']]) assert.equal(S.extrasFor(s).length, +!!count(desk, `${kind}/Out/Balance`), kind);
     for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo)]) assert.equal(new Set(list).size, list.length);
     assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
     assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL)); // every strip can be reached
@@ -54,6 +56,8 @@ for (const [model, layers] of [['CL1', 7], ['CL3', 8], ['CL5', 8], ['QL1', 7], [
     for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo), S.CH.slice(0, 1).flatMap((s) => S.TARGETS.map((t) => S.sendOf(s, t).level))]) assert.equal(new Set(list).size, list.length);
     assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
     assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL));
+    for (const [type, kind] of [['ch', 'InCh'], ['auxin', 'StInCh'], ['bus', 'Mix'], ['mtx', 'Mtrx'], ['main', 'St'], ['dca', 'DCA']]) assert.equal(S.extrasFor(S.ALL.find((s) => s.type === type)).length, +!!n(`${kind}/Out/Balance`), kind);
+    assert.equal(S.extrasFor(S.ALL.find((s) => s.type === 'mono')).length, 0); // St has a third fader, but only two balances
     assert.equal(S.NAMES, desk['MIXER:Current/InCh/Label/Name 0 0'].longest);
     // Nothing that these desks don't offer.
     assert.ok(S.ALL.every((s) => !S.eqBands(s) && !S.filterFor(s).length && !S.gateFor(s).length && !S.compFor(s).length && !S.mainsOf(s) && !S.hasPhantom(S.ampOf(s, []))) && !S.ROUTING.length && !S.RACKS);
@@ -90,6 +94,16 @@ test('only the outer EQ bands can be shelves, and copying takes the bypass along
   assert.ok(S.fits('EQ', ch, S.CH[5]) && !S.fits('EQ', ch, bus));
 });
 
+test('the DM3 has an EQ on mixes and matrices only, without bypass or types', () => {
+  S.use('yamaha', 'DM3');
+  for (const s of [S.BUS[5], S.MTX[1]]) {
+    assert.deepEqual(S.COPYABLE(s).EQ.map(([a]) => a), ['eq/on', ...[1, 2, 3, 4].flatMap((i) => ['f', 'q', 'g'].map((p) => `eq/${i}/${p}`))]);
+    assert.equal(new Set([1, 2, 3, 4].map((i) => S.start(`${s.base}/eq/${i}/f`))).size, 4);
+    assert.deepEqual([S.filterFor(s), S.eqShape(undefined, 1)], [[], 2]);
+  }
+  assert.ok(S.ALL.every((s) => !!S.eqBands(s) === ['bus', 'mtx'].includes(s.type)));
+});
+
 test('an effect return can’t be sent to an effect, because that can feed back', () => {
   S.use('yamaha', 'DM3');
   assert.ok(S.FXR.every((s) => !S.targetsOf(s).some((t) => t.type === 'fxsend')));
@@ -117,4 +131,18 @@ test('offline mode starts at sensible values', () => {
 test('one key press is at least one step on the desk', () => {
   S.use('yamaha', 'DM3');
   assert.ok(S.keyStep(S.ROUTING[0].rows[0][2]) * 64 >= 1 && S.keyStep(S.pan) * 126 >= 1);
+});
+
+test('the page of a DM3 mix has the EQ and the balance, and nothing for what the desk doesn’t offer', async () => {
+  const page = await openPage();
+  page.goOffline('DM3');
+  page.go({ page: 'Mix', strip: S.BUS[0], stage: 'EQ' });
+  page.draw();
+  assert.ok(['on', '1/f', '4/g', '4/q'].every((a) => page.subs.has(`/bus/01/eq/${a}`)) && !['1/type', '1/bypass', '5/f'].some((a) => page.subs.has(`/bus/01/eq/${a}`)));
+  for (const s of [S.BUS[0], S.MTX[1], S.MAIN]) {
+    page.go({ page: 'Mix', strip: s, stage: 'Config' });
+    page.draw();
+    assert.ok(page.subs.has(`${s.base}/mix/balance`), s.id);
+    assert.match(page.text(), /Balance/);
+  }
 });

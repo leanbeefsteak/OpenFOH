@@ -1,6 +1,6 @@
 // What the Yamaha DM3, DM5, DM7, CL, QL and TF have. Sources, and which facts are guesses: docs/desks/yamaha.md. Not yet tried on a real mixer.
 // The other half is src/desk/yamaha.rs, and the pretend mixer is test/fake-yamaha.mjs.
-import { nn, range, lin, log, pick, toggle, level } from './specs.js';
+import { nn, range, lin, log, pan, pick, toggle, level } from './specs.js';
 
 const made = {};
 export const tables = (model) => (made[model] ??= tablesFor(model));
@@ -41,8 +41,11 @@ function tablesFor(model) {
   const [low, high] = series === '5' ? [0, 64] : [-6, 66], GAIN = ['Mic gain', { ...lin(low, high, 'dB'), step: 1 / (high - low) }];
 
   const hasAmp = (s) => (big && s.type === 'ch') || (clql && ['ch', 'auxin'].includes(s.type));
-  const processed = (s) => big && ['ch', 'bus', 'mtx'].includes(s.type), eqBands = (s) => (processed(s) ? (s.type === 'ch' ? 4 : 8) : 0);
+  const processed = (s) => big && ['ch', 'bus', 'mtx'].includes(s.type), eqBands = (s) => (processed(s) ? (s.type === 'ch' ? 4 : 8) : dm3 && ['bus', 'mtx'].includes(s.type) ? 4 : 0);
   const EQ = { f: log(20, 20000, 'Hz'), g: lin(-18, 18, 'dB'), q: log(0.1, 16) }, LOW = pick('Bell', 'Low shelf'), HIGH = pick('Bell', 'High shelf');
+
+  /** A mix also has a pan, on its way to the main mix. */
+  const hasBalance = (s) => ['bus', 'main'].includes(s.type) || (s.type === 'mtx' && !tf) || (s.type === 'auxin' && clql);
 
   // ---- Listening ----
   const monitor = (i, name) => [
@@ -56,7 +59,7 @@ function tablesFor(model) {
   const sceneNote = big ? ' Numbers can have two decimals, such as 4.50.' : dm3 ? '' : ' Scene 0 can only be loaded at the desk, because it can hold the factory settings and reset the whole mix.';
 
   return {
-    NAMES: tf ? 64 : 8, SOLOS: monitors > 1 ? 2 * solos : solos, CUEB: monitors > 1 ? solos : 0, MUTES: mutes, muteNameAt: clql || tf ? (i) => `/config/mutename/${i}` : () => undefined,
+    NAMES: tf ? 64 : 8, SOLOS: monitors > 1 ? 2 * solos : solos, CUEB: monitors > 1 ? solos : 0, MUTES: mutes, muteNameAt: (i) => `/config/mutename/${i}`,
     SNAPSHOTS: { load: { ...scenes, ...(!clql && { lists: ['A', 'B'] }) }, note: `The names of the scenes aren’t shown here.${sceneNote}` },
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, ALL, TARGETS,
     LAYERS: dm3 ? { 'Ch 1–16': CH, 'Stereo/FX': [...AUX, ...FXR], 'Mix/Mtx': [...BUS, ...MTX], Main: MAINS }
@@ -78,8 +81,9 @@ function tablesFor(model) {
     ROUTING: dm3 ? [{ title: 'Mic preamps', unit: 'Input', per: 2, note: 'These are the desk’s own input sockets, whichever channel plays them.', rows: range(16, (i) => [
       [`/headamp/${nn(i)}/gain`, 'Mic gain', { ...lin(0, 64, 'dB'), step: 1 / 64 }], [`/headamp/${nn(i)}/phantom`, '48 V phantom', toggle(), { danger: true, confirmOn: `Turn on 48 V phantom power for input socket ${i}? Mute its channel first to avoid a loud pop.` }]]).flat() }] : [],
     filterFor: (s) => (processed(s) ? FILTERS : []),
-    // Only the first and last band can be something else than a bell.
-    EQ, EQBYPASS: true, eqBands, eqTypes: (s, i) => (i === 1 ? LOW : i === eqBands(s) ? HIGH : undefined), eqShape: (type, i) => (type ? (i === 1 ? 1 : 4) : 2),
+    extrasFor: (s) => (hasBalance(s) ? [['Balance', [['mix/balance', 'Balance', pan]]]] : []),
+    // Only the first and last band can be something else than a bell. The DM3 has types too, but nobody has written down their words, so its bands are all drawn as bells.
+    EQ, EQBYPASS: big, eqBands, eqTypes: (s, i) => (dm3 ? undefined : i === 1 ? LOW : i === eqBands(s) ? HIGH : undefined), eqShape: (type, i) => (type ? (i === 1 ? 1 : 4) : 2),
 
     targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, fxrtn: NOFX, bus: MTX, main: MTX, mono: MTX })[s.type],
     sendOf: (s, t) => {
@@ -98,11 +102,11 @@ function tablesFor(model) {
     start(a) {
       if (a.startsWith('/config/mutename/') || a.endsWith('/config/patch')) return '';
       // Yamaha doesn't list where the bands start. These only spread them out for offline mode.
-      const band = /^\/(\w+)\/\d+\/eq\/(\d)\/\w+$/.exec(a), hz = band?.[1] === 'ch' ? [125, 1000, 4000, 10000] : [63, 125, 250, 500, 1000, 2000, 4000, 10000];
+      const band = /^\/(\w+)\/\d+\/eq\/(\d)\/\w+$/.exec(a), hz = dm3 || band?.[1] === 'ch' ? [125, 1000, 4000, 10000] : [63, 125, 250, 500, 1000, 2000, 4000, 10000];
       if (band) return { f: EQ.f.from(hz[band[2] - 1]), g: 0.5, q: EQ.q.from(1.4) }[a.split('/').at(-1)] ?? 0;
       const last = a.split('/').at(-1), out = /^\/(bus|mtx|dca|fxrtn)\//.test(a);
       return {
-        name: '', color: 4, pre: +!a.includes('/fx/'), fader: out ? 0.75 : 0, pan: 0.5, level: a.startsWith('/config') ? 0.75 : 0, on: 1, st1: +!a.startsWith('/bus'), st2: +!a.startsWith('/bus'),
+        name: '', color: 4, pre: +!a.includes('/fx/'), fader: out ? 0.75 : 0, pan: 0.5, balance: 0.5, level: a.startsWith('/config') ? 0.75 : 0, on: 1, st1: +!a.startsWith('/bus'), st2: +!a.startsWith('/bus'),
         hpf: FILTERS[1][2].from(80), lpf: FILTERS[4][2].from(16000), hpslope: 1, lpslope: 1, interrupt: 1, main1: 1, gain: dm3 || clql ? 0 : GAIN[1].from(0),
       }[last] ?? 0;
     },
