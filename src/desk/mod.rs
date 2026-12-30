@@ -19,6 +19,8 @@ mod xair;
 mod yamaha;
 
 use serde_json::{Value, json};
+use sqside::Said;
+use std::time::Duration;
 
 /// The first one is what the program starts as.
 const FAMILIES: &[fn() -> Box<dyn Desk>] = &[
@@ -109,13 +111,21 @@ pub trait Desk: Send {
         addr.strip_prefix("/config/").and_then(|r| r.split('/').next()).is_some_and(|k| k.ends_with("link"))
     }
 
-    /// This desk also has the second connection of sqside.rs. The program then opens it beside the first one, which works on without it.
-    fn has_side(&self) -> bool {
-        false
+    /// This desk also has a second connection, like the one in sqside.rs. The program then opens it beside the first one, which works on without it.
+    fn side(&self) -> Option<&'static SidePlan> {
+        None
     }
     /// Does this setting go over that second connection? Then `read` gives None for it, and `write` gives messages for that connection only.
     fn on_side(&self, _addr: &str) -> bool {
         false
+    }
+    /// What the second connection says about this setting only counts once the first one has told this other one: the model may not have that strip.
+    fn told_by(&self, _addr: &str) -> Option<String> {
+        None
+    }
+    /// As `write`, for a desk where it matters what the setting was before.
+    fn change(&self, addr: &str, _old: &Val, new: &Val) -> Vec<Vec<u8>> {
+        self.write(addr, new)
     }
 
     /// Meters that go to a UDP port of their own once they are asked for over TCP: the TCP port, what to send there (at first, and then every 2 seconds),
@@ -142,6 +152,33 @@ pub trait Desk: Send {
     fn list_item(&self, _addr: &str) -> Option<String> {
         None
     }
+}
+
+/// How the program treats the second connection of a family.
+pub struct SidePlan {
+    /// For one connection. The port is where the desk should send the meters by UDP, or 0 for nowhere.
+    pub new: fn(port: u16) -> Box<dyn Side>,
+    /// How often the whole state is read again, for what the desk changes without a word.
+    pub look: Duration,
+    /// So long we wait after a failure.
+    pub again: Duration,
+    /// The desk has a list of scenes there that can be asked for and changed.
+    pub scenes: bool,
+    /// What the user reads when the desk doesn't take us, when its state isn't laid out as we know it, and when nothing answers.
+    pub full: &'static str,
+    pub strange: &'static str,
+    pub silent: &'static str,
+}
+/// One second connection while it lasts. `Said::State` ends its opening.
+pub trait Side: Send {
+    /// The first message.
+    fn open(&self) -> Vec<u8>;
+    /// Reads what comes in, which can be cut anywhere, and answers the opening. None: this can't be the desk's language.
+    fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>>;
+    /// Sent every second once it is open. The second part goes to that UDP port of the desk.
+    fn alive(&mut self) -> (Vec<u8>, Option<(u16, Vec<u8>)>);
+    /// One UDP packet of the meters. `on` says if a switch is on.
+    fn meters(&self, packet: &[u8], on: &dyn Fn(&str) -> bool) -> Vec<Said>;
 }
 
 #[derive(Debug, PartialEq)]

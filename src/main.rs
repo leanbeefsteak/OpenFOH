@@ -15,8 +15,8 @@ use axum::{
     routing::get,
 };
 use desk::{
-    Desk, Event, Order, Port, Then, Val, linked_strips, pair_of,
-    sqside::{self, Act, Edit, Said, Side},
+    Desk, Event, Order, Port, SidePlan, Then, Val, linked_strips, pair_of,
+    sqside::{self, Act, Edit, Said},
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -48,11 +48,10 @@ const TCP_SILENCE: Duration = Duration::from_secs(2);
 /// The same two for the second connection. There the desk was seen to say something a few times a second.
 const SIDE_DROPOUT: Duration = Duration::from_millis(1500);
 const SIDE_SILENCE: Duration = Duration::from_secs(3);
-/// How often the whole state is read again, for what the desk changes without a word.
-const SIDE_LOOK: Duration = Duration::from_secs(5);
-/// So long the second connection may take until it has told everything, and so long we wait after a failure.
+/// So long the second connection may take until it has told everything.
 const SIDE_OPENING: Duration = Duration::from_secs(6);
-const SIDE_AGAIN: Duration = Duration::from_secs(10);
+/// So long we wait after the meters failed.
+const METERS_FAILED: Duration = Duration::from_secs(10);
 /// The whole state should be here by then, or we ask again.
 const SIDE_ANSWER: Duration = Duration::from_secs(2);
 const RETRY_AFTER: Duration = Duration::from_millis(400);
@@ -122,6 +121,7 @@ struct Mixer {
 struct SideLink {
     /// Which one it is, so that the end of an old one isn't taken for the end of this one.
     id: u64,
+    plan: &'static SidePlan,
     send: mpsc::UnboundedSender<Vec<u8>>,
     heard: Instant,
     /// The desk has told its values.
@@ -130,6 +130,8 @@ struct SideLink {
     asked: u32,
     asked_at: Instant,
     moved: bool,
+    /// What the first connection must tell before the rest of the state counts. See `Desk::told_by`.
+    waiting: HashSet<String>,
     /// Where the desk's scene list stands, counted from 1, if it said so since we last asked it to move. And whether a scene is being changed.
     cursor: Option<usize>,
     editing: bool,
@@ -293,7 +295,7 @@ impl App {
         m.forget();
         m.read_all = true;
         m.ask_side();
-        if let Some(side) = m.side.as_ref().filter(|s| s.known) {
+        if let Some(side) = m.side.as_ref().filter(|s| s.known && s.plan.scenes) {
             let _ = side.send.send(sqside::SCENES.to_vec()); // the state doesn't have their names
         }
         self.tell(Out::Text(json!({"reset": true}).to_string()));
@@ -473,23 +475,20 @@ async fn meter_stream(app: Arc<App>, session: u64, at: SocketAddrV4) {
     let mut m = app.lock();
     if m.metering == Some(session) {
         m.metering = None;
-        m.meters_at = Instant::now() + SIDE_AGAIN;
+        m.meters_at = Instant::now() + METERS_FAILED;
     }
 }
 
 /// Opens the second connection of a desk that has one, once the desk is known.
 fn open_side(app: &Arc<App>, m: &mut Mixer) {
-    let Some(ip) = m.ip.filter(|_| m.online && m.side.is_none() && m.side_at <= Instant::now() && m.desk.has_side()) else { return };
+    let (Some(ip), Some(plan)) = (m.ip.filter(|_| m.online && m.side.is_none() && m.side_at <= Instant::now()), m.desk.side()) else { return };
     let (send, messages) = mpsc::unbounded_channel();
     m.sides += 1;
-    m.side = Some(SideLink { id: m.sides, send, heard: Instant::now(), known: false, asked: 1, asked_at: Instant::now(), moved: false, cursor: None, editing: false }); // the opening ends with asking
-    tokio::spawn(side_stream(app.clone(), m.sides, SocketAddrV4::new(ip, sqside::PORT), messages));
+    m.side = Some(SideLink { id: m.sides, plan, send, heard: Instant::now(), known: false, asked: 1, asked_at: Instant::now(), moved: false, waiting: HashSet::new(), cursor: None, editing: false }); // the opening ends with asking
+    tokio::spawn(side_stream(app.clone(), m.sides, plan, SocketAddrV4::new(ip, sqside::PORT), messages));
 }
 
 const SOLO: &str = "/-stat/solosw/";
-const SIDE_FULL: &str = "The desk already has as many MixPad connections as it takes, so names, preamps, EQ, dynamics and everything else but the mix stay empty here. Close a MixPad, and they appear by themselves. The mix works.";
-const SIDE_STRANGE: &str = "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its firmware. Names, preamps, EQ, dynamics and everything else but the mix stay empty. The mix works.";
-const SIDE_SILENT: &str = "The desk’s second connection (port 51326) doesn’t answer, so names, preamps, EQ, dynamics and everything else but the mix stay empty. OpenFOH keeps trying. The mix works.";
 
 /// Something came over the second connection. Only its values count: whether the desk is there is decided by the first one. Gives a reason to hang up.
 fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'static str> {
@@ -502,13 +501,14 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
                 replies.push(bytes);
                 continue;
             }
-            Said::Full => return Err(SIDE_FULL),
-            Said::State(None) => return Err(SIDE_STRANGE),
+            Said::Full => return Err(side.plan.full),
+            Said::State(None) => return Err(side.plan.strange),
             Said::State(Some(all)) => {
                 side.asked = side.asked.saturating_sub(1);
                 if side.asked > 0 || side.moved {
                     continue; // from before a move, which will be read back
                 }
+                side.waiting.clear();
                 if !side.known || !m.note.is_empty() {
                     side.known = true;
                     m.note = "";
@@ -534,17 +534,24 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
             }
         };
         for (addr, val) in values {
+            if let Some(first) = m.desk.told_by(&addr).filter(|a| !m.cache.contains_key(a)) {
+                m.enqueue(&first);
+                if let Some(side) = m.side.as_mut() {
+                    side.waiting.insert(first);
+                }
+                continue;
+            }
             learn(app, m, addr, val);
         }
     }
     Ok(replies)
 }
 
-async fn side_stream(app: Arc<App>, id: u64, at: SocketAddrV4, mut messages: mpsc::UnboundedReceiver<Vec<u8>>) {
-    let (mut why, start) = (SIDE_SILENT, tokio::time::Instant::now());
+async fn side_stream(app: Arc<App>, id: u64, plan: &'static SidePlan, at: SocketAddrV4, mut messages: mpsc::UnboundedReceiver<Vec<u8>>) {
+    let (mut why, start) = (plan.silent, tokio::time::Instant::now());
     if let Ok(Ok(mut link)) = timeout(TCP_SILENCE, TcpStream::connect(at)).await {
         let _ = link.set_nodelay(true);
-        let (mut buf, mut side, mut heard, mut open) = ([0u8; 16384], Side::default(), start, false);
+        let (mut buf, mut heard, mut open) = ([0u8; 16384], start, false);
         let mut alive = tokio::time::interval(Duration::from_secs(1));
         // The desk sends its meters by UDP, from its own address. A firewall can stop them, and then only the meters and solo are missing.
         let mut udp = match link.local_addr() {
@@ -552,7 +559,8 @@ async fn side_stream(app: Arc<App>, id: u64, at: SocketAddrV4, mut messages: mps
             Err(_) => None,
         };
         let (mut levels, mut metered) = (vec![0u8; 65536], None::<Instant>);
-        let mut next = vec![Side::open(udp.as_ref().and_then(|u| u.local_addr().ok()).map_or(0, |a| a.port()))];
+        let mut side = (plan.new)(udp.as_ref().and_then(|u| u.local_addr().ok()).map_or(0, |a| a.port()));
+        let mut next = vec![side.open()];
         'link: loop {
             for bytes in std::mem::take(&mut next) {
                 if !matches!(timeout(TCP_SILENCE, link.write_all(&bytes)).await, Ok(Ok(()))) {
@@ -570,7 +578,7 @@ async fn side_stream(app: Arc<App>, id: u64, at: SocketAddrV4, mut messages: mps
                         continue;
                     }
                     metered = Some(Instant::now());
-                    let said = { let m = app.lock(); sqside::meters(&levels[..n], |a| m.cache.get(a) == Some(&Val::Int(1))) };
+                    let said = { let m = app.lock(); side.meters(&levels[..n], &|a| m.cache.get(a) == Some(&Val::Int(1))) };
                     let _ = hear_side(&app, id, said);
                 }
                 _ = alive.tick() => {
@@ -583,12 +591,16 @@ async fn side_stream(app: Arc<App>, id: u64, at: SocketAddrV4, mut messages: mps
                     let mut m = app.lock();
                     open = open || m.side.as_ref().is_some_and(|s| s.id == id && s.known);
                     // Nobody has seen what the desk says when another effect is loaded, so only the state tells.
-                    if m.side.as_ref().is_some_and(|s| s.id == id && s.asked == 0 && s.asked_at.elapsed() > SIDE_LOOK) {
+                    if m.side.as_ref().is_some_and(|s| s.id == id && s.asked == 0 && (s.asked_at.elapsed() > plan.look || s.waiting.iter().any(|a| m.cache.contains_key(a)))) {
                         m.ask_side();
                     }
                     drop(m);
                     if open {
-                        next.push(sqside::ALIVE.to_vec());
+                        let (bytes, more) = side.alive();
+                        next.push(bytes);
+                        if let (Some(udp), Some((port, bytes))) = (&udp, more) {
+                            let _ = udp.try_send_to(&bytes, SocketAddrV4::new(*at.ip(), port).into());
+                        }
                     } else if start.elapsed() > SIDE_OPENING {
                         break;
                     }
@@ -612,7 +624,7 @@ async fn side_stream(app: Arc<App>, id: u64, at: SocketAddrV4, mut messages: mps
     if m.side.take_if(|s| s.id == id).is_none() {
         return;
     }
-    m.side_at = Instant::now() + SIDE_AGAIN;
+    m.side_at = Instant::now() + plan.again;
     // Its values may be old by now, and must not be moved. The mix stays: a status makes every page ask again, and the mix is answered at once.
     m.cache.retain(|a, _| !m.desk.on_side(a));
     m.verify.retain(|a, _| !m.desk.on_side(a));
@@ -856,7 +868,7 @@ async fn edit_scene(app: &App, edit: &Edit) -> String {
     let id = {
         let mut m = app.lock();
         let ready = m.online && !m.loading && !m.is_stuck();
-        let Some(side) = m.side.as_mut().filter(|s| ready && s.known && !s.editing && s.heard.elapsed() <= SIDE_DROPOUT) else { return NOT_READY.into() };
+        let Some(side) = m.side.as_mut().filter(|s| ready && s.plan.scenes && s.known && !s.editing && s.heard.elapsed() <= SIDE_DROPOUT) else { return NOT_READY.into() };
         side.editing = true;
         side.id
     };
@@ -1006,7 +1018,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                     }
                     continue;
                 }
-                let Some(val) = m.cache.get(a).and_then(|old| old.same_type(&item[1], m.desk.longest_name())) else { continue };
+                let Some((old, val)) = m.cache.get(a).and_then(|old| Some((old.clone(), old.same_type(&item[1], m.desk.longest_name())?))) else { continue };
                 let to = if m.desk.on_side(a) { m.to_side() } else { Some(to) };
                 let Some(to) = to else {
                     known.insert(a.into(), m.cache[a].to_json());
@@ -1019,7 +1031,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                 if m.desk.is_link(a) {
                     m.relink(a, val == Val::Int(1));
                 }
-                let bytes = m.desk.write(a, &val);
+                let bytes = m.desk.change(a, &old, &val);
                 app.tell(Out::Val(id, a.into(), val));
                 (to, bytes)
             };

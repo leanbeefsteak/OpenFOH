@@ -3,7 +3,7 @@
 //! Two settings of the desk change what the bytes mean, and it can't be asked for either: the MIDI channel and the "NRPN Fader Law".
 //! The channel is the one it answers on. The law shows in the levels themselves: see `level`.
 
-use super::{Desk, Event, Order, Port, Then, Val, along, cq, db_to_level, level_to_db, qu, sqside};
+use super::{Desk, Event, Order, Port, SidePlan, Then, Val, along, cq, db_to_level, level_to_db, qu, sqside};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -169,11 +169,11 @@ impl Desk for Sq {
         self.number(addr).is_some() || self.on_side(addr)
     }
     /// Only seen on an SQ-5. An SQ+ has a newer program, and nobody has looked at it.
-    fn has_side(&self) -> bool {
-        self.model == Model::Sq
+    fn side(&self) -> Option<&'static SidePlan> {
+        (self.model == Model::Sq).then_some(&sqside::PLAN)
     }
     fn on_side(&self, addr: &str) -> bool {
-        self.has_side() && sqside::has(addr)
+        self.side().is_some() && sqside::has(addr)
     }
     /// {"snap": ["load", 156]}: a bank change and then a program change. An empty scene does nothing.
     fn order(&self, v: &Value) -> Option<Order> {
@@ -475,7 +475,7 @@ mod tests {
         assert!(d.on_side("/ch/01/eq/on") && d.read("/ch/01/eq/on").is_none() && !numbers(Model::Sq).0.keys().any(|a| d.on_side(a)));
         assert!(d.readable("/dca/1/config/name") && d.readable("/-snap/01/name") && d.on_side("/fx/1/type")); // to look at only
         for other in [Sq { model: Model::Plus, ..Sq::default() }, Sq::qu(), Sq::cq()] {
-            assert!(!other.has_side() && !other.writable("/ch/01/eq/on") && other.write("/ch/01/eq/on", &Val::Int(1)).is_empty());
+            assert!(other.side().is_none() && !other.writable("/ch/01/eq/on") && other.write("/ch/01/eq/on", &Val::Int(1)).is_empty());
         }
     }
 
