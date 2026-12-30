@@ -42,6 +42,7 @@ Not checked by us, unless one of the notes names it as a source. Mind each proje
 | WING, its own binary protocol | [errere/my_wing_binary_protocol_research](https://github.com/errere/my_wing_binary_protocol_research) |
 | SQ, the connection of SQ-MixPad | [hrueger/allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools), [yurividal/Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls), [JosuaDoering/remora](https://github.com/JosuaDoering/remora), [wreutz/companion-module-allenheath-sq-mixpad](https://github.com/wreutz/companion-module-allenheath-sq-mixpad) |
 | CQ, the connection of CQ MixPad | [markoboskoauroville/cq_mixpad_protocol](https://github.com/markoboskoauroville/cq_mixpad_protocol) |
+| Qu-16 and Qu-SB, the connection of the Qu apps | [frnno967/qu-sb-remote](https://github.com/frnno967/qu-sb-remote), [myticalruben/qu-16](https://github.com/myticalruben/qu-16) |
 | Avantis | [Floslis/avantis-protocol](https://github.com/Floslis/avantis-protocol) |
 | iLive | [themusicnerd/ilive-ahnet-protocol](https://github.com/themusicnerd/ilive-ahnet-protocol), [PatrLind/ah_ace_protocol](https://github.com/PatrLind/ah_ace_protocol) |
 | Yamaha | [BrenekH/yamaha-rcp-docs](https://github.com/BrenekH/yamaha-rcp-docs), [saukoa/yamaha-dm3-protocol](https://github.com/saukoa/yamaha-dm3-protocol) |
