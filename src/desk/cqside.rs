@@ -4,7 +4,7 @@
 
 use super::{
     SidePlan, Val,
-    sqside::{ASK, NAME, Said, frame},
+    sqside::{ASK, NAME, Said, changed, frame},
 };
 use std::{collections::HashMap, sync::LazyLock, time::Duration};
 
@@ -13,6 +13,7 @@ pub static PLAN: SidePlan = SidePlan {
     look: Duration::from_secs(30),
     // The mixer takes one app here. CQ-MixPad on a phone that sleeps for a moment must get its place back before we take it.
     again: Duration::from_secs(60),
+    stated: |a| a != ANALYSER,
     scenes: false,
     full: NOBODY,
     strange: "This mixer keeps its settings in an order that OpenFOH doesn’t know, probably because of its firmware. Names, preamps, EQ, dynamics, meters and everything else but the mix stay empty. The mix works.",
@@ -343,7 +344,7 @@ fn told(p: &[u8]) -> Option<Said> {
         [_, 0x2f, 0x0f, 0, strip, 1, 0] => Said::Value(ANALYSER.into(), Val::Int(shown(i32::from(*strip))?.into())),
         [_, part, number, strip, sub, low, high] => {
             let (addr, kind) = BY_NUMBER.get(&[*part, *number, *strip, *sub])?;
-            Said::Value(addr.to_string(), kind.read(u16::from_le_bytes([*low, *high]))?)
+            changed(addr, kind.read(u16::from_le_bytes([*low, *high])))
         }
         _ => return None,
     })
@@ -507,8 +508,9 @@ mod tests {
         for name in ["7F 07 0E 00 00 00 23 23 0C 00 31 00 00 42 61 73 73 00 00 00", "7F 07 0E 00 00 00 23 00 0A 00 31 00 00 42 61 73 73 00 00 00"] {
             assert_eq!(one(name), value("/bus/02/config/name", Val::Text("Bass".into())));
         }
-        // MIDI's own, a value out of range, a strip that isn't there, a repatch, and the recorder
-        for nothing in ["F7 06 06 0E 02 10 00 80", "F7 06 06 0C 02 00 01 00", "F7 0A 0A 0F 00 00 00 00", "F7 0D 0D 0C 10 00 01 00", "F7 09 09 0D 02 02 00 17", "F7 12 12 0D 05 00 00 00", "7F 07 03 00 00 00 11 12 1C"] {
+        assert_eq!(one("F7 0A 0A 0F 00 00 00 00"), Some(Said::Odd("/ch/01/preamp/trim".into()))); // out of range
+        // MIDI's own, a strip that isn't there, a repatch, and the recorder
+        for nothing in ["F7 06 06 0E 02 10 00 80", "F7 06 06 0C 02 00 01 00", "F7 0D 0D 0C 10 00 01 00", "F7 09 09 0D 02 02 00 17", "F7 12 12 0D 05 00 00 00", "7F 07 03 00 00 00 11 12 1C"] {
             assert_eq!(one(nothing), None, "{nothing}");
         }
         // Two with 8 bytes after F7, a stray zero, and one more: in every cut

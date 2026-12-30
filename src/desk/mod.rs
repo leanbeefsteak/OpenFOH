@@ -185,6 +185,8 @@ pub struct SidePlan {
     pub look: Duration,
     /// So long we wait after a failure.
     pub again: Duration,
+    /// The whole state has this setting, so if it's missing there, nobody knows it any more.
+    pub stated: fn(&str) -> bool,
     /// The desk has a list of scenes there that can be asked for and changed.
     pub scenes: bool,
     /// What the user reads when the desk doesn't take us, when its state isn't laid out as we know it, and when nothing answers.

@@ -39,8 +39,8 @@ const CQ = {
   /** Only to look at: how to change them, or what their values mean, was never seen on a real CQ. */
   fixedAt: (a) => /^\/headamp\/\d+\/phantom$|^\/(bus\/\d+|main\/st)\/eq\/on$|\/dyn\/(det|knee)$/.test(a),
   inputOf: (s) => (input(s) ? { source: [], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')]] } : undefined),
-  ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => (from === 2 ? -2 : s.n), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
-  sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (get('config/source') === 2 ? 'SD/USB' : `Ip ${s.n}`),
+  ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => ([-1, s.n, -2][from] ?? -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
+  sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (['–', `Ip ${s.n}`, 'SD/USB'][get('config/source')] ?? '–'),
   filterFor: (s) => (input(s) ? FILTER : []), gateFor: (s) => (source(s) ? GATE : []), compFor: (s) => (processed(s) ? COMP : []), DYN_GROUPS: FULL.DYN_GROUPS, RATIOS,
   extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER]] : []),
   EQ: { ...FULL.EQ, q: Q }, eqBands: (s) => (processed(s) ? 4 : 0), eqTypes: (s, i) => (source(s) ? FULL.eqTypes(s, i) : undefined), eqShape: FULL.eqShape,

@@ -72,4 +72,5 @@ test('what only the second connection has: which strip has what, and scales as c
   for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/main/st/dyn/knee']) assert.ok(S.fixedAt(a), a);
   for (const a of ['/headamp/001/gain', '/ch/01/eq/on', '/auxin/01/eq/on', '/ch/01/dyn/on', '/main/st/limiter/on']) assert.ok(!S.fixedAt(a), a);
   assert.deepEqual([S.ampOf(S.CH[3], [2]), S.ampOf(S.CH[3], [1]), S.ampPath(4)], [-2, 4, '/headamp/004']);
+  assert.deepEqual([0, 1, 2, undefined].map((from) => [S.ampOf(S.CH[3], [from]), S.sourceName(S.CH[3], 0, () => from)]), [[-1, '–'], [4, 'Ip 4'], [-2, 'SD/USB'], [-1, '–']]);
 });

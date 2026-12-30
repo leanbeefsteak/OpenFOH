@@ -45,6 +45,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
       if (m.t !== undefined) p.stamp = m.t;
       if (m.status) p.status = m.status;
       if (m.reset || m.status?.online) { p.v = {}; p.send({ get: p.watch }); }
+      if (m.v?.[EQ] !== undefined) p.log?.push(m.v[EQ]);
       Object.assign(p.v, m.v);
     };
     p.send = (o) => ws.send(JSON.stringify(o));
@@ -126,6 +127,36 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await until(() => desk.heard.length === 1, 'the mute');
     assert.deepEqual([desk.heard[0].slice(0, 1), side.wrong, side.heard], [['mute Ip1'], [], []]);
   });
+  await t.test('a value that turns into one we can’t read is gone, and can’t be moved from where it was', async () => {
+    const [attack, release] = ['/ch/06/dyn/attack', '/ch/06/dyn/release'];
+    side.heard.length = 0;
+    side.change(5, 'comp attack', ms(0.03)); // told
+    await until(() => pages.every((p) => p.v[attack] === undefined && p.v[release] !== undefined), 'gone');
+    side.put(5, 'comp release', ms(20)); // only in the next state
+    page.press('/ch/06/gate/on', 1);
+    await until(() => pages.every((p) => p.v[release] === undefined && p.v[NAME] !== undefined), 'gone too');
+    page.press(attack, 0.5); page.press(release, 0.5);
+    await sleep(500);
+    assert.deepEqual([side.heard, side.wrong], [[[5, 'gate on', 1]], []]);
+    side.change(5, 'comp attack', ms(300)); side.change(5, 'comp release', ms(2000));
+    await until(() => pages.every((p) => near(p.v[attack], 1) && near(p.v[release], 1)), 'back');
+    side.heard.length = 0;
+  });
+  await t.test('an answer from before a move can’t bring the old value back, however late it is', async () => {
+    side.slow = 2700;
+    page.press('/ch/06/gate/on', 0);
+    await sleep(500); // the state is asked for, and has the old one
+    page.log = []; other.log = [];
+    page.press(EQ, 0.9);
+    await sleep(7000);
+    side.slow = 0;
+    await sleep(3000); // for what is still on its way, or a later answer would overtake it, which TCP never does
+    assert.ok([...page.log, ...other.log].every((v) => near(v, 0.9)) && near(other.v[EQ], 0.9), `${page.log} | ${other.log}`);
+    page.press(EQ, 0.6);
+    await sleep(4000);
+    assert.ok(pages.every((p) => near(p.v[EQ], 0.6) && !p.status.note) && !side.wrong.length, `${pages.map((p) => [p.v[EQ], p.status.note])} ${side.wrong}`);
+    side.heard.length = 0;
+  });
   await t.test('meters, the spectrum in its place, and the signs of life', async () => {
     side.levels = { 0: -10, 15: 18, 0x35: -20, [LR]: [-3, -4] };
     const bands = new Array(31).fill(-100);
@@ -202,6 +233,17 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(1500);
     assert.deepEqual([mix.heard.map(([what]) => what), second.heard, second.wrong, second.connections], [['level Ip1 LR'], [], [], 1]);
     assert.deepEqual(second.opened.map(([k]) => k), 'full' in kind ? [0, 1, 0x0c] : odd ? [0, 1, 0x0c, 3] : []);
+  });
+  await t.test('a hiccup of the Wi-Fi is no chance to take another app’s place', async () => {
+    const [mix, second] = bad[1];
+    await pick(BAD[1]);
+    await until(() => page.status.note, 'the note');
+    second.connections = 0;
+    for (const c of mix.clients) c.destroy();
+    await until(() => !page.status.online, 'gone');
+    await until(() => page.status.online && has([FADER]), 'back', 15000);
+    await sleep(3000);
+    assert.equal(second.connections, 0);
   });
   await t.test('it tries again after a minute, and then everything appears', async () => {
     const [mix, second] = bad[1], from = Date.now();

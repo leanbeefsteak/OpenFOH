@@ -674,10 +674,12 @@ async function paste(c, s) {
   put(c, s, names, 'Pasted');
 }
 async function put(c, s, names, done) {
-  const want = names.flatMap((p) => S.COPYABLE(s)[p].map(([path, , spec]) => [`${s.base}/${path}`, c.v[p][path], spec]));
+  const all = names.flatMap((p) => S.COPYABLE(s)[p].map(([path, , spec]) => [`${s.base}/${path}`, c.v[p][path], spec])), want = all.filter(([a]) => !S.fixedAt(a));
   // After a dropout everything is forgotten, and set() skips what isn't known.
   if (!await known(want.map(([a]) => a))) return say('The mixer didn’t send every setting, so nothing was changed.');
   for (const [a, v] of want) set(a, v);
+  const other = all.filter(([a, v]) => S.fixedAt(a) && vals.get(a) !== v).length;
+  if (other) done += `, without ${other} that can only be changed on the mixer`;
   render();
   const arrived = () => { if (c === undo?.c) { undo = null; if (view.copying) render(); } };
   if (offline) { arrived(); return say(`${done}.`); }

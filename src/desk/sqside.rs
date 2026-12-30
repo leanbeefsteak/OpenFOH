@@ -20,6 +20,7 @@ pub static PLAN: SidePlan = SidePlan {
     new: |port| Box::new(Side { port, ..Side::default() }),
     look: Duration::from_secs(5),
     again: Duration::from_secs(10),
+    stated: |a| !matches!(ALL.get(a), Some(What::Solo(_) | What::Scene)),
     scenes: true,
     full: "The desk already has as many MixPad connections as it takes, so names, preamps, EQ, dynamics and everything else but the mix stay empty here. Close a MixPad, and they appear by themselves. The mix works.",
     strange: "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its firmware. Names, preamps, EQ, dynamics and everything else but the mix stay empty. The mix works.",
@@ -43,6 +44,8 @@ pub enum Said {
     /// The whole state, or None if it is laid out in a way we don't know.
     State(Option<Vec<(String, Val)>>),
     Value(String, Val),
+    /// It changed to something that we can't read.
+    Odd(String),
     /// A strip joined or left one of 8 groups: this bit of the setting is now on or off.
     Bit(String, u8, bool),
     /// Several settings at once.
@@ -725,15 +728,21 @@ fn message(kind: u8, p: &[u8], outputs: u8) -> Option<Said> {
         (0x08, [_, 0x17, 0x0c, slot @ 0..8, control, low, high]) => Said::Effect(*slot, *control, u16::from_le_bytes([*low, *high])),
         (0x08, [_, part, number, low, high, 0, 0]) if DESKWIDE.contains_key(&[*part, *number]) => {
             let (addr, kind) = DESKWIDE[&[*part, *number]];
-            Said::Value(addr.to_string(), kind.read(u16::from_le_bytes([*low, *high]))?)
+            changed(addr, kind.read(u16::from_le_bytes([*low, *high])))
         }
         (0x08, [_, 0x07, number @ (0x1b | 0x1d), strip, bit @ 0..8, on @ 0..2, 0]) => Said::Bit(GROUPS.get(&[*number, *strip])?.to_string(), *bit, *on == 1),
         (0x08, [_, part, number, strip, sub, low, high]) => {
             let (addr, kind) = BY_NUMBER.get(&[*part, *number, *strip, *sub])?;
-            Said::Value(addr.to_string(), kind.read(u16::from_le_bytes([*low, *high]))?)
+            changed(addr, kind.read(u16::from_le_bytes([*low, *high])))
         }
         _ => return None,
     })
+}
+pub fn changed(addr: &str, val: Option<Val>) -> Said {
+    match val {
+        Some(val) => Said::Value(addr.into(), val),
+        None => Said::Odd(addr.into()),
+    }
 }
 
 fn key(strip: u8, from: u8) -> Val {
@@ -926,7 +935,7 @@ mod tests {
         assert_eq!((send("/bus/04/config/source", Val::Int(2)), send("/bus/04/config/source", Val::Int(0))), (hex("F7 FF 0B 0D 01 01 5B 20"), hex("F7 38 0B 0C 00 00 5B 20")));
         assert_eq!(send("/ch/08/config/color", Val::Int(3)), hex("7F 08 0F 00 00 00 18 18 0D 00 07 00 00 FF FF 00 00 01 00 00 00"));
         assert_eq!((one("F7 15 13 2A 1B 00 1B 00"), one("F7 15 13 2A 1B 00 00 00")), (Some(Said::Value("/ch/28/dyn/keysrc".into(), Val::Int(0))), Some(Said::Value("/ch/28/dyn/keysrc".into(), Val::Int(1)))));
-        assert_eq!((one("F7 42 15 0F 01 00 00 00"), one("F7 42 15 0F 02 00 00 00"), one("F7 43 0B 0F 5B 00 00 01")), (Some(Said::Value("/config/pafl/select".into(), Val::Int(1))), None, Some(Said::Value("/bus/04/talk".into(), Val::Int(1)))));
+        assert_eq!((one("F7 42 15 0F 01 00 00 00"), one("F7 42 15 0F 02 00 00 00"), one("F7 43 0B 0F 5B 00 00 01")), (Some(Said::Value("/config/pafl/select".into(), Val::Int(1))), Some(Said::Odd("/config/pafl/select".into())), Some(Said::Value("/bus/04/talk".into(), Val::Int(1)))));
         assert_eq!((one("7F 08 0E 00 00 00 18 18 07 01 02 00 00 44 72 75 6D 73 00 00"), one("F7 08 0B 10 01 00 00 00")), (Some(Said::Value("/dca/3/config/name".into(), Val::Text("Drums".into()))), None)); // the talk key: not shown, because it doesn't say if talk stays on
         assert_eq!((one("7F 08 0F 00 00 00 18 18 0D 00 07 00 00 40 00 02 00 01 00 00 00"), one("F7 02 02 1A 05 20 00 00")), (Some(Said::Value("/ch/08/config/color".into(), Val::Int(1))), Some(Said::Reply(SCENES.to_vec()))));
         // The same number is another control in another effect, and nothing in one we don't know
