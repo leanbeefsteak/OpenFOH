@@ -1,3 +1,5 @@
+<img src="logo/openfoh.svg" width="96" alt="">
+
 # OpenFOH
 
 Free, open-source remote control for Behringer X32 and Midas M32 mixers, and (untested) Behringer X Air and WING, Midas M Air, Allen & Heath dLive, SQ, Qu and CQ, DiGiCo SD and Quantum, and Yamaha CL, QL, TF and DM. One small program runs on a laptop; you mix from that laptop or from any phone or tablet browser on the same Wi-Fi.
