@@ -1050,7 +1050,7 @@ function doubt(s) {
   const text = S.doubtOf(s);
   if (!text || !proven(`${s.base}/eq/on`) || !eqBands(s)) return null;
   if (!doubted) { doubted = true; sure(`${text} Go on?`).then((yes) => { if (!yes) { doubted = false; go({ page: 'Mix', strip: null }); } }); }
-  return h('p', { class: 'dim' }, `Unproven. ${text}`);
+  return h('p', { class: 'dim', style: 'margin:0;padding:8px 12px' }, text);
 }
 /** The same for an entry of the desk's own library, where loading one is unproven. In the categories that the maker's own app has. */
 function chooseEntry(n, [at, names, shelfOf]) {
