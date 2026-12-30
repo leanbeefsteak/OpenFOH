@@ -175,8 +175,8 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                 for y in 0..n {
                     put(format!("{at}/{to}/{:02}/level", y + 1), format!("{desk}/{path}/Level"), x, y, halves, Kind::Level);
                     put(format!("{at}/{to}/{:02}/on", y + 1), format!("{desk}/{path}/On"), x, y, halves, Kind::Switch);
-                    // The TF has none on its sends to Mono and the matrices. On the others, which of 0 and 1 is pre isn't known.
-                    if dm3 || tf && matches!(path, "ToMix" | "ToFx") {
+                    // The TF has none on its sends to Mono and the matrices. On the CL and QL, which of 0 and 1 is pre isn't known.
+                    if dm3 || z.series == Series::Dm || tf && matches!(path, "ToMix" | "ToFx") {
                         put(format!("{at}/{to}/{:02}/pre", y + 1), format!("{desk}/{path}/PrePost"), x, y, halves, Kind::Switch);
                     }
                     if pan && halves == 1 {
@@ -291,7 +291,7 @@ fn spots(z: Size) -> HashMap<String, Spot> {
     }
     for (page, desk, first, count, halves) in strips {
         let assigned = match z.series {
-            Series::Dm => matches!(page, "ch" | "bus" | "mtx"),
+            Series::Dm => matches!(page, "ch" | "bus" | "mtx" | "main"),
             Series::Cl => page != "dca",
             Series::Dm3 | Series::Tf => false,
         };
@@ -697,6 +697,7 @@ mod tests {
             ("TF1", "/ch/01/mix/20/pre", Val::Int(1), "InCh/ToMix/PrePost 0 19 1"),
             ("TF1", "/ch/01/fx/02/pre", Val::Int(0), "InCh/ToFx/PrePost 0 1 0"),
             ("DM3", "/bus/06/mtx/02/pre", Val::Int(1), "Mix/ToMtrx/PrePost 5 1 1"),
+            ("DM7", "/ch/01/mix/48/pre", Val::Int(1), "InCh/ToMix/PrePost 0 47 1"),
             ("DM3", "/bus/06/eq/4/f", Val::Float(0.0), "Mix/PEQ/Band/Freq 5 3 200"),
             ("DM3", "/mtx/02/eq/1/g", Val::Float(1.0), "Mtrx/PEQ/Band/Gain 1 0 1800"),
             ("DM3", "/mtx/02/eq/on", Val::Int(0), "Mtrx/PEQ/On 1 0 0"),
@@ -713,7 +714,7 @@ mod tests {
             assert_eq!(sent(&desk(model), a, v), format!("set MIXER:Current/{line}\n"));
         }
         for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/bus/01/config/patch"), ("CL5", "/mono/01/mix/balance"), ("CL5", "/ch/01/mix/balance"), ("TF1", "/mtx/01/mix/balance"), ("TF1", "/auxin/01/mix/balance"), ("TF1", "/mono/01/mix/balance"), ("DM3", "/fxrtn/01/mix/balance"),
-            ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/ch/01/eq/on"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpon"), ("CL5", "/ch/01/mix/01/pre"), ("DM7", "/ch/01/mix/01/pre"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
+            ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/ch/01/eq/on"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpon"), ("CL5", "/ch/01/mix/01/pre"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
             ("CL5", "/ch/01/mono/01/on"), ("CL5", "/fxrtn/01/mix/on"), ("CL5", "/headamp/01/phantom"), ("TF1", "/-stat/solosw/01"), ("TF1", "/ch/01/preamp/gain"), ("TF1", "/ch/01/grp/dca"), ("TF1", "/ch/01/mtx/01/on"), ("TF1", "/bus/01/mix/pan"), ("TF1", "/bus/01/mtx/01/pan"),
             ("TF1", "/fxrtn/01/fx/01/on"), ("TF1", "/config/monitor/1/on"), ("TF1", "/bus/01/link"), ("TF1", "/ch/01/mix/st1")] {
             assert!(!desk(model).readable(bad), "{model} {bad}");

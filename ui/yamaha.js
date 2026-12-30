@@ -88,13 +88,13 @@ function tablesFor(model) {
     targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, fxrtn: NOFX, bus: MTX, main: MTX, mono: MTX })[s.type],
     sendOf: (s, t) => {
       const at = `${s.base}/${{ bus: 'mix', mtx: 'mtx', fxsend: 'fx', mono: 'mono' }[t.type]}/${t.base.split('/')[2]}`;
-      // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF only, and not seen on a desk. The TF has no such switch to Mono and the matrices.
-      const taps = dm3 || (tf && ['bus', 'fxsend'].includes(t.type));
+      // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF, and on the DM5 and DM7 from the name in the DM Editor's list. None of it was seen on a desk. The TF has no such switch to Mono and the matrices.
+      const taps = dm3 || big || (tf && ['bus', 'fxsend'].includes(t.type));
       return { level: `${at}/level`, on: `${at}/on`, tap: taps ? [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] : null, pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
     },
     // The CL, QL and TF don't say what goes to the mains, only the pan, which is on the strip.
     mainsOf: (s) => ((big || dm3) && (input(s) || s.type === 'bus') ? MAINS.map((to, i) => ({ to, level: 'mix/fader', on: `mix/st${i + 1}`, pan: single(s) ? 'mix/pan' : null, lamp: dm3 ? 'ST' : 'AB'[i] })) : null),
-    groupsOf: (s) => ({ mute: 0, dca: (big && ['ch', 'bus', 'mtx'].includes(s.type)) || (clql && s.type !== 'dca') ? dcas : 0 }),
+    groupsOf: (s) => ({ mute: 0, dca: (big && ['ch', 'bus', 'mtx', 'main'].includes(s.type)) || (clql && s.type !== 'dca') ? dcas : 0 }),
 
     MONITOR: range(monitors, (i) => monitor(i, monitors > 1 ? `Monitor ${i}` : 'Monitor')).flat(),
     SOLO: dm3 ? [] : range(monitors, (i) => { const cue = monitors > 1 ? `Cue ${'AB'[i - 1]}` : 'Cue'; return [[`/config/cue/${i}/on`, `${cue} out`, toggle()], [`/config/cue/${i}/level`, `${cue} level`, level]]; }).flat(),

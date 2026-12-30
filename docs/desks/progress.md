@@ -16,7 +16,7 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Names and colours | ● | ● | ● | ● | ◐ | ● | ● |
 | Pan | ● | ● | ● | ● | ● | ● | ● |
 | Sends: level, on and off | ● | ● | ● | ● | ● | ● | ● |
-| Sends: before or after the fader | ● | ● | ● | ● | ● | ○ | ○ |
+| Sends: before or after the fader | ● | ● | ● | ● | ● | ● | ○ |
 | DCA and mute group masters | ● | ● | ● | ● | ● | ● | ● |
 | Which strips are in a DCA or mute group | ● | ● | ● | ● | ● | ◐ | ◐ |
 | Solo | ● | ● | ● | ● | ● | ● | ● |
@@ -37,7 +37,7 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Linking strips | ● | ● | – | ◐ | ● | ◐ | ◐ |
 | Automix | ● | ● | ● | ○ | ○ | ○ | ○ |
 | Recorder | ● | ● | ● | ○ | ◐ | ○ | ○ |
-| **Total** | **100%** | **100%** | **95%** | **75%** | **80%** | **45%** | **40%** |
+| **Total** | **100%** | **100%** | **95%** | **75%** | **80%** | **50%** | **40%** |
 
 | | DM3 | TF | dLive | DiGiCo | Qu-5, 6, 7 | SQ+ | CQ |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|

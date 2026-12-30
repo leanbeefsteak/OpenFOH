@@ -251,6 +251,7 @@ export function parameters(model, unit = 1) {
   // A DM7's own list says whole dB. The document for firmware 2 says hundredths.
   const [low, high] = five ? [0, 64] : [-6, 66];
   put('InCh/Port/HA/Gain', inputs.InCh, 1, [low * unit, high * unit], 0); put('InCh/Phase', inputs.InCh, 1, SWITCH, 0);
+  if (!small) put('St/DCA/Assign', 4, five ? 12 : 24, SWITCH, 0);
   for (const [kind, n, bands] of [['InCh', inputs.InCh, 4], ['Mix', mixes, 8], ['Mtrx', matrices, 8]]) {
     put(`${kind}/DCA/Assign`, n, five ? 12 : 24, SWITCH, 0);
     put(`${kind}/HPF/On`, n, 1, SWITCH, 0); put(`${kind}/HPF/Freq`, n, 1, [200, 20000], 800); put(`${kind}/HPF/Slope`, n, 1, [6, 24], 12);

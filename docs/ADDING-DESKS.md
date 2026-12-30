@@ -112,7 +112,7 @@ Say so in your report if your desk needs one of these to change. Don't work arou
 - 48 V must never reach the wrong socket. If it isn't certain which preamp feeds a channel, show no preamp.
 - If the desk doesn't offer something, or you couldn't confirm it, leave it out. A missing control is better than one that does the wrong thing.
 
-**Sources.** Use the maker's published protocol. Never copy decompiled code, and never look inside another company's mixer app. A fact read from the maker's own firmware or app is allowed if it is marked as that, see [CONTRIBUTING](../CONTRIBUTING.md). Don't copy GPL code: take only facts. No brand logos, artwork or screenshots in the repo.
+**Sources.** Use the maker's published protocol. Never copy code out of a program or firmware, and never look inside another company's mixer app. A fact read from the maker's own firmware or app is allowed if it is marked as that, see [CONTRIBUTING](../CONTRIBUTING.md). Don't copy GPL code: take only facts. No brand logos, artwork or screenshots in the repo.
 
 **Real desks.** Never point a test at a real desk. Until someone has tried the real thing, the menu says "Untested".
 

@@ -228,7 +228,7 @@ test('a CL shows the socket of an input, and only the DM3 and TF let a send chan
     page.tell({ v: { [send]: 1 } });
     return page.main.querySelectorAll('button').filter((b) => b.textContent === 'Before fader').length;
   };
-  assert.deepEqual([taps('CL5', '/ch/01/mix/01/pre'), taps('DM7', '/ch/01/mix/01/pre'), taps('DM3', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mono/01/pre')], [0, 0, 1, 1, 0]);
+  assert.deepEqual([taps('CL5', '/ch/01/mix/01/pre'), taps('DM7', '/ch/01/mix/01/pre'), taps('DM3', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mono/01/pre')], [0, 1, 1, 1, 0]);
 });
 
 test('mute groups show the name they have on a CL, and a number everywhere else', () => {

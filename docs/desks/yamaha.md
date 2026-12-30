@@ -12,6 +12,7 @@ The first part is about the DM3, DM5 and DM7. What differs on the CL, QL and TF 
 | **Y7** | [DM Series OSC Specifications 2.0.0](https://data.yamaha.com/en/download/files/2323647/) for the DM7 and DM5, and its DM7-only forerunner 1.1.0, Yamaha | Maker |
 | **YS** | Yamaha's specification pages: [DM7](https://usa.yamaha.com/business/audio/products/mixers/dm7/specs.html), [DM5](https://usa.yamaha.com/products/proaudio/mixers/dm5/specs.html), [DM3](https://usa.yamaha.com/products/proaudio/mixers/dm3/specs.html) | Maker |
 | **PL** | The parameter lists in [Bitfocus Companion's Yamaha module](https://github.com/bitfocus/companion-module-yamaha-rcp/tree/HEAD/schemas) (MIT): a DM3's and a DM7's own answers to `prminfo`, with sizes, limits and scaling | A desk's own words, passed on by others |
+| **DE** | The list of settings that comes with Yamaha's DM Editor 2.0.2 for the DM7: their names, sizes and limits. Read from the files of the app, which wasn't run | The maker's own app, not a desk |
 | **CM** | How that module talks and parses | Second hand |
 | **TF** | [hass-yamaha-tf](https://github.com/Geoffery10/hass-yamaha-tf), checked by its author on a real TF1 | Second hand, another model |
 | **CH** | [Yamaha RCP module for Chataigne](https://github.com/vk0eppel/Yamaha-RCP-Chataigne-Module) and [its OSC sister](https://github.com/vk0eppel/DM7-OSC-Chataigne-Module), partly checked by their author on a real DM7 | Second hand |
@@ -78,10 +79,10 @@ Paths start with `MIXER:Current/` unless they say `IO:`. X is the strip and Y wh
 | `<input>/ToMix/Level`, `On`, `Pan` | mix | as above | all |
 | `<input>/ToMtrx/…`, `Mix/ToMtrx/…`, `St/ToMtrx/…` | matrix | as above | all |
 | `InCh/ToFx/Level`, `On`, and `StInCh` | effect | as above | DM3 |
-| `InCh/DCA/Assign`, `Mix/…`, `Mtrx/…` | DCA | 0, 1 | DM5, DM7 |
+| `InCh/DCA/Assign`, `Mix/…`, `Mtrx/…`, `St/…` | DCA | 0, 1. `St` has 4 strips, the two halves of stereo A and B (DE). PL gives it 12, which we take for a mistake: a real desk may show otherwise | DM5, DM7 |
 | `InCh/HPF/On`, `Mix/…`, `Mtrx/…` | 0 | 0, 1 | DM5, DM7 |
 | `…/HPF/Freq` | 0 | Hz × 10, 200 to 20000. 20 Hz to 2 kHz is also in YS | DM5, DM7 |
-| `…/HPF/Slope` | 0 | dB per octave, 6 to 24. That it goes in steps of 6 is a **guess** | DM5, DM7 |
+| `…/HPF/Slope` | 0 | dB per octave, 6 to 24, in steps of 6 (DE) | DM5, DM7 |
 | `…/LPF/On`, `Freq`, `Slope` | 0 | Hz × 10, 200 to 200000. Slope 6 or 12 | DM5, DM7 |
 | `IO:Current/InCh/HAGain` | 0 | dB, 0 to 64. X is the **local input**, not the channel (Y) | DM3 |
 | `IO:Current/InCh/48VOn` | 0 | 0, 1. X is the local input (Y) | DM3 |
@@ -150,11 +151,13 @@ So 0 dB is 216 (D8), and each step from −30 to 3 dB is 0.2 dB. What speaks for
 
 ## Before or after the fader
 
-`PrePost` of a send is 0 for after the fader and 1 for before it, on the **DM3 and TF only**. Yamaha doesn't say so. It follows from three things that don't depend on each other:
+`PrePost` of a send is 0 for after the fader and 1 for before it, on the DM3, DM5, DM7 and TF. Yamaha doesn't say so. It follows from three things that don't depend on each other:
 
 - FW: the desk ties this address to a setting that is called "Pre", in the same way as it ties `On` to the switch of the send.
 - SK: in the protocol of the DM3 Editor, on another port, the switch of the send from stereo to matrix 1 is 0 for post and 1 for pre. Seen on a real DM3, but not over RCP.
 - PL and PT: when new, sends to mixes and matrices are 1 and sends to effects are 0. Monitors normally come from before the fader and effects from after it.
+
+On the **DM5 and DM7** it rests on less: Yamaha's document only says "0: OFF, 1: ON" (Y7), and in the DM Editor's list the same setting is a switch called `Pre` (DE). A switch called Pre that is on should mean before the fader. For the DM5 there is no such list, so there it is taken from the DM7.
 
 It is still a **guess** until somebody tries it, so listen before you rely on it for a singer's monitor. A send is found at `<strip>/ToMix/PrePost`, `ToMtrx/PrePost` (not on the TF) or `ToFx/PrePost`.
 
@@ -168,13 +171,11 @@ It is still a **guess** until somebody tries it, so listen before you rely on it
 | Storing scenes | all | It overwrites without asking (CM). Without the names it is too easy to hit the wrong scene |
 | Scene names | all | See Scenes above |
 | `InCh/DigitalGain` (dB × 100, −9600 to 2400) | DM5, DM7 | Only in Y7. Left for when somebody asks |
-| `PrePost` of every send | DM5, DM7 | Yamaha only says "0: OFF, 1: ON" (Y7). Which one is pre is unknown, and a wrong guess would put a singer's monitor behind the fader |
 | Pan of stereo strips, `PanMode`, `BusType` | all | Two halves have two pans. The rest has no place, and the words for `BusType` are unknown |
 | `Mix/PanLink`, `Mtrx/PanLink` (0, 1) | all | It seems to let the pans of all sends follow the channels. If the desk doesn't report those, the page would show old ones |
 | `IO:Current/Dev/48VActiveOn`, `SystemStatus`, `SyncStatus` | DM3 | Only to be read (PL), and the page has no place for that |
 | `Cue/CueMode`, `Cue/InCh/Point`, `Monitor/St/SourceSelect` and similar | all | The words or numbers they take are unknown |
 | 5.1 surround pan, monitor and downmix | DM5, DM7 | No place on the page |
-| `St/DCA/Assign` | DM5, DM7 | PL gives it 12 strips where there are 4, so something is wrong there |
 | `InCh/PatchSelect` | DM5, DM7 | It isn't said what 0 and 1 are |
 | Effect masters `Fx/Fader/…` | DM3 | Two numbers, of which one is unclear |
 | Effect return to effect send | DM3 | It exists, but can feed back. Left out on purpose |
