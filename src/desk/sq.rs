@@ -183,6 +183,9 @@ impl Desk for Sq {
             _ => false,
         }
     }
+    fn unproven_value(&self, addr: &str, v: &Val) -> bool {
+        self.model == Model::Sq && sqside::unproven_value(addr, v)
+    }
     fn on_side(&self, addr: &str) -> bool {
         match self.model {
             Model::Sq => sqside::has(addr),
@@ -194,7 +197,11 @@ impl Desk for Sq {
         if self.model == Model::Cq { cqside::told_by(addr) } else { None }
     }
     fn change(&self, addr: &str, old: &Val, new: &Val) -> Vec<Vec<u8>> {
-        if self.model == Model::Cq && self.on_side(addr) { cqside::write(addr, old, new) } else { self.write(addr, new) }
+        match self.model {
+            Model::Cq if self.on_side(addr) => cqside::write(addr, old, new),
+            Model::Sq if self.on_side(addr) => sqside::change(addr, old, new),
+            _ => self.write(addr, new),
+        }
     }
     /// {"snap": ["load", 156]}: a bank change and then a program change. An empty scene does nothing.
     fn order(&self, v: &Value) -> Option<Order> {

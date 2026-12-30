@@ -1116,7 +1116,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                 }
                 let Some((old, val)) = m.cache.get(a).and_then(|old| Some((old.clone(), old.same_type(&item[1], m.desk.longest_name())?))) else { continue };
                 let to = if m.desk.on_side(a) { m.to_side() } else { Some(to) };
-                let Some(to) = to else {
+                let Some(to) = to.filter(|_| m.unproven || !m.desk.unproven_value(a, &val)) else {
                     known.insert(a.into(), m.cache[a].to_json());
                     continue;
                 };

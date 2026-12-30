@@ -71,7 +71,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     model: 1,
     /** How many of the 12 mixes are groups and auxes. Until this is called the state doesn't say. */
     mixes(groups, auxes) { state[61] = groups; state[65] = auxes; },
-    full, strange, slow, deaf: 0, clients, heard: [], loads: [], pulls: [], library: ['Empty Rack', 'Hall 480', 'My Verb', null, 'Echo Wall'], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
+    full, strange, slow, deaf: 0, clients, heard: [], loads: [], direct: [], inserts: [], pulls: [], library: ['Empty Rack', 'Hall 480', 'My Verb', null, 'Echo Wall'], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
     get(strip, what) { const [, , at, size] = PLACES[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     /** Links inputs at the desk. No app is known to do that, nor what the desk says about it. */
     link(group, ...strips) { for (const s of strips) state[STRIP(s) + 308] = group; },
@@ -152,6 +152,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     }
     // Loading an entry of the factory library, as SQ MixPad builds it. What a real desk does with it is unknown, so this one only notes it.
     if (!block && part === 4 && number === 0x0f && strip < 8 && modifier === 1) return me.loads.push([strip, low + 256 * high]);
+    if (block === 0x3a && part === 7 && number >= 0x13 && number <= 0x18 && !modifier && !low && !high) return me.direct.push([number, strip]);
     const pass = () => me.tell([0xf7, block, part, number, strip, modifier, low, high], c), inline = SETUP[`${block} ${part} ${number}`], n = strip + 256 * modifier;
     if (inline && !low && !high) { const [name, at, bit] = inline; if (bit !== undefined && n > 1) return me.wrong.push(['a switch', name, n]); keep(at, bit, n); me.heard.push([name, n]); return pass(); }
     if (block === 0x40 && part === 0x17 && number === 0x0c && strip < 8 && modifier < 66) {
@@ -164,8 +165,9 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     if (block === 0x65 && part === 3 && number === 0x0c && strip < 72 && !modifier && low < 2) { state[STRIP(strip) + 332] = (state[STRIP(strip) + 332] & ~4) | (low << 2); me.heard.push([strip, 'safe', low]); return pass(); }
     if (part === 0x13 && number === 0x2a && strip < 48 && !modifier && low < 48 && !high) { state.set(low === strip ? [0, 0, 0] : [low, 0, 0x0d], STRIP(strip) + 36); me.heard.push([strip, 'key', low]); return pass(); }
     if (part === 0x0b && number === 0x0c && !strip && !modifier && fed && high === 0x20) { me.patch(low, 0, 0); me.heard.push([low, 'source', 0, 0]); return pass(); }
-    if (block === 0x0b && part === 0x0b && number === 0x0d && low < 12 && high === 0x1a) {
-      state.set([strip, 0, modifier, 0xfe], 81292 + 4 * low);
+    // Also taking away what feeds an output (0C), which names it. As SQ MixPad 1.6.1 sends both.
+    if (block === 0x0b && part === 0x0b && (number === 0x0d || (number === 0x0c && !modifier && state[81292 + 4 * low] === strip)) && low < 0x2a && high === 0x1a) {
+      state.set(number === 0x0c ? [0, 0, 0, 0xfe] : [strip, 0, modifier, 0xfe], 81292 + 4 * low);
       me.heard.push(['output', low, strip, modifier]);
       return me.tell([0xf7, 0x15, part, number, strip, modifier, low, high], c);
     }
@@ -236,6 +238,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
           if (me.strange) now.fill(0, 880, 884);
           setTimeout(() => c.say([...frame(4, now), 0]), me.slow); // with one of those stray zeros
         } else if (kind === 5) me.alive++;
+        else if (kind === 8 && len === 23 && p[1] === 0x10 && p[2] === 0x0d) me.inserts.push([p[3], p[7], p[9], p[15], p[17], p[20]]); // an insert's send and return
         else if (kind === 8 && len === 14 && p[0] === 0x18 && p[1] === 0x18) {
           if (p[2] === 0x0c && !p[3]) continue; // goes with a name
           if (p[2] !== 7 || p[3]) { me.wrong.push(['a label of', p[2], p[3]]); continue; }

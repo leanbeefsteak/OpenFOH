@@ -138,9 +138,16 @@ const AUDIO = {
 const OUTS = [...BUS, ...GRP, MAIN, ...MTX];
 /** What can feed an output, in the order of CAN_FEED in src/desk/sqside.rs. */
 const sides = (list) => list.flatMap((s) => [`${s.short} L`, `${s.short} R`]);
-const FEED = pick('Nothing (set it at the desk)', 'Main L', 'Main R', sides(BUS), sides(GRP), sides(MTX), sides(FXR), CH.map((s) => `${s.short} direct`), 'Solo L', 'Solo R', 'Listen L', 'Listen R', 'Listen mono', 'Talkback', 'Other (set it at the desk)');
+const FEED = pick('Nothing', 'Main L', 'Main R', sides(BUS), sides(GRP), sides(MTX), sides(FXR), CH.map((s) => `${s.short} direct`), 'Solo L', 'Solo R', 'Listen L', 'Listen R', 'Listen mono', 'Talkback', 'Other (set it at the desk)');
+/** The rows of the outputs page, in the order of `spot` in src/desk/sqside.rs. */
+const SOCKETS = [...range(16, (i) => `Output ${i}`), 'Jack A', 'Jack B', 'AES L', 'AES R'];
+const unsure = (what) => `Unproven: ${what} Nobody has seen this work on a real desk. It may do nothing, or something else than it says.`, FOLLOW = pick('Not shown', 'No', 'Yes');
+/** Where an input's insert goes, in the order of `What::Patch` in src/desk/sqside.rs. */
+const INSERT_IN = [...INSERT, ['insert/patch', 'Sends to, returns from', pick('Not shown', 'Nowhere', range(12, (o) => range(16, (i) => `Output ${o}, socket ${i}`)).flat()), { confirmOn: unsure('change where this insert goes? The desk doesn’t tell where it goes, so this shows “Not shown” again afterwards.') }]];
 const PAGES = [
-  { title: 'Local outputs', rows: range(18, (i) => [`/outputs/local/${nn(i)}/src`, `Output ${i}`, i > 12 ? { ...FEED, look: true } : FEED]), note: 'Not tried on a real desk yet, so turn the speakers down first. Only pick auxes and groups that are set up on the desk. A mono mix is on L. Outputs from 13 on can only be looked at here. The last two of each desk are its jacks A and B: 13 and 14 on an SQ-5, 15 and 16 on an SQ-6, 17 and 18 on an SQ-7. Those it doesn’t have stay empty.' },
+  { title: 'Local outputs', rows: SOCKETS.map((name, i) => [`/outputs/local/${nn(i + 1)}/src`, name, FEED, i < 12 ? { confirmOff: unsure(`take away what feeds ${name}?`) } : { confirmOn: unsure(`change what feeds ${name}?`) }]), note: 'Not tried on a real desk yet, so turn the speakers down first. Only pick auxes and groups that are set up on the desk. A mono mix is on L. Setting an output to nothing, and changing outputs 13 to 16, the jacks and AES, are unproven: they need “Show unproven controls” on the Connect page. Outputs that the desk doesn’t have stay empty.' },
+  { title: 'Direct outs', rows: [['source', 'Taken', pick('Not shown', 'After the EQ', 'After the compressor', 'After the delay')], ['fader', 'Follow faders', FOLLOW], ['mute', 'Follow mutes', FOLLOW], ['dcafader', 'Follow DCA faders', FOLLOW], ['dcamute', 'Follow DCA mutes', FOLLOW], ['mutegroup', 'Follow mute groups', FOLLOW]]
+    .map(([a, label, spec]) => [`/config/dirout/${a}`, label, spec, { confirmOn: unsure(`set “${label}” for all direct outs of the desk?`) }]), note: 'Unproven, so these need “Show unproven controls” on the Connect page. They are for all direct outs at once. The desk doesn’t tell what they are set to, so each one goes back to “Not shown” once it is sent.' },
   { title: 'Aux external inputs', unit: 'Aux', per: 3, rows: BUS.flatMap((s) => [[`${s.base}/config/source`, 'Source', SOURCE[0][2]], ...INPUT.pre.map(([a, ...rest]) => [`${s.base}/${a}`, ...rest])]) },
   { title: 'Signal generator', rows: [['type', 'Signal', pick('Sine', 'White noise', 'Pink noise', 'Band-pass noise')], ['f', 'Frequency', EQ.f], ['level', 'Level', lin(-72, 18, 'dB')], ['mute', 'Generator', toggle('Muted', 'Playing'), { confirmOff: 'Start the signal generator? It can be loud wherever it is sent.' }]].map(([a, ...rest]) => [`/config/siggen/${a}`, ...rest]).concat(switches(OUTS, 'siggen')), note: 'It is heard in every mix that is on here. Turn the level down first.' },
   { title: 'Talkback to', rows: switches(OUTS, 'talk') },
@@ -152,9 +159,9 @@ export const MIX = desk(3);
 const PLUS = desk(6), SQ = {
   ...MIX, ...AUDIO, ROUTING: [...MIX.ROUTING, ...PAGES], SNAPSHOTS: { ...MIX.SNAPSHOTS, names: 300, edit: 256, note: 'Not tried on a real desk yet, so back up your show before you save, rename or delete here. Each of these also moves the desk’s own scene list to that scene, and its Go key then loads that one. Scenes 257 to 300 can only be loaded.' },
   hasName: () => true, hasColour: () => true, labelFixed: (s) => s.type === 'dca', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Light blue', 'White'],
-  RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, loadOf: (n) => [`/fx/${n}/load`, LIBRARY, shelfOf, '/fx/library'], TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? INPUT : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
+  RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, loadOf: (n) => [`/fx/${n}/load`, LIBRARY, shelfOf, '/fx/library'], unproven: (a) => /^\/(outputs\/local\/(1[3-9]|20)|config\/dirout)\/|\/insert\/patch$/.test(a), TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? INPUT : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
   ampOf: (s, [n]) => (hasAmp(n) ? n : -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', lin(0, 60, 'dB')], hasPhantom: hasAmp, hasPad: hasAmp, trimOf: () => TRIM,
-  insertFor: (s) => (input(s) || output(s) ? INSERT : []), INSERTNOTE: 'What it goes to is chosen on the desk. Until then the desk keeps it off.', geqFor: (s) => (output(s) ? GEQ : []),
+  insertFor: (s) => (input(s) ? INSERT_IN : output(s) ? INSERT : []), INSERTNOTE: 'What it goes to is chosen on the desk. Until then the desk keeps it off.', geqFor: (s) => (output(s) ? GEQ : []),
   SOLOS: 91, REDUCTIONS: 2, LEVELS: [['Channels', CH], ['Auxes', BUS], ['Matrices', MTX.slice(0, 3)], ['FX sends', FXS], ['Main', [MAIN]]],
   meterOf: (s) => { const pair = (i) => [3, 2 * i, 2 * i + 1]; return input(s) ? [1, s.n - 1] : s.type === 'bus' ? pair(s.n - 1) : s === MAIN ? pair(12) : s.type === 'fxs' ? [4, 2 * FXS.indexOf(s), 2 * FXS.indexOf(s) + 1] : MTX.indexOf(s) in [0, 1, 2] ? pair(13 + MTX.indexOf(s)) : undefined; },
   gateMeterOf: (s) => (input(s) ? [2, 2 * s.n - 2] : null), compMeterOf: (s) => (input(s) ? [2, 2 * s.n - 1] : undefined),
@@ -168,7 +175,7 @@ const PLUS = desk(6), SQ = {
     if (kind === '-snap') return '';
     if (kind === 'outputs') return part > 12 ? 0 : part > 10 ? part - 10 : 2 * part + 1; // auxes 1 to 10, then main left and right
     if (kind === 'fx') return a === '/fx/tempo' ? 450 / 1950 : part === 'type' ? [1, 2, 1, 3][id - 1] ?? 0 : part === 'load' ? 0 : part === 'name' ? '' : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
-    if (kind === 'config' && id !== 'mute') return { siggen: { type: 2, f: EQ.f.from(1000), mute: 1 }, pafl: { trim: 1, source: 3, main: 1, outafl: 1 }, talk: { trim: 0.5, latch: 1 } }[id][part] ?? 0;
+    if (kind === 'config' && id !== 'mute') return { siggen: { type: 2, f: EQ.f.from(1000), mute: 1 }, pafl: { trim: 1, source: 3, main: 1, outafl: 1 }, talk: { trim: 0.5, latch: 1 } }[id]?.[part] ?? 0;
     if (['talk', 'siggen', 'safe'].includes(part) || x === 'keysrc' || x === 'color') return 0;
     if (part === 'config') return x === 'name' ? '' : x === 'source' && kind === 'ch' && +id <= 16 ? +id : 0;
     if (part === 'eq') return x === 'on' ? 1 : { f: EQ.f.from(START.f[x - 1]), g: 0.5, q: 16 / 25, type: 0 }[last];

@@ -18,7 +18,7 @@ function nameOf(a) {
 /** Every setting the screens can show or change. */
 function everything() {
   // The generator, the talkback and the like aren't in the document.
-  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/^\/(config\/siggen|outputs)|\/(config\/source|preamp\/\w+|siggen|talk|safe)$/.test(a));
+  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/^\/(config\/siggen|config\/dirout|outputs)|\/(config\/source|preamp\/\w+|siggen|talk|safe)$/.test(a));
   for (const s of S.ALL) {
     const mix = s.type === 'dca' ? s.base : `${s.base}/mix`;
     out.push(`${mix}/fader`, `${mix}/on`, ...(S.hasPan(s) ? [`${mix}/pan`] : []));
@@ -72,9 +72,9 @@ test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline
   assert.deepEqual([fx('SMRE', 'Decay', 0), fx('SMRE', 'Decay delay', 1), fx('GVRB', 'Lo cut', 0), fx('MBC4', 'Band 4 threshold', 0), fx('MBC3', 'Band 1 attack', 1), fx('DYEQ', 'Band 1 freq', 0), fx('SQEC', 'Mode', 0.5)], ['0.40 s', '40.0', 'Off', '−46.0 dB', '300 ms', '40.0 Hz', '4.00']);
   assert.ok(Object.values(S.EFFECTS).every(([, controls]) => new Set(controls.map(([n]) => n)).size === controls.length)); // no name twice
   assert.deepEqual([1, 10, 11, 12].map((n) => { const [a, , spec] = S.ROUTING.find((g) => g.title === 'Local outputs').rows[n - 1]; return spec.names[S.start(a)]; }), ['Aux 1 L', 'Aux 10 L', 'Main L', 'Main R']);
-  assert.deepEqual(S.ROUTING.find((g) => g.title === 'Local outputs').rows.map(([, , spec]) => !!spec.look), Array.from({ length: 18 }, (_, i) => i >= 12)); // the rest can only be looked at
+  assert.deepEqual(S.ROUTING.find((g) => g.title === 'Local outputs').rows.map(([a]) => S.unproven(a)), Array.from({ length: 20 }, (_, i) => i >= 12)); // the rest are unproven: 13 to 16, the jacks A and B, and AES
   assert.deepEqual([S.start('/-stat/solosw/01'), S.start('/ch/01/mix/01/pre'), S.start('/ch/01/mix/01/on'), S.SOLOS, S.ALL.filter((s) => s.solo).length], [0, 0, 1, 91, 91]);
-  assert.deepEqual([S.geqFor(S.MAIN).length, S.geqFor(ch).length, S.insertFor(ch).length, S.start('/main/st/geq/1k'), S.start('/headamp/001/gain'), S.start('/headamp/001/phantom'), S.start('/ch/01/preamp/trim')], [29, 0, 1, 0.5, 0, 0, 0.5]);
+  assert.deepEqual([S.geqFor(S.MAIN).length, S.geqFor(ch).length, S.insertFor(ch).length, S.start('/main/st/geq/1k'), S.start('/headamp/001/gain'), S.start('/headamp/001/phantom'), S.start('/ch/01/preamp/trim')], [29, 0, 2, 0.5, 0, 0, 0.5]);
   // Only the desk's mic sockets and SLink have a preamp. The source's place in its list is the number.
   const names = S.inputOf(ch).source[0][2].names, amps = names.map((_, n) => S.ampOf(ch, [n]));
   assert.ok(names.every((name, n) => (/^(Local|SLink)/.test(name) ? amps[n] === n && S.hasPhantom(n) : amps[n] === -1)));

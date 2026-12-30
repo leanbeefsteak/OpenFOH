@@ -143,6 +143,10 @@ pub trait Desk: Send {
     fn unproven(&self, _addr: &str) -> bool {
         false
     }
+    /// The same for one value of a control that is proven otherwise.
+    fn unproven_value(&self, _addr: &str, _v: &Val) -> bool {
+        false
+    }
     /// Does this setting go over that second connection? Then `read` gives None for it, and `write` gives messages for that connection only.
     fn on_side(&self, _addr: &str) -> bool {
         false

@@ -318,7 +318,7 @@ function control(a, label, spec, { confirmOn, confirmOff, danger } = {}) {
     return el.isConnected;
   };
   if (spec.kind === 'num') return hslider(a, spec, label);
-  const fixed = !!(spec.look || S.fixedAt(a)), title = fixed ? 'This can only be changed at the desk' : undefined;
+  const fixed = !!(spec.look || S.fixedAt(a) || !proven(a)), title = !fixed ? undefined : proven(a) ? 'This can only be changed at the desk' : 'Unproven: turn on “Show unproven controls” on the Connect page first';
   if (spec.kind === 'toggle') {
     const el = h('button', { class: danger ? 'tog danger' : 'tog', disabled: true, title, 'aria-label': label, onclick: async () => {
       const v = vals.get(a) ? 0 : 1;
@@ -330,7 +330,7 @@ function control(a, label, spec, { confirmOn, confirmOff, danger } = {}) {
   if (spec.kind === 'enum') {
     const el = h('select', { disabled: true, title, 'aria-label': label, onchange: async () => {
       const i = el.selectedIndex;
-      if (await agreed(confirmOn, el)) set(a, i);
+      if (await agreed(i ? confirmOn : confirmOff ?? confirmOn, el)) set(a, i);
       else el.selectedIndex = vals.get(a) ?? -1;
     } }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
@@ -792,7 +792,7 @@ function geqPage(s) {
   const [[on, label, spec], ...bands] = S.geqFor(s);
   return h('div', { class: 'geqpage' }, control(`${s.base}/${on}`, label, spec), h('div', { class: 'geq', 'data-keep': 'geq' }, ...bands.map(([a, name, x]) => slide(`${s.base}/${a}`, name, x, [12, 9, 6, 3, 0, -3, -6, -9, -12]))));
 }
-const insertPage = (s) => h('div', { class: 'panels' }, panel('Insert', ...tiles(`${s.base}/`, S.insertFor(s)),
+const insertPage = (s) => h('div', { class: 'panels' }, panel('Insert', ...tiles(`${s.base}/`, S.insertFor(s).filter(([a]) => proven(`${s.base}/${a}`))),
   S.INSERTNOTE ? h('p', { class: 'dim' }, S.INSERTNOTE) : null));
 
 /** One fader that feeds a bus, a matrix or the mains. */
@@ -1784,7 +1784,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls were only read in the maker’s own app or firmware. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, setting an output to nothing, changing outputs 13 to 16, the jacks and AES, what direct outs follow and where an input’s insert goes on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;
