@@ -33,7 +33,7 @@ To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only wor
 - **Edit layers** makes layers of your own, with just the channels, buses and DCAs you want, in your order. They are kept in that browser, so each phone can have its own
 - Tap a graph or a name to open that channel. Its settings are spread over an overview and pages for config, gate, EQ, compressor, insert, sends and main, with a small preview of each along the top. The arrows go to the next channel and the dots show all of them
 - Gate and compressor pages with a large graph: drag **T** for the threshold and **R** for the range or ratio, next to a numbered gain reduction meter
-- Spectrum behind the EQ, before or after it. It starts off, because the mixer has only one analyser: turning it on moves the desk's own analyser to that channel too
+- Spectrum behind the EQ, before or after it. It starts off, because the mixer has only one analyser: turning it on moves the desk's own analyser to that channel too (not on a WING)
 - Copy the gate, EQ or compressor from one channel to another, undo a paste, and save them as presets. A part only fits strips with the same controls, so a channel EQ can't go on a bus. On a WING, parts with another model than the usual one are left out, and it says so. Mic gain, 48 V, low cut, inserts, levels and mutes are never copied
 - **Meters** shows every level and all the gain reduction on one page. Tap one to open that channel
 - **Fine** slows every control down five times. Turn **Mute Enable** off to lock the mutes against stray taps
@@ -64,7 +64,7 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 |---|---|---|---|---|---|---|---|---|---|---|
 | Behringer X32, Midas M32 | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 8 racks | Yes | Yes |
 | Behringer X Air, Midas M Air | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
-| Behringer WING | **90%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
+| Behringer WING | **95%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
 | Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, FX sends, main, 3 matrices | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **65%** | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
 | Yamaha DM5, DM7 | **45%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
@@ -92,7 +92,7 @@ Left out on the X Air: the mixer's own network and Wi-Fi settings.
 
 These can't be searched for, so type the desk's IP address.
 
-- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Every gate, EQ and compressor model has its controls, but the maker's document has slips there, so some may stay empty. A scene loads by its place in the show that is open on the desk. The meters use a second connection, to port 2222. The USB recorder and player and the SD cards are under Monitor; open a playlist at the desk first. The spectrum is left out. It is the only one of these with nearly all effects and full routing.
+- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Every gate, EQ and compressor model has its controls, but the maker's document has slips there, so some may stay empty. A scene loads by its place in the show that is open on the desk. The meters use a second connection, to port 2222. The USB recorder and player and the SD cards are under Monitor; open a playlist at the desk first. The spectrum shows what the desk's own analyser listens to, and never moves it. Loading a scene counts from 1, which isn't certain: try it with a spare show first. It is the only one of these with nearly all effects and full routing.
 - **dLive**: needs firmware 2.0 or later, and the address of the MixRack, not of the surface. It has no pan here. Buses that aren't set up on the desk stay grey.
 - **SQ**: names, input sources, the first 12 local outputs, preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, linked inputs (only to look at), talkback and signal generator setup and the controls of 18 kinds of effects use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. The numbers of 15 of the effects only come from the desk's firmware, and some of their choices only show as 1, 2, 3. Loading effects, the settings of direct outs (they can be sent to an output), all other outputs, what an insert goes to, the talk key and scenes above 256 (except loading them) stay at the desk. Saving, renaming and deleting scenes hasn't been tried on a real desk, so back up your show first. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
@@ -150,7 +150,7 @@ On any other desk, with the PA muted and nothing plugged into the preamps you tr
 - Move one fader and one mute at the desk, then the same ones here. Both sides must show the same dB. On an SQ or Qu-5, 6 or 7, do it again after changing the fader law.
 - Load a scene at the desk, and one from OpenFOH if it can. Everything on the page must follow within a few seconds.
 - Where the desk has them: a name, a send, an EQ band, a solo. Then mic gain, in small steps. 48 V last.
-- WING: the meters and gain reduction next to the desk's own. Load a scene of a spare show by its number, the first one too. Then one gate, EQ and compressor of another model: does every control show a value? Record and play a minute on a spare stick and card.
+- WING: the meters and gain reduction next to the desk's own. Load a scene of a spare show by its number, the first one too. Then one gate, EQ and compressor of another model: does every control show a value? Put a channel that has tags of its own in a DCA and a mute group, and compare the spectrum with the desk's. Record and play a minute on a spare stick and card.
 - WING and the older Qu: change a channel's source at the desk, then check that its mic gain here moves the new socket.
 - Yamaha: move one side of a linked pair, and compare the other.
 

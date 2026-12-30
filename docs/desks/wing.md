@@ -121,13 +121,13 @@ Things that take two settings go out as one message, so the desk never has half 
 
 ## Recorders and player
 
-All **reported** ([Doc]), none tried on a desk.
+All **confirmed** by [Doc], none tried on a desk.
 
 - **USB recorder:** `/rec/$action` takes STOP, REC, PAUSE, and `/rec/$actstate` says STOP, REC, PAUSE or ERROR. `/rec/$time` is in seconds, `/rec/$actfile` the file. `/rec/resolution` 16 or 24, `/rec/channels` 2 or 4. NEWFILE exists too, and OpenFOH never sends it.
 - **USB player:** `/play/$action` takes STOP, PLAY, PAUSE, NEXT, PREV, and `/play/$actstate` answers. `$pos`, `$total`, `$song`, `$actfile`, and `/play/repeat`. It only works with a playlist that was opened at the desk.
 - **SD cards** (WING LIVE), 1 and 2: `/cards/wlive/1/$ctl/control` takes STOP, PPAUSE, PLAY, REC. `$ctl/opensession` 1 to 100, `gotomarker`, `setmarker 1`. Under `$stat/`: `state`, `sdstate` (NONE, READY, PROTECT, ERASE, ERROR), `etime` and `sessionlen` in ms, `sessions`, `sessionpos`, `markers`, `markerpos`, `errormessage`. `cfg/rectracks` 32, 16 or 8, `cfg/playmode` PLAY, A->B, LOOP. `deletesession`, `deletemarker` and `formatsdcard` are never sent.
 
-OpenFOH asks for all of these states again every 4 seconds, so the clock can move in jumps.
+OpenFOH asks for all of these states again every 2 seconds, so the clock can move in jumps.
 
 ## Smaller controls
 
