@@ -161,7 +161,7 @@ const COMP: &[Setting] = &[
     ("dyn/mgain", 0x38, 0x13, 0x10, 250, Kind::Db(0., 18.)),
     ("dyn/attack", 0xff, 0x13, 0x11, 244, Kind::Ms(0.03, 300.)),
     ("dyn/release", 0xff, 0x13, 0x12, 246, Kind::Ms(50., 2000.)),
-    ("dyn/knee", 0xff, 0x13, 0x13, 273, Kind::Switch),
+    ("dyn/knee", 0xff, 0x13, 0x13, 272, Kind::Switch),
     ("dyn/filter/f", 0xff, 0x13, 0x2b, 292, FREQ),
     ("dyn/filter/type", 0x38, 0x13, 0x2c, 294, Kind::Code(&[11, 8, 10])),
     ("dyn/filter/on", 0xff, 0x13, 0x2d, 295, Kind::Switch),
@@ -419,9 +419,20 @@ fn source_out(v: &Val) -> Option<[u8; 2]> {
     sources().nth(usize::try_from(v.checked_sub(1)?).ok()?)
 }
 
-/// The desk's own outputs that we know the place of: the first ones in its list, 4 bytes each, with the strip, 0, and the kind. An SQ-6 or SQ-7 has more.
+/// The desk's own outputs are the first ones in its list, 4 bytes each, with the strip, 0, and the kind. An SQ-7 has the most.
 const OUTPUTS_AT: usize = PREAMPS_END.0 + 4;
-const LOCAL_OUTPUTS: u8 = 12;
+const LOCAL_OUTPUTS: u8 = 18;
+/// Nobody has read or changed the ones after these on a real desk, so they are only shown.
+const CHANGEABLE_OUTPUTS: u8 = 12;
+/// How many this desk has, the two jacks included, by the first byte of its version.
+fn outputs_of(model: Option<&u8>) -> u8 {
+    match model {
+        Some(1) => 14,
+        Some(2) => 16,
+        Some(3) => LOCAL_OUTPUTS,
+        _ => CHANGEABLE_OUTPUTS,
+    }
+}
 /// In the message it says that the number before it is one of those outputs.
 const TO_LOCAL: u8 = 0x1a;
 /// What can feed an output, in the page's order: the first strip, how many, and the kinds. Left and right are kinds of their own, and a mono mix is a left.
@@ -432,6 +443,8 @@ fn feeds() -> impl Iterator<Item = [u8; 2]> {
 }
 /// As with the sources, what isn't in the list is the number after the last one.
 fn feed_read(strip: u8, kind: u8) -> Val {
+    // The right one of two linked inputs has the number of the left one.
+    let (strip, kind) = if strip < 48 && kind == 0x10 { (strip + 1, 0x0f) } else { (strip, kind) };
     Val::Int(if kind == 0 { 0 } else { feeds().take_while(|s| *s != [strip, kind]).count() as i32 + 1 })
 }
 /// None for nothing too: nobody has seen how to take an output away from what feeds it.
@@ -561,7 +574,7 @@ pub fn has(addr: &str) -> bool {
 
 /// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene))
+    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Output(CHANGEABLE_OUTPUTS..)))
 }
 
 pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
@@ -580,7 +593,7 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
         (Some(What::Key(strip)), Val::Int(i @ 0..=48)) => vec![vec![0xf7, 0x38, 0x13, 0x2a, *strip, 0, if *i == 0 { *strip } else { *i as u8 - 1 }, 0]],
         (Some(What::Source(strip)), Val::Int(0)) => vec![vec![0xf7, 0x38, 0x0b, 0x0c, 0, 0, *strip, 0x20]],
         (Some(What::Source(strip)), v) => source_out(v).map_or(vec![], |[socket, kind]| vec![vec![0xf7, 0xff, PATCH.0, PATCH.1, socket, kind, *strip, 0x20]]),
-        (Some(What::Output(i)), v) => feed_out(v).map_or(vec![], |[strip, kind]| vec![vec![0xf7, 0x0b, PATCH.0, PATCH.1, strip, kind, *i, TO_LOCAL]]),
+        (Some(What::Output(i @ 0..CHANGEABLE_OUTPUTS)), v) => feed_out(v).map_or(vec![], |[strip, kind]| vec![vec![0xf7, 0x0b, PATCH.0, PATCH.1, strip, kind, *i, TO_LOCAL]]),
         // All 8 every time, because only the page knows which one was pressed. The others are told what they are already.
         (Some(What::Groups(strip, number, _)), Val::Int(bits)) => (0..8).map(|i| vec![0xf7, 0x3a, 0x07, *number, *strip, i, (bits >> i & 1) as u8, 0]).collect(),
         (Some(What::Solo(strip)), Val::Int(on)) => vec![vec![0xf7, 0x08, 0x15, 0x0c, *strip, 0, (*on != 0).into(), 0]],
@@ -600,6 +613,8 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
 #[derive(Default)]
 pub struct Side {
     rest: Vec<u8>,
+    /// The first byte of the desk's version, once it is known.
+    model: Option<u8>,
 }
 impl Side {
     /// The first message: where to send the meters by UDP. Port 0 is nowhere.
@@ -625,7 +640,10 @@ impl Side {
                 return None;
             }
             let Some(p) = b.get(head..head + len) else { break };
-            said.extend(message(kind, p));
+            if kind == 2 {
+                self.model = p.first().copied();
+            }
+            said.extend(message(kind, p, outputs_of(self.model.as_ref())));
             at += head + len;
         }
         self.rest.drain(..at);
@@ -637,11 +655,12 @@ fn frame(kind: u8, p: &[u8]) -> Vec<u8> {
     [&[0x7f, kind][..], &(p.len() as u32).to_le_bytes(), p].concat()
 }
 
-/// Sets of levels for the page: the inputs, how much their gate and compressor take away, and left and right of 12 auxes, the main mix and 3 matrices.
+/// Sets of levels for the page: the inputs, how much their gate and compressor take away, and left and right of 12 auxes, the main mix and 3 matrices, and of the 4 FX sends.
 const LEVELS: u8 = 1;
 const REDUCTIONS: u8 = 2;
 const OUTPUTS: u8 = 3;
-/// One UDP message of the meters, about 150 a second in 6 kinds. We know 3 of them. `on` says if a switch is on, because the gate's number moves without it too.
+const FX_SENDS: u8 = 4;
+/// One UDP message of the meters, about 150 a second in 6 kinds. We know 4 of them. `on` says if a switch is on, because the gate's number moves without it too.
 pub fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
     let [0x7f, kind, a, b, c, e, p @ ..] = d else { return vec![] };
     if u32::from_le_bytes([*a, *b, *c, *e]) as usize != p.len() {
@@ -657,6 +676,8 @@ pub fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
             vec![set(LEVELS, (0..48).map(|i| level(i * 11)).collect()), set(REDUCTIONS, (0..48).flat_map(|i| [taken(i, 8, "gate"), taken(i, 9, "dyn")]).collect())]
         }
         0x07 if p.len() >= 32 * 18 => vec![set(OUTPUTS, (0..32).map(|i| level(i * 9 + 6)).collect())],
+        // 40 buses, the last 4 are the FX sends. Each has left and right twice, from two places. From 0xf000 on it isn't a level.
+        0x18 if p.len() >= 40 * 12 => vec![set(FX_SENDS, (36..40).flat_map(|bus| [0, 1].map(|side| [0, 3].map(|tap| bus * 6 + tap + side).into_iter().filter(|i| word(*i) < 0x7000).map(level).max().unwrap_or(i16::MIN))).collect())],
         // One bit per strip, from the 33rd on
         0x09 => SOLOS.iter().filter_map(|(strip, a)| Some(Said::Value(a.to_string(), Val::Int((p.get(4 + usize::from(strip / 8))? >> (strip % 8) & 1).into())))).collect(),
         _ => vec![],
@@ -664,14 +685,14 @@ pub fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
 }
 
 /// The opening is hrueger's, because he is the one who also changed settings. Type 0x15, the desk's users, is not looked at.
-fn message(kind: u8, p: &[u8]) -> Option<Said> {
+fn message(kind: u8, p: &[u8], outputs: u8) -> Option<Said> {
     Some(match (kind, p) {
         (0x00, _) => Said::Reply(frame(0x01, &[])),
         (0x02, _) => Said::Reply(frame(0x14, &[])),
         (0x15, _) => Said::Reply(frame(0x0b, &[2, 0])),
         (0x0c, [0, ..]) => Said::Full,
         (0x0c, _) => Said::Reply([frame(0x0a, &[0xff; 8192]), ASK.to_vec(), SCENES.to_vec()].concat()), // tell us about everything, and what is it now?
-        (0x04, _) => Said::State(state(p)),
+        (0x04, _) => Said::State(state(p, outputs)),
         (0x08, [2, 2, 0x21, ..]) => Said::Values(scenes(p)?),
         (0x08, [_, 2, 0x1b, low, high, 0xff, 0xff]) => Said::Cursor(usize::from(u16::from_le_bytes([*low, *high])) + 1),
         // A scene was saved, given another name or deleted at the desk.
@@ -683,7 +704,7 @@ fn message(kind: u8, p: &[u8]) -> Option<Said> {
         (0x08, [_, part, number, socket, kind, strip, 0x20]) if (*part, *number) == (PATCH.0, PATCH.1) => {
             Said::Value(fed(*strip)?, source_read(*socket, *kind))
         }
-        (0x08, [_, part, number, strip, kind, i @ 0..LOCAL_OUTPUTS, TO_LOCAL]) if (*part, *number) == (PATCH.0, PATCH.1) => Said::Value(output(*i), feed_read(*strip, *kind)),
+        (0x08, [_, part, number, strip, kind, i, TO_LOCAL]) if (*part, *number) == (PATCH.0, PATCH.1) && *i < outputs => Said::Value(output(*i), feed_read(*strip, *kind)),
         (0x08, [_, 0x0b, 0x0c, _, _, strip, 0x20]) => Said::Value(fed(*strip)?, Val::Int(0)),
         (0x08, [_, 0x13, 0x2a, strip @ 0..48, 0, from, 0]) => Said::Value(format!("/ch/{:02}/dyn/keysrc", strip + 1), key(*strip, *from)),
         (0x08, [_, 0x17, 0x0c, slot @ 0..8, control, low, high]) => Said::Effect(*slot, *control, u16::from_le_bytes([*low, *high])),
@@ -704,7 +725,10 @@ fn key(strip: u8, from: u8) -> Val {
     Val::Int(if from == strip { 0 } else { i32::from(from.min(48)) + 1 })
 }
 
-fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
+/// How many of the 12 mixes are set up as groups, and how many as auxes.
+const MIXES: (usize, usize) = (61, 65);
+
+fn state(p: &[u8], outputs: u8) -> Option<Vec<(String, Val)>> {
     if MARKS.iter().any(|(at, mark)| p.get(*at..*at + 4) != Some(mark)) {
         return None;
     }
@@ -713,13 +737,28 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
     let there = |at: usize| at + 40 < p.len() && (at < SENDS.0 || known.iter().any(|(from, to, ok)| (*from..*to).contains(&at) && *ok));
     // The marks are there, so every record is.
     let record = |strip: &u8| &p[RECORDS + usize::from(*strip) * RECORD..][..RECORD];
+    // The desk keeps a record for every group and aux it could have. Those it doesn't have now get no value, so they stay empty like their faders.
+    let (groups, auxes) = (p[MIXES.0], p[MIXES.1]);
+    let sure = u16::from(groups) + u16::from(auxes) == 12;
+    let set_up = |addr: &str| {
+        let up_to = |n: &str, last: u8| n.parse::<u8>().is_ok_and(|n| n <= last);
+        match addr.split('/').collect::<Vec<_>>()[..] {
+            [_, "grp", n, ..] => up_to(n, groups),
+            [_, "bus", n, ..] => up_to(n, auxes),
+            [_, _, _, "mix", to, "pre"] => up_to(to, auxes) || !up_to(to, 12),
+            _ => true,
+        }
+    };
     let value = |(addr, what): (&String, &What)| {
+        if sure && !set_up(addr) {
+            return None;
+        }
         let val = match what {
             What::Name(strip) => Val::Text(text(&record(strip)[..13])),
             What::Source(strip) => source_read(record(strip)[PATCH.2], record(strip)[PATCH.2 + 2]),
             What::Output(i) => {
                 let at = OUTPUTS_AT + 4 * usize::from(*i);
-                if !there(at) {
+                if *i >= outputs || !there(at) {
                     return None;
                 }
                 feed_read(p[at], p[at + 2])
@@ -902,9 +941,9 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 12, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 18, 91, 80 * 2));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
-        assert_eq!(looked.len(), 16 + 16 + 48 + 300);
+        assert_eq!(looked.len(), 16 + 16 + 48 + 300 + 6);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
     }
 
@@ -975,11 +1014,15 @@ mod tests {
         outputs[25 * 9 + 6] = 0x8000; // the right of LR
         let got = sets(meters(&packet(7, outputs), |_| true));
         assert_eq!((got[0].0, got[0].1.len(), got[0].1[25], got[0].1[24]), (3, 32, -18.0, -128.0));
+        let mut buses = vec![0u16; 40 * 6];
+        buses[37 * 6..][..6].copy_from_slice(&[0x7000, 0x8000, 0, 0x7800, 0xf000, 0xffff]); // FX send 2: the louder of two places, and what isn't a level
+        let got = sets(meters(&packet(0x18, buses), |_| true));
+        assert_eq!(got, [(4, vec![-128.0, -128.0, -26.0, -18.0, -128.0, -128.0, -128.0, -128.0])]);
         let mut keys = [0u8; 24];
         keys[4 + 3] = 1 << 3; // input 0x1b
         let lit: Vec<_> = meters(&frame(9, &keys), |_| true).into_iter().filter_map(|s| if let Said::Value(a, Val::Int(1)) = s { Some(a) } else { None }).collect();
         assert_eq!(lit, ["/-stat/solosw/28"]);
-        for bad in [&[][..], &[0x7f], &frame(6, &[0; 20]), &frame(7, &[0; 575]), &frame(9, &[]), &frame(0x16, &[0; 900]), &frame(6, &[0; 1056])[..1000]] {
+        for bad in [&[][..], &[0x7f], &frame(6, &[0; 20]), &frame(7, &[0; 575]), &frame(9, &[]), &frame(0x18, &[0; 479]), &frame(0x16, &[0; 900]), &frame(6, &[0; 1056])[..1000]] {
             assert!(meters(bad, |_| true).is_empty());
         }
     }
@@ -993,22 +1036,50 @@ mod tests {
         for nothing in [0, -1, 133, 1000] {
             assert!(sent(nothing).is_empty()); // how to take a source away isn't known, and "something else" is only shown
         }
-        assert!(!has("/outputs/local/13/src") && !has("/outputs/local/00/src"));
+        assert!(write("/outputs/local/13/src", &Val::Int(1)).is_empty() && !has("/outputs/local/19/src") && !has("/outputs/local/00/src"));
         for i in 1..=132 {
             let [.., strip, kind, n, _] = sent(i)[..] else { panic!() };
             assert_eq!((feed_read(strip, kind), n), (Val::Int(i), 10));
         }
-        assert_eq!(message(8, &hex("15 0B 0D 68 10 00 1A")), Some(Said::Value("/outputs/local/01/src".into(), Val::Int(2))));
-        assert_eq!(message(8, &hex("15 0B 0D 68 10 0C 1A")), None);
+        assert_eq!(message(8, &hex("15 0B 0D 68 10 00 1A"), 12), Some(Said::Value("/outputs/local/01/src".into(), Val::Int(2))));
+        assert_eq!((message(8, &hex("15 0B 0D 68 10 0C 1A"), 12), message(8, &hex("15 0B 0D 68 10 0C 1A"), 14)), (None, Some(Said::Value("/outputs/local/13/src".into(), Val::Int(2)))));
+        // Inputs 27 and 28 are linked: the right one is sent as input 27 with 10
+        assert_eq!((message(8, &hex("0B 0B 0D 1A 0F 00 1A"), 12), message(8, &hex("0B 0B 0D 1A 10 01 1A"), 12)), (Some(Said::Value("/outputs/local/01/src".into(), Val::Int(79 + 26))), Some(Said::Value("/outputs/local/02/src".into(), Val::Int(79 + 27)))));
+        assert_eq!(feed_read(47, 0x10), Val::Int(133));
+        for (version, last) in [("01", 14), ("02", 16), ("03", 18), ("04", 12)] {
+            let mut d = Side::default();
+            d.decode(&hex(&format!("7F 02 01 00 00 00 {version}")));
+            let shown = (0..20u8).filter(|i| d.decode(&[0xf7, 0x15, 0x0b, 0x0d, 0x68, 0x0f, *i, 0x1a]).unwrap().len() == 1).count();
+            assert_eq!(shown, last, "{version}");
+        }
         let mut p = vec![0u8; 97_376];
         for (at, mark) in MARKS.iter().copied().chain([PREAMPS_END, (83_096, [10, 0xa5, 0xa5, 0xa5])]) {
             p[at..at + 4].copy_from_slice(&mark);
         }
         p[81_292..][..12].copy_from_slice(&hex("58 00 0F FE 05 00 01 FE 00 00 00 FE"));
-        let at = |p: &[u8], n: &str| state(p).unwrap().into_iter().find(|(a, _)| a == &format!("/outputs/local/{n}/src")).map(|(_, v)| v);
+        let at = |p: &[u8], n: &str| state(p, 14).unwrap().into_iter().find(|(a, _)| a == &format!("/outputs/local/{n}/src")).map(|(_, v)| v);
         assert_eq!((at(&p, "01"), at(&p, "02"), at(&p, "03")), (Some(Val::Int(3)), Some(Val::Int(133)), Some(Val::Int(0)))); // aux 1, one of the desk's own inputs, nothing
+        assert_eq!((at(&p, "14"), at(&p, "15")), (Some(Val::Int(0)), None)); // an SQ-5 has 14
         p[83_096] = 0;
         assert_eq!(at(&p, "01"), None); // another layout
+    }
+
+    #[test]
+    fn mixes_that_arent_set_up_stay_empty() {
+        let mut p = vec![0u8; 97_376];
+        for (at, mark) in MARKS.iter().copied().chain([PREAMPS_END]) {
+            p[at..at + 4].copy_from_slice(&mark);
+        }
+        let has = |p: &[u8]| {
+            let all: HashMap<_, _> = state(p, 12).unwrap().into_iter().collect();
+            ["/grp/02/eq/on", "/grp/03/config/name", "/bus/10/config/color", "/bus/11/talk", "/ch/01/mix/10/pre", "/ch/01/mix/11/pre", "/ch/01/mix/13/pre", "/mtx/06/eq/on"].map(|a| all.contains_key(a))
+        };
+        (p[61], p[65]) = (2, 10);
+        assert_eq!(has(&p), [true, false, true, false, true, false, true, true]);
+        (p[61], p[65]) = (12, 0);
+        assert_eq!(has(&p), [true, true, false, false, false, false, true, true]);
+        (p[61], p[65]) = (2, 9); // not 12 together, so these bytes mean something else
+        assert_eq!(has(&p), [true; 8]);
     }
 
     #[test]
@@ -1034,7 +1105,7 @@ mod tests {
         ] {
             assert_eq!(edit(bad.clone()), None, "{bad}");
         }
-        assert_eq!(message(8, &hex("02 02 1B 28 01 FF FF")), Some(Said::Cursor(297)));
+        assert_eq!(message(8, &hex("02 02 1B 28 01 FF FF"), 12), Some(Said::Cursor(297)));
     }
 
     #[test]
@@ -1056,7 +1127,8 @@ mod tests {
         put(41_880 + 24 + 11, b"Band");
         put(RECORDS + 16, &[9, 9, 9, 0, 0]); // a colour that is switched off
         put(RECORDS + 336 + 36, &[0, 0, 0x0d]); // input 2 is keyed from input 1
-        let read = |p: &[u8]| state(p).unwrap();
+        put(RECORDS + 272, &[1]); // a soft knee, where a real SQ-5 had it
+        let read = |p: &[u8]| state(p, 12).unwrap();
         let all = read(&p);
         assert!(all[..8].iter().all(|(a, _)| a.ends_with("/type")), "the controls would be forgotten again");
         let at = |a: &str| all.iter().find(|(x, _)| x == a).map(|(_, v)| v.clone());
@@ -1067,6 +1139,7 @@ mod tests {
         assert_eq!((at("/config/pafl/select"), at("/config/pafl/mix"), at("/config/pafl/additive"), at("/config/pafl/source")), (Some(Val::Int(1)), Some(Val::Int(1)), Some(Val::Int(0)), Some(Val::Int(3))));
         assert_eq!((at("/dca/2/config/color"), at("/dca/2/config/name"), at("/ch/01/config/color")), (Some(Val::Int(4)), Some(Val::Text("Band".into())), Some(Val::Int(0))));
         assert_eq!((at("/ch/01/dyn/keysrc"), at("/ch/02/dyn/keysrc")), (Some(Val::Int(0)), Some(Val::Int(1))));
+        assert_eq!((at("/ch/01/dyn/knee"), at("/ch/02/dyn/knee")), (Some(Val::Int(1)), Some(Val::Int(0))));
         // Without its mark, each part stays empty and the rest goes on.
         for (mark, gone, stays) in [(87_400, "/fx/tempo", "/config/pafl/level"), (83_096, "/config/pafl/level", "/fx/tempo"), (PREAMPS_END.0, "/config/talk/gain", "/fx/1/type")] {
             let mut p = p.clone();
@@ -1079,17 +1152,19 @@ mod tests {
         list.resize(7 + 300 * 18, 0);
         list[7..13].copy_from_slice(b"\x01Gig\0x");
         list[7 + 299 * 18] = 1;
-        let Some(Said::Values(names)) = message(8, &list) else { panic!() };
+        let Some(Said::Values(names)) = message(8, &list, 12) else { panic!() };
         let name = |i: usize| (names[i].0.as_str(), names[i].1.clone());
         assert_eq!((names.len(), name(0), name(1), name(299)), (300, ("/-snap/01/name", Val::Text("Gig".into())), ("/-snap/02/name", Val::Text(String::new())), ("/-snap/300/name", Val::Text("No name".into()))));
-        assert_eq!(message(8, &list[..5000]), None);
+        assert_eq!(message(8, &list[..5000], 12), None);
     }
 
     /// SQ_STATE=file cargo test real_state: a real desk's state, or its first 41,880 bytes. It belongs to another project, so it isn't in this one.
     #[test]
     fn a_real_state_reads_completely() {
         let Ok(file) = std::env::var("SQ_STATE") else { return };
-        let all: HashMap<_, _> = state(&std::fs::read(file).unwrap()).unwrap().into_iter().collect();
+        let mut p = std::fs::read(file).unwrap();
+        (p[MIXES.0], p[MIXES.1]) = (0, 0); // so that the mixes that aren't set up are read too
+        let all: HashMap<_, _> = state(&p, 14).unwrap().into_iter().collect();
         assert_eq!(ALL.keys().filter(|a| !all.contains_key(*a) && !["/headamp/", "/-stat/", "/-snap/", "/config/", "/fx/", "/dca/", "/outputs/"].iter().any(|b| a.starts_with(b)) && !a.ends_with("/pre")).collect::<Vec<_>>(), Vec::<&String>::new());
         // Set up like that on that desk: talkback to the 8 auxes, and the usual source for the solo bus
         assert_eq!((1..=12).map(|i| all[&format!("/bus/{i:02}/talk")].clone()).collect::<Vec<_>>(), (1..=12).map(|i| Val::Int((i <= 8).into())).collect::<Vec<_>>());
@@ -1102,7 +1177,7 @@ mod tests {
     #[test]
     fn a_state_is_only_read_if_it_is_laid_out_as_we_know_it() {
         let mut p = vec![0u8; 97_376];
-        assert_eq!(state(&p), None);
+        assert_eq!(state(&p, 12), None);
         for (at, mark) in MARKS {
             p[at..at + 4].copy_from_slice(&mark);
         }
@@ -1116,14 +1191,14 @@ mod tests {
         p[43_520 + 300 + 3 * 6 + 4] = 3; // Ch 2 to aux 4: on and before the fader
         p[43_520 + 300 + 114 + 3 * 6 + 4] = 2;
         p[80_028 + 70 * 4..][..4].copy_from_slice(&hex("00 9E 01 00")); // SLink 12
-        assert!(!state(&p).unwrap().iter().any(|(a, _)| a.starts_with("/headamp/"))); // the mark after them is missing
+        assert!(!state(&p, 12).unwrap().iter().any(|(a, _)| a.starts_with("/headamp/"))); // the mark after them is missing
         p[81_288..][..4].copy_from_slice(&PREAMPS_END.1);
-        let all: HashMap<_, _> = state(&p).unwrap().into_iter().collect();
+        let all: HashMap<_, _> = state(&p, 12).unwrap().into_iter().collect();
         assert_eq!((&all["/grp/01/config/name"], &all["/grp/01/eq/1/type"], &all["/grp/01/eq/1/q"], &all["/grp/01/eq/2/q"]), (&Val::Text("hhs".into()), &Val::Int(2), &Val::Float(0.64), &Val::Float(0.4)));
         assert_eq!((&all["/headamp/050/gain"], &all["/headamp/050/phantom"], &all["/headamp/050/pad"], &all["/headamp/049/phantom"]), (&Val::Float(0.5), &Val::Int(1), &Val::Int(0), &Val::Int(0)));
         assert_eq!((&all["/ch/02/mix/04/pre"], &all["/ch/02/mix/16/pre"], &all["/ch/02/mix/03/pre"]), (&Val::Int(1), &Val::Int(0), &Val::Int(0)));
         assert_eq!((&all["/ch/01/preamp/invert"], &all["/ch/02/preamp/invert"], &all["/ch/01/grp/dca"], &all["/ch/01/insert/on"]), (&Val::Int(1), &Val::Int(0), &Val::Int(0x81), &Val::Int(1)));
         assert_eq!((&all["/ch/01/config/source"], &all["/ch/02/config/source"]), (&Val::Int(38 + 128 + 9), &Val::Int(0)));
-        assert_eq!(state(&p[..41_878]), None);
+        assert_eq!(state(&p[..41_878], 12), None);
     }
 }

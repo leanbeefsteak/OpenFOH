@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 /** "Channel Selection": how many there are, which MIDI channel counted from the base, and the first note. */
 const STRIPS = { Input: [128, 0, 0x00], 'Mono Group': [62, 1, 0x00], 'Stereo Group': [31, 1, 0x40], 'Mono Aux': [62, 2, 0x00], 'Stereo Aux': [31, 2, 0x40], 'Mono Matrix': [62, 3, 0x00], 'Stereo Matrix': [31, 3, 0x40],
-  'Mono FX Send': [16, 4, 0x00], 'Stereo FX Send': [16, 4, 0x10], 'FX Return': [16, 4, 0x20], Mains: [6, 4, 0x30], DCA: [24, 4, 0x36], 'Mute Group': [8, 4, 0x4e] };
+  'Mono FX Send': [16, 4, 0x00], 'Stereo FX Send': [16, 4, 0x10], 'FX Return': [16, 4, 0x20], Mains: [6, 4, 0x30], DCA: [24, 4, 0x36], 'Mute Group': [8, 4, 0x4e], 'Stereo UFX Send': [8, 4, 0x56], 'Stereo UFX Return': [8, 4, 0x5e] };
 /** "nn Parameter ID", with the band numbers of the document. */
 const EQ = { 'Band 0': '1A 1B 1C 1D', 'Band 1': '1E 1F 20 21', 'Band 2': '22 23 24 25', 'Band 3': '26 27 28 29' };
 export const PARAMETERS = new Map([['level', 0x17], ['main', 0x18], ['HPF frequency', 0x30], ['HPF', 0x31], ...Object.entries(EQ).flatMap(([band, ids]) => ids.split(' ').map((id, i) => [`${band} ${['Type', 'Frequency', 'Width', 'Gain'][i]}`, parseInt(id, 16)]))]);
@@ -24,7 +24,7 @@ const nameOfParameter = (id) => [...PARAMETERS].find(([, p]) => p === id)?.[0];
 /** has: how many of each kind are set up. The others don't answer. channel: the base MIDI channel. everywhere: answers as if every MIDI channel was its own. echo: repeats a change to the one who made it.
  *  rough: single bytes, left out status bytes, and clock bytes in the middle of messages, all of which MIDI allows. */
 export function fakeDlive({ host = '127.0.0.1', port = 51325, channel = 1, has = {}, sockets = 64, everywhere = false, echo = false, rough = false } = {}) {
-  const many = { Input: 128, 'Mono Group': 4, 'Stereo Group': 2, 'Mono Aux': 6, 'Stereo Aux': 4, 'Mono Matrix': 2, 'Stereo Matrix': 2, 'Mono FX Send': 2, 'Stereo FX Send': 4, 'FX Return': 8, Mains: 1, DCA: 24, 'Mute Group': 8, ...has };
+  const many = { Input: 128, 'Mono Group': 4, 'Stereo Group': 2, 'Mono Aux': 6, 'Stereo Aux': 4, 'Mono Matrix': 2, 'Stereo Matrix': 2, 'Mono FX Send': 2, 'Stereo FX Send': 4, 'FX Return': 8, Mains: 1, DCA: 24, 'Mute Group': 8, 'Stereo UFX Send': 2, 'Stereo UFX Return': 2, ...has };
   const exists = (name) => { const [, kind, n] = /^(.*) (\d+)$/.exec(name ?? '') ?? []; return kind === 'Socket' ? n <= sockets : n <= many[kind]; };
   const values = {}, clients = new Set();
   /** What a setting is until someone changes it. */

@@ -8,6 +8,7 @@ const strips = (type, base, count, short) => range(count, (i) => ({ id: `${base}
 const CH = strips('ch', 'ch', 128, 'Ch'), GRP = [...strips('grp', 'grp', 12, 'Group'), ...strips('grp', 'sgrp', 12, 'St group')], FXR = strips('fxrtn', 'fxrtn', 16, 'FX return');
 const AUX = strips('bus', 'bus', 16, 'Aux'), STAUX = strips('bus', 'sbus', 24, 'St aux'), BUS = [...AUX, ...STAUX], FXS = [...strips('fxs', 'fxsend', 8, 'FX send'), ...strips('fxs', 'sfxsend', 16, 'St FX send')];
 const MTX = [...strips('mtx', 'mtx', 12, 'Matrix'), ...strips('mtx', 'smtx', 12, 'St matrix')], MAINS = strips('main', 'main', 6, 'Main'), DCA = strips('dca', 'dca', 24, 'DCA');
+const UFX = [...strips('ufx', 'ufxsend', 8, 'UFX send'), ...strips('ufx', 'ufxrtn', 8, 'UFX return')];
 const TARGETS = [...BUS, ...FXS], FROMGRP = [...TARGETS, ...MTX];
 const per = (list, n) => range(list.length / n, (i) => [`Ch ${(i - 1) * n + 1}–${i * n}`, list.slice((i - 1) * n, i * n)]);
 
@@ -16,8 +17,8 @@ const WIDTHS = [1.5, 1.4, 1.3, 1.2, 1.1, 1, 0.95, 0.9, 0.85, 0.8, 3 / 4, 0.7, 2 
 const width = (v) => WIDTHS[Math.round(v * 24)];
 const EQ = { f: log(20, 20000, 'Hz'), g: lin(-15, 15, 'dB'), q: { label: 'Width', kind: 'num', step: 1 / 24, to: (v) => 2 ** (width(v) / 2) / (2 ** width(v) - 1), text: (v) => `${+width(v).toFixed(2)} oct` } };
 const LOW = pick('Bell', 'Low shelf', 'High pass'), HIGH = pick('Bell', 'High shelf', 'Low pass');
-/** The document's own formula ends at 10 kHz. */
-const HPF = log(20, 10000, 'Hz');
+/** The document's formula as printed would end at 10 kHz, but it has a slip: see docs/desks/dlive.md. */
+const HPF = log(20, 2000, 'Hz');
 
 const socket = (i) => (i <= 64 ? `MixRack ${i}` : i <= 96 ? `DX 1/2 ${i - 64}` : `DX 3/4 ${i - 96}`);
 const preamp = (i) => { const at = `/headamp/${String(i - 1).padStart(3, '0')}`; return [
@@ -27,8 +28,8 @@ const sockets = (title, first, last) => ({ title, names: range(last - first + 1,
 
 const DLIVE = {
   NAMES: 8, MUTES: 8, SNAPSHOTS: { load: { min: 1, max: 500, step: 1 }, silent: true, note: 'The desk doesn’t tell the names of its scenes. An empty number does nothing.' },
-  CH, FXR, BUS, FXS, MTX, DCA, MAIN: MAINS[0], ALL: [...CH, ...GRP, ...FXR, ...BUS, ...FXS, ...MTX, ...MAINS, ...DCA], TARGETS,
-  LAYERS: { ...Object.fromEntries(per(CH, 16)), Groups: GRP, 'FX return': FXR, Aux: AUX, 'Stereo aux': STAUX, 'FX send': FXS, Matrix: MTX, Main: MAINS, DCA },
+  CH, FXR, BUS, FXS, MTX, DCA, MAIN: MAINS[0], ALL: [...CH, ...GRP, ...FXR, ...BUS, ...FXS, ...MTX, ...MAINS, ...DCA, ...UFX], TARGETS,
+  LAYERS: { ...Object.fromEntries(per(CH, 16)), Groups: GRP, 'FX return': FXR, Aux: AUX, 'Stereo aux': STAUX, 'FX send': FXS, UFX, Matrix: MTX, Main: MAINS, DCA },
   hasName: () => true, hasColour: () => true,
   filterFor: (s) => (s.type === 'ch' ? [['preamp/hpon', 'Low cut', toggle()], ['preamp/hpf', 'Frequency', HPF]] : []),
   // Only the first and last band can be something else than a bell. The EQ's on and off isn't documented.
@@ -45,7 +46,7 @@ const DLIVE = {
   start(a) {
     const band = /\/eq\/(\d)\/(\w+)$/.exec(a), last = a.split('/').at(-1);
     if (band) return { type: 0, f: EQ.f.from([100, 500, 2000, 8000][band[1] - 1]), g: 0.5, q: 5 / 24 }[band[2]];
-    if (last === 'fader') return /^\/(ch|s?grp|fxrtn)\//.test(a) ? 0 : 0.75;
+    if (last === 'fader') return /^\/(ch|s?grp|u?fxrtn)\//.test(a) ? 0 : 0.75;
     return { name: '', color: 0, level: 0, gain: 0, hpf: HPF.from(100), on: +!/\/to\/s?grp\//.test(a), st: 1 }[last] ?? 0;
   },
 };

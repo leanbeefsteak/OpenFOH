@@ -18,8 +18,9 @@ const ALL = {
   '/ch/05/eq/1/type': [2, 'Band 0 Type: Input 5', 4, 0], '/ch/05/eq/4/type': [1, 'Band 3 Type: Input 5', 2, 0], '/sbus/04/eq/2/f': [1, 'Band 1 Frequency: Stereo Aux 4', 127, 71 / 127], '/ch/05/eq/3/q': [0.5, 'Band 2 Width: Input 5', 12, 0], '/main/01/eq/4/g': [1, 'Band 3 Gain: Mains 1', 126, 0.5],
   '/sgrp/01/mix/fader': [0.75, 'level: Stereo Group 1', lv(0), 0], '/dca/24/fader': [0.25, 'level: DCA 24', lv(-30), 0.75], '/dca/24/on': [0, 'mute: DCA 24', 1, 1], '/dca/24/config/name': ['Band', 'name: DCA 24', 'Band', ''], [MUTES]: [1, 'mute: Mute Group 8', 1, 0],
   [GAIN]: [1, 'gain: Socket 1', 127, 0], '/headamp/001/pad': [1, 'pad: Socket 2', 1, 0], [PHANTOM]: [1, 'phantom: Socket 64', 1, 0], '/smtx/02/mix/on': [0, 'mute: Stereo Matrix 2', 1, 1], '/main/01/mix/fader': [0.5, 'level: Mains 1', lv(-10), 0.75],
+  '/ufxsend/02/mix/on': [0, 'mute: Stereo UFX Send 2', 1, 1], '/ufxsend/01/config/name': ['Hall', 'name: Stereo UFX Send 1', 'Hall', ''], '/ufxrtn/02/mix/fader': [0.5, 'level: Stereo UFX Return 2', lv(-10), 0], '/ufxrtn/01/config/color': [3, 'colour: Stereo UFX Return 1', 3, 0],
 };
-const WATCH = Object.keys(ALL), ABSENT = ['/sbus/05/mix/fader', '/ch/01/to/bus/07/level', '/headamp/064/phantom', '/main/02/mix/on', '/ch/01/eq/on'];
+const WATCH = Object.keys(ALL), ABSENT = ['/sbus/05/mix/fader', '/ch/01/to/bus/07/level', '/headamp/064/phantom', '/main/02/mix/on', '/ufxsend/03/mix/on', '/ufxrtn/03/mix/fader', '/ch/01/eq/on'];
 const near = (a, b, by = 0.001) => a === b || Math.abs(a - b) < by, db = (p, a) => level.to(p.v[a]);
 
 test('OpenFOH and a dLive stay in step', { timeout: 120000 }, async (t) => {
