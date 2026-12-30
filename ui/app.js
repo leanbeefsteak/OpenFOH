@@ -304,7 +304,7 @@ function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger 
       if (await agreed(confirmChange, el)) set(a, v); else el.selectedIndex = vals.get(a);
     } }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
-    bind(a, (v) => { el.disabled = false; el.selectedIndex = v; });
+    bind(a, (v) => { el.disabled = !!spec.look; el.selectedIndex = v; }); // look: can only be changed at the desk
     return el;
   }
   const el = h('input', { disabled: true, maxlength: S.NAMES, 'aria-label': label, onchange: () => set(a, el.value) });
