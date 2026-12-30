@@ -233,6 +233,9 @@ test('a CL shows the socket of an input, and only the DM3 and TF let a send chan
   assert.deepEqual([guesses(false), guesses(true) > 0], [0, true]);
   const outputs = (on) => { connected('cq', 'CQ', () => ({ page: 'Mix', strip: S.BUS[0], stage: 'Config' })); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'CQ', family: 'cq', found: [], unproven: on } }); page.go({ ...HOME, page: 'Mix', strip: S.BUS[0], stage: 'Config' }); page.draw(); return page.main.textContent.includes('Sends, unproven'); };
   assert.deepEqual([outputs(false), outputs(true)], [false, true]);
+  // The same for the low cut and EQ of a DM3's inputs, which say so at the top of the page.
+  const inputs = (on) => { connected('yamaha', 'DM3', () => ({ page: 'Mix', strip: S.CH[0], stage: 'EQ' })); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'DM3', family: 'yamaha', found: [], unproven: on } }); page.go({ ...HOME, page: 'Mix', strip: S.CH[0], stage: 'EQ' }); page.draw(); return [page.main.textContent.includes('Unproven.'), page.main.querySelectorAll('button').some((b) => b.textContent.includes('EQ'))]; };
+  assert.deepEqual([inputs(false), inputs(true)], [[false, false], [true, true]]);
   assert.deepEqual([taps('CL5', '/ch/01/mix/01/pre'), taps('DM7', '/ch/01/mix/01/pre'), taps('DM3', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mono/01/pre')], [0, 1, 1, 1, 0]);
 });
 

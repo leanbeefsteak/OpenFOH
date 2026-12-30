@@ -17,7 +17,7 @@ Every file lists its sources and says how sure each fact is: **confirmed** (the 
 | Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | **25%** | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
 | Behringer WING | [wing.md](wing.md) | OSC | **95%** | [fake-wing](../../test/fake-wing.mjs) | 45% |
 | DiGiCo SD, Quantum | [digico.md](digico.md) | OSC | **20%** | [fake-digico](../../test/fake-digico.mjs) | 10% |
-| Yamaha DM, CL, QL, TF | [yamaha.md](yamaha.md) | Lines of text over TCP | **DM5, DM7 50%, DM3 45%, CL, QL 40% (45%), TF 30%** | [fake-yamaha](../../test/fake-yamaha.mjs) | 50% |
+| Yamaha DM, CL, QL, TF | [yamaha.md](yamaha.md) | Lines of text over TCP | **DM5, DM7 50%, DM3 45% (50%), CL, QL 40% (45%), TF 30%** | [fake-yamaha](../../test/fake-yamaha.mjs) | 50% |
 
 **In the OpenFOH app** is how much of the desk's controls is built, from [the checklist](progress.md). It says nothing about how well it works: nothing was tried on a real desk. A figure in brackets also counts the unproven controls, which are hidden until they are switched on.
 

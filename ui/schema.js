@@ -124,6 +124,8 @@ export let parOf, presetOf, TEMPO;
 export let loadOf;
 /** Is this a control that nobody has seen at work on a real desk? Then it only shows once the user asked for those. */
 export let unproven;
+/** For a strip whose dials are unproven and can't each ask: the warning that its page shows, and asks about once. */
+export let doubtOf;
 /** Offline mode: the starting value of any address. get(address) gives the current value of another one. */
 export let start;
 
@@ -137,7 +139,7 @@ const NOTHING = {
   filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, EQBYPASS: false, EQSWITCH: true,
   TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
   pluginOf: none, automixFor: empty, automixMeterOf: none, RECORDERS: [], PANELS: [], ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, PRESETS: [], EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
-  parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, loadOf: none, unproven: no, TEMPO: undefined,
+  parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, loadOf: none, unproven: no, doubtOf: none, TEMPO: undefined,
 };
 let now;
 /** Switches everything above to the connected mixer. True if that changed anything, and then the page must be drawn again. */
@@ -150,7 +152,7 @@ export function use(family, model = '') {
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed, fixedAt,
     meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, MONITORMETER, CUEB, muteNameAt, LINKPARTS, rtaAt, RTATAPS, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
     filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
-    pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, loadOf, unproven, TEMPO, start,
+    pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, loadOf, unproven, doubtOf, TEMPO, start,
   } = { ...NOTHING, ...tables });
   return true;
 }

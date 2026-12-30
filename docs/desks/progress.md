@@ -51,8 +51,8 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Solo | ● | ○ | ○ | ● | ○ | ○ | ○ |
 | Which input a channel uses | ○ | ○ | ○ | ○ | ○ | ○ | ◐ |
 | Mic gain and 48 V | ● | ○ | ● | ○ | ○ | ○ | ◐ |
-| Low cut, polarity, delay | ○ | ○ | ◐ | ○ | ○ | ○ | ◐ |
-| EQ | ◐ | ○ | ◐ | ○ | ○ | ○ | ◐ |
+| Low cut, polarity, delay | ○ (◐) | ○ | ◐ | ○ | ○ | ○ | ◐ |
+| EQ | ◐ (●) | ○ | ◐ | ○ | ○ | ○ | ◐ |
 | Gate | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Compressor | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Inserts | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -66,14 +66,14 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Linking strips | ◐ | ○ | ○ | ○ | ○ | ○ | ◐ |
 | Automix | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Recorder | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **45%** | **30%** | **25%** | **20%** | **20%** | **20%** | **45%** (50%) |
+| **Total** | **45%** (50%) | **30%** | **25%** | **20%** | **20%** | **20%** | **45%** (50%) |
 
 What the halves mean:
 
 - **WING**: the spectrum shows what the desk's own analyser listens to; it can't be pointed at a strip from here. No scene names. Its channels can be stereo by themselves, so there is nothing to link.
 - **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, stereo inputs, FX returns and three matrices, and no spectrum. Whether the meters of the FX sends are in the right place is unproven. 18 kinds of effects can be adjusted. Loading one of the 110 factory presets is an unproven control: it only counts in the brackets. Local outputs 1 to 12 can be patched, the rest are only shown. Scenes 257 to 300 can be loaded, but not changed. Talkback can be set up, but not switched on. Linked inputs are shown, but can't be changed.
 - **Qu-16 to SB**: no colours, no choice of where an insert goes. The spectrum only shows what the desk's own analyser hears. A second connection (port 51326) brings the links between inputs, the ducker, the effects with their presets and settings, and storing, naming and deleting scenes. Your own effect presets can't be loaded. The USB recorder records but doesn't play back, and the desk only gives it to an app that says it is Qu-Pad, which can push another app out, so the page asks first. All of this came after version 0.3.0.
-- **Yamaha**: on the CL and QL, a send's switch between before and after the fader is an unproven control, so it only counts in the brackets. Mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. Linked strips are shown, but can't be changed. The DM3 has an EQ on its mixes and matrices, not on inputs. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices. The CL and QL show which socket an input plays, but it can't be changed from here.
+- **Yamaha**: on the CL and QL, a send's switch between before and after the fader is an unproven control, so it only counts in the brackets. Mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. Linked strips are shown, but can't be changed. The DM3 has an EQ on its mixes and matrices. The low cut and EQ of its inputs are unproven controls, so they only count in the brackets. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices. The CL and QL show which socket an input plays, but it can't be changed from here.
 - **dLive**: most sends have a level but no switch. The UFX sends and returns have a fader, mute, name and colour, but no sends. Low cut without polarity and delay. The EQ can't be switched on or off.
 - **DiGiCo**: no colours, sends only from inputs and groups and only to auxes, no mute groups.
 - **CQ**: sends have a level but no switch. Setting all sends to an output before or after the fader at once is an unproven control, so it only counts in the brackets. No colours, effects, patching or output delay. 48 V, links, the source of an input and the switch of an output's EQ are only shown. No gain reduction, and the spectrum only appears if the mixer says what its analyser listens to. All but the mix takes the one place for CQ-MixPad.

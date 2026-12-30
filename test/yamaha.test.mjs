@@ -101,7 +101,9 @@ test('the DM3 has an EQ on mixes and matrices only, without bypass or types', ()
     assert.equal(new Set([1, 2, 3, 4].map((i) => S.start(`${s.base}/eq/${i}/f`))).size, 4);
     assert.deepEqual([S.filterFor(s), S.eqShape(undefined, 1)], [[], 2]);
   }
-  assert.ok(S.ALL.every((s) => !!S.eqBands(s) === ['bus', 'mtx'].includes(s.type)));
+  // On its inputs it is unproven: the page only shows it once the user asked for such controls.
+  assert.ok(S.ALL.every((s) => !!S.eqBands(s) === ['ch', 'bus', 'mtx'].includes(s.type) && !!S.doubtOf(s) === (s.type === 'ch') && S.unproven(`${s.base}/eq/1/g`) === (s.type === 'ch')));
+  assert.deepEqual([S.filterFor(S.CH[0]).map(([a]) => a), S.unproven('/ch/01/preamp/hpf'), S.unproven('/ch/01/mix/fader'), S.unproven('/headamp/01/gain')], [['preamp/hpon', 'preamp/hpf'], true, false, false]);
 });
 
 test('an effect return can’t be sent to an effect, because that can feed back', () => {

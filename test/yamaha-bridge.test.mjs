@@ -111,7 +111,17 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   };
   await t.test('DM3: every setting of every screen reaches the desk, over its whole range', async () => {
     S.use('yamaha', page.status.model);
+    // The low cut and EQ of its inputs are unproven: nothing goes out until the user asked for such controls.
+    const guess = '/ch/01/eq/1/g', before = dm3.sets.length;
+    page.ask([guess]);
+    await until(() => page.v[guess] !== undefined, 'the gain of a band');
+    page.press(guess, 1); page.press('/ch/01/preamp/hpon', 1);
+    await sleep(500);
+    assert.equal(dm3.sets.length, before);
+    page.send({ unproven: true });
+    await until(() => page.status.unproven, 'unproven controls');
     const touched = await allTheWay(dm3, S.ALL);
+    page.send({ unproven: false });
     // What the desk has and we leave alone: pans of stereo strips, link groups, effect returns into effects, the types of EQ bands and the names of mute groups.
     const left = Object.keys(dm3.desk).filter((k) => !/(StInCh|FxRtnCh|St)\/\w+\/Pan|InputChLink|FxRtnCh\/ToFx|Band\/Type|MuteGrpCtrl\/Label/.test(k)).length;
     assert.equal(touched, left);

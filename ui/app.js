@@ -462,7 +462,7 @@ function stripTop(s) {
     el.append(src, gain, power);
   }
   if (S.gateFor(s).length) el.append(badge(`${b}/gate/on`, 'Gate', 'G', 'gt'), mini(s, 'Gate', 'g1'));
-  if (S.eqBands(s)) el.append(...(S.EQSWITCH ? [badge(`${b}/eq/on`, 'EQ', 'EQ', 'eqb')] : []), mini(s, 'EQ', 'g2'));
+  if (eqBands(s)) el.append(...(S.EQSWITCH ? [badge(`${b}/eq/on`, 'EQ', 'EQ', 'eqb')] : []), mini(s, 'EQ', 'g2'));
   if (S.compFor(s).length) el.append(badge(`${b}/dyn/on`, 'Compressor', 'C', 'cp'), mini(s, 'Compressor', 'g3'));
   return el;
 }
@@ -586,12 +586,12 @@ function layersPage() {
 const bindText = (el, a, t) => { bind(a, () => { el.textContent = t; }); el.textContent = t; return el; };
 
 // ---- One strip in detail ----
-const stagesOf = (s) => (!S.eqBands(s) ? [...(S.hasName(s) || S.hasColour(s) || !S.targetsOf(s) ? ['Config'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])] : ['Overview', 'Config', ...(S.gateFor(s).length ? ['Gate'] : []), 'EQ', ...(S.geqFor(s).length ? ['Graphic EQ'] : []),
+const stagesOf = (s) => (!eqBands(s) ? [...(S.hasName(s) || S.hasColour(s) || !S.targetsOf(s) ? ['Config'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])] : ['Overview', 'Config', ...(S.gateFor(s).length ? ['Gate'] : []), 'EQ', ...(S.geqFor(s).length ? ['Graphic EQ'] : []),
   ...(S.compFor(s).length ? ['Compressor'] : []), ...(S.insertFor(s).length ? ['Insert'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])]);
 const stageOf = (s) => (stagesOf(s).includes(view.stage) ? view.stage : stagesOf(s)[0]);
 const SWITCH = ({ Gate: 'gate/on', EQ: 'eq/on', Compressor: 'dyn/on', Insert: 'insert/on', 'Graphic EQ': 'geq/on' });
 
-const canFilter = (s, a) => S.filterFor(s).some(([x]) => x === a);
+const canFilter = (s, a) => filterFor(s).some(([x]) => x === a);
 function lamp(a, text, cls = '') {
   const el = h('i', { class: `lamp ${cls}` }, text);
   bind(a, (v) => el.classList.toggle('lit', !!v));
@@ -622,7 +622,7 @@ function stageTab(s, name) {
 }
 function detailPage(s) {
   const stage = stageOf(s);
-  return h('div', { class: 'live detail', style: 'display:contents' },
+  return h('div', { class: 'live detail', style: 'display:contents' }, doubt(s),
     h('div', { class: 'stages', role: 'group', 'aria-label': 'Parts of this channel' }, ...stagesOf(s).map((name) => {
       const el = stageTab(s, name);
       press(el, name === stage);
@@ -740,7 +740,7 @@ function overviewPage(s) {
     col('config', h('button', { onclick: () => go({ stage: 'Config' }) }, 'Config'), input ? ampTiles(s) : null,
       ...at(tile, input?.pre ?? [], 'preamp/invert'), linkTile(s)),
     S.gateFor(s).length ? block('Gate', ...at(line, S.gateFor(s), 'gate/thr', 'gate/range')) : null,
-    S.eqBands(s) ? block('EQ', ...at(tile, S.filterFor(s), 'preamp/hpon')) : null,
+    eqBands(s) ? block('EQ', ...at(tile, filterFor(s), 'preamp/hpon')) : null,
     S.compFor(s).length ? block('Compressor', ...at(line, S.compFor(s), 'dyn/thr'), ...at(row, S.compFor(s), 'dyn/ratio')) : null,
     to ? col('sends', ...to.map((t) => line(S.sendOf(s, t).level, named(h('span'), t), S.level))) : null);
 }
@@ -750,7 +750,7 @@ function configPage(s) {
     S.pick(S.COLOURNAMES)) : null) : null;
   const from = S.inputOf(s), input = from ? [panel('Source', ...tiles(at, from.source), ampTiles(s))] : [];
   if (from?.pre.length) input.push(panel('Input', ...tiles(at, from.pre)));
-  for (const [title, part] of [['Low cut', 'preamp'], ['Delay', 'delay']]) { const list = S.filterFor(s).filter(([a]) => a.startsWith(part)); if (list.length) input.push(panel(title, ...tiles(at, list))); }
+  for (const [title, part] of [['Low cut', 'preamp'], ['Delay', 'delay']]) { const list = filterFor(s).filter(([a]) => a.startsWith(part)); if (list.length) input.push(panel(title, ...tiles(at, list))); }
   const groups = S.groupsOf(s), el = h('div', { class: 'panels' }, ...input, name,
     ...S.extrasFor(s).map(([title, all, when]) => {
       const list = all.filter(([a]) => proven(at + a));
@@ -860,13 +860,13 @@ function plot(box, listen, y, on, grid = '') {
   for (const a of listen) bind(a, draw);
 }
 const eqDb = (d) => 50 - (d / 18) * 50;
-const eqAddresses = (s) => [...(S.EQSWITCH ? [`${s.base}/eq/on`] : []), ...(S.hasGeq(s) ? [S.EQMODE, ...S.GEQBANDS].map(([a]) => `${s.base}/${a}`) : []), ...Array.from({ length: S.eqBands(s) }, (_, i) => S.eqBand(s, i + 1).map(([p]) => `${s.base}/eq/${i + 1}/${p}`)).flat()];
+const eqAddresses = (s) => [...(S.EQSWITCH ? [`${s.base}/eq/on`] : []), ...(S.hasGeq(s) ? [S.EQMODE, ...S.GEQBANDS].map(([a]) => `${s.base}/${a}`) : []), ...Array.from({ length: eqBands(s) }, (_, i) => S.eqBand(s, i + 1).map(([p]) => `${s.base}/eq/${i + 1}/${p}`)).flat()];
 const eqY = (s) => () => {
   if (S.hasGeq(s) && vals.get(`${s.base}/${S.EQMODE[0]}`)) { // graphic: from one slider to the next
     const g = S.GEQBANDS.map(([a]) => S.EQ.g.to(vals.get(`${s.base}/${a}`)));
     return (x) => { const i = Math.floor(x * 30); return eqDb(g[i] + ((g[i + 1] ?? g[30]) - g[i]) * (x * 30 - i)); };
   }
-  const bands = Array.from({ length: S.eqBands(s) }, (_, k) => {
+  const bands = Array.from({ length: eqBands(s) }, (_, k) => {
     const i = k + 1, v = (p) => vals.get(`${s.base}/eq/${i}/${p}`);
     return v('bypass') ? null : [S.eqShape(v('type'), i), S.EQ.f.to(v('f')), S.EQ.g.to(v('g')), S.EQ.q.to(v('q')), i];
   }).filter(Boolean);
@@ -904,7 +904,7 @@ function eqPage(s) {
   return page;
 }
 function eqBody(s, graphic) {
-  const n = graphic ? 0 : S.eqBands(s), b = `${s.base}/eq`, hz = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+  const n = graphic ? 0 : eqBands(s), b = `${s.base}/eq`, hz = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
   const box = h('div', { class: 'graph' });
   plot(box, eqAddresses(s), eqY(s), `${b}/on`, hz.map((f) => `M${S.EQ.f.from(f) * 300} 0V100`).join('') + [-15, -10, -5, 0, 5, 10, 15].map((d) => `M0 ${eqDb(d)}H300`).join(''));
   if (view.rta && !offline && S.rtaAt(s).length) box.prepend(...spectrum(s));
@@ -1041,6 +1041,17 @@ function chooseEffect(n) {
   box.showModal();
 }
 const proven = (a) => !S.unproven(a) || (!offline && !!status.unproven);
+/** The same for a strip's EQ and filters. */
+function eqBands(s) { return proven(`${s.base}/eq/on`) ? S.eqBands(s) : 0; }
+function filterFor(s) { return S.filterFor(s).filter(([a]) => proven(`${s.base}/${a}`)); }
+/** Dials can't each ask, so their page asks once, and again after a no. */
+let doubted = false;
+function doubt(s) {
+  const text = S.doubtOf(s);
+  if (!text || !proven(`${s.base}/eq/on`) || !eqBands(s)) return null;
+  if (!doubted) { doubted = true; sure(`${text} Go on?`).then((yes) => { if (!yes) { doubted = false; go({ page: 'Mix', strip: null }); } }); }
+  return h('p', { class: 'dim' }, `Unproven. ${text}`);
+}
 /** The same for an entry of the desk's own library, where loading one is unproven. Grouped by the first word of the names. */
 function chooseEntry(n, [at, names]) {
   const groups = new Map(), list = h('div', { class: 'choices' });
@@ -1769,7 +1780,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls were only read in the maker’s own app or firmware. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, sends before or after the fader on the Yamaha CL and QL, and the same for all sends to an output on the CQ. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

@@ -167,6 +167,7 @@ It is still a **guess** until somebody tries it, so listen before you rely on it
 |---|---|---|
 | `PEQ/Type` (PRECISE, AGGRESSIVE, SMOOTH, LEGACY), `PEQ/BankSelect` | DM5, DM7 | No place on the page, and the numbers of the types are unknown |
 | Mix and matrix HPF and LPF switches | DM3 | PL has no frequency for them |
+| `InCh/HPF/On`, `InCh/HPF/Freq`, `InCh/PEQ/On`, `InCh/PEQ/Band/Freq`, `Gain`, `Q` | DM3 | **Unproven**, so OpenFOH only shows and sends them with **Show unproven controls** on (Connect page); the page says so and asks once. The addresses are in FW and in the DM3 Editor 3.10, but a real DM3 doesn't list them for other programs (PL), so it may refuse them. The desk's own model has a low cut of 20 to 600 Hz at 12 dB per octave and four bands: low, two mids, high. That the address counts them 0 to 3 in that order, and that the values are Hz × 10, dB × 100 and Q × 1000 as for its mixes, are **guesses**: FW passes them through code that wasn't read. Left out: `InCh/HPF/Slope` (fixed), `InCh/LPF/…`, the shelving switches and `PEQ/Type` |
 | `PEQ/Band/Type` of mixes and matrices | DM3 | A word of up to 6 letters, of which only `Bell` is known (PL). The page draws every band as a bell, so the curve is wrong for a band that is something else |
 | Storing scenes | all | It overwrites without asking (CM). Without the names it is too easy to hit the wrong scene |
 | Scene names | all | See Scenes above |
@@ -183,7 +184,7 @@ It is still a **guess** until somebody tries it, so listen before you rely on it
 
 ## What can't be done this way
 
-Neither Yamaha's documents nor the desks' own lists have: gates, compressors, delays, inserts, effects, a graphic EQ, input EQ and low cut on the DM3, 48 V on the DM5 and DM7, patching, talkback, or a spectrum.
+Neither Yamaha's documents nor the desks' own lists have: gates, compressors, delays, inserts, effects, a graphic EQ, input EQ and low cut on the DM3 (only in FW, see below), 48 V on the DM5 and DM7, patching, talkback, or a spectrum.
 
 # CL, QL and TF
 

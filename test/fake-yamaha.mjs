@@ -238,7 +238,8 @@ export function parameters(model, unit = 1) {
     put('Monitor/St/MonoMonitor', 1, 1, SWITCH, 0);
     for (const [from, n] of [['Mix', 6], ['Mtrx', 2], ['Rec', 1], ['USB', 1]]) put(`Monitor/St/SourceCh/${from}`, n, 1, SWITCH, 0);
     put('Monitor/St/SourceCh/St', 2, 1, SWITCH, 1);
-    for (const [kind, n] of [['Mix', mixes], ['Mtrx', matrices]]) {
+    put('InCh/HPF/On', 16, 1, SWITCH, 0); put('InCh/HPF/Freq', 16, 1, [200, 6000], 800); // a real DM3 doesn't list these or its inputs' EQ: they are only read in its firmware
+    for (const [kind, n] of [['InCh', 16], ['Mix', mixes], ['Mtrx', matrices]]) {
       put(`${kind}/PEQ/On`, n, 1, SWITCH, 1);
       put(`${kind}/PEQ/Band/Freq`, n, 4, [200, 200000], 1250); put(`${kind}/PEQ/Band/Gain`, n, 4, [-1800, 1800], 0); put(`${kind}/PEQ/Band/Q`, n, 4, [100, 16000], 700);
       for (let x = 0; x < n; x++) for (let y = 0; y < 4; y++) all[`MIXER:Current/${kind}/PEQ/Band/Type ${x} ${y}`] = { v: 'Bell', words: ['Bell'] }; // the only word anyone has written down

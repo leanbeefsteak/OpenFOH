@@ -226,7 +226,12 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                     put(format!("{at}/{what}"), format!("{desk}/{path}"), x, 0, 1, kind);
                 }
             }
-            let bands = if processed { if page == "ch" { 4 } else { 8 } } else if dm3 && matches!(page, "bus" | "mtx") { 4 } else { 0 };
+            // On the DM3's inputs these are only read in its firmware and editor, so they are unproven: see `unproven` below.
+            if dm3 && page == "ch" {
+                put(format!("{at}/preamp/hpon"), format!("{desk}/HPF/On"), x, 0, 1, Kind::Switch);
+                put(format!("{at}/preamp/hpf"), format!("{desk}/HPF/Freq"), x, 0, 1, Kind::Log(200.0, 6000.0));
+            }
+            let bands = if processed { if page == "ch" { 4 } else { 8 } } else if dm3 && matches!(page, "ch" | "bus" | "mtx") { 4 } else { 0 };
             if bands > 0 {
                 put(format!("{at}/eq/on"), format!("{desk}/PEQ/On"), x, 0, 1, Kind::Switch);
             }
@@ -513,7 +518,11 @@ impl Desk for Yamaha {
         "yamaha"
     }
     fn unproven(&self, addr: &str) -> bool {
-        addr.ends_with("/pre") && self.size.is_some_and(|z| z.series == Series::Cl)
+        self.size.is_some_and(|z| match z.series {
+            Series::Cl => addr.ends_with("/pre"),
+            Series::Dm3 => addr.starts_with("/ch/") && (addr.contains("/eq/") || addr.contains("/preamp/hp")),
+            _ => false,
+        })
     }
     fn port(&self) -> Port {
         Port::Tcp(49280)
@@ -703,6 +712,9 @@ mod tests {
             ("DM7", "/ch/01/mix/48/pre", Val::Int(1), "InCh/ToMix/PrePost 0 47 1"),
             ("CL5", "/bus/24/mtx/08/pre", Val::Int(1), "Mix/ToMtrx/PrePost 23 7 1"),
             ("DM3", "/bus/06/eq/4/f", Val::Float(0.0), "Mix/PEQ/Band/Freq 5 3 200"),
+            ("DM3", "/ch/16/eq/4/g", Val::Float(0.0), "InCh/PEQ/Band/Gain 15 3 -1800"),
+            ("DM3", "/ch/01/preamp/hpf", Val::Float(1.0), "InCh/HPF/Freq 0 0 6000"),
+            ("DM3", "/ch/01/eq/on", Val::Int(0), "InCh/PEQ/On 0 0 0"),
             ("DM3", "/mtx/02/eq/1/g", Val::Float(1.0), "Mtrx/PEQ/Band/Gain 1 0 1800"),
             ("DM3", "/mtx/02/eq/on", Val::Int(0), "Mtrx/PEQ/On 1 0 0"),
             ("DM3", "/bus/06/mix/pan", Val::Float(0.0), "Mix/ToSt/Pan 5 0 -63"),
@@ -718,7 +730,7 @@ mod tests {
             assert_eq!(sent(&desk(model), a, v), format!("set MIXER:Current/{line}\n"));
         }
         for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/bus/01/config/patch"), ("CL5", "/mono/01/mix/balance"), ("CL5", "/ch/01/mix/balance"), ("TF1", "/mtx/01/mix/balance"), ("TF1", "/auxin/01/mix/balance"), ("TF1", "/mono/01/mix/balance"), ("DM3", "/fxrtn/01/mix/balance"),
-            ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/ch/01/eq/on"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpon"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
+            ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/auxin/01/eq/on"), ("DM3", "/ch/01/preamp/hpslope"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpon"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
             ("CL5", "/ch/01/mono/01/on"), ("CL5", "/fxrtn/01/mix/on"), ("CL5", "/headamp/01/phantom"), ("TF1", "/-stat/solosw/01"), ("TF1", "/ch/01/preamp/gain"), ("TF1", "/ch/01/grp/dca"), ("TF1", "/ch/01/mtx/01/on"), ("TF1", "/bus/01/mix/pan"), ("TF1", "/bus/01/mtx/01/pan"),
             ("TF1", "/fxrtn/01/fx/01/on"), ("TF1", "/config/monitor/1/on"), ("TF1", "/bus/01/link"), ("TF1", "/ch/01/mix/st1")] {
             assert!(!desk(model).readable(bad), "{model} {bad}");

@@ -41,7 +41,9 @@ function tablesFor(model) {
   const [low, high] = series === '5' ? [0, 64] : [-6, 66], GAIN = ['Mic gain', { ...lin(low, high, 'dB'), step: 1 / (high - low) }];
 
   const hasAmp = (s) => (big && s.type === 'ch') || (clql && ['ch', 'auxin'].includes(s.type));
-  const processed = (s) => big && ['ch', 'bus', 'mtx'].includes(s.type), eqBands = (s) => (processed(s) ? (s.type === 'ch' ? 4 : 8) : dm3 && ['bus', 'mtx'].includes(s.type) ? 4 : 0);
+  const processed = (s) => big && ['ch', 'bus', 'mtx'].includes(s.type), eqBands = (s) => (processed(s) ? (s.type === 'ch' ? 4 : 8) : dm3 && ['ch', 'bus', 'mtx'].includes(s.type) ? 4 : 0);
+  // The low cut and EQ of a DM3's inputs are only read in its firmware 3.10 and its editor: a real DM3 doesn't list them for other programs. Which band is which, and the scales, are guesses.
+  const guessed = (s) => dm3 && s.type === 'ch', GUESSED = [FILTERS[0], ['preamp/hpf', 'Frequency', { ...log(20, 600, 'Hz'), step: 0.02 }]];
   const EQ = { f: log(20, 20000, 'Hz'), g: lin(-18, 18, 'dB'), q: log(0.1, 16) }, LOW = pick('Bell', 'Low shelf'), HIGH = pick('Bell', 'High shelf');
 
   /** A mix also has a pan, on its way to the main mix. */
@@ -69,7 +71,8 @@ function tablesFor(model) {
       const set = (clql ? { bus: 4, mtx: 5 } : { ch: 1, auxin: 2, fxrtn: 3, bus: 4, mtx: 5, main: 6, mono: 7 })[s.type], i = s.base.split('/')[2] - 1;
       return set && ([1, 4, 5, 7].includes(set) ? [set, i] : [set, i * 2, i * 2 + 1]); // stereo strips have two
     },
-    unproven: (a) => clql && a.endsWith('/pre'),
+    unproven: (a) => (clql && a.endsWith('/pre')) || (dm3 && /^\/ch\/\d+\/(eq|preamp\/hp)/.test(a)),
+    doubtOf: (s) => (guessed(s) ? 'The low cut and EQ of a DM3’s inputs are unproven: nobody has seen them work on a real desk. A dial may do nothing, move another band than it says, or set another value. Check on the desk.' : undefined),
     hasName: (s) => s.type !== 'fxsend', hasColour: (s) => s.type !== 'fxsend', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Cyan', ...(big ? ['White'] : [])],
     linkedAt: (s) => (!tf && (s.type === 'ch' || (clql && s.type === 'auxin')) ? `${s.base}/link` : undefined), hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
 
@@ -81,7 +84,7 @@ function tablesFor(model) {
     // The DM3 numbers its preamps by socket and doesn't say which channel plays which socket. So they are on a page of their own.
     ROUTING: dm3 ? [{ title: 'Mic preamps', unit: 'Input', per: 2, note: 'These are the desk’s own input sockets, whichever channel plays them.', rows: range(16, (i) => [
       [`/headamp/${nn(i)}/gain`, 'Mic gain', { ...lin(0, 64, 'dB'), step: 1 / 64 }], [`/headamp/${nn(i)}/phantom`, '48 V phantom', toggle(), { danger: true, confirmOn: `Turn on 48 V phantom power for input socket ${i}? Mute its channel first to avoid a loud pop.` }]]).flat() }] : [],
-    filterFor: (s) => (processed(s) ? FILTERS : []),
+    filterFor: (s) => (processed(s) ? FILTERS : guessed(s) ? GUESSED : []),
     extrasFor: (s) => (hasBalance(s) ? [['Balance', [['mix/balance', 'Balance', pan]]]] : []),
     // Only the first and last band can be something else than a bell. The DM3 has types too, but nobody has written down their words, so its bands are all drawn as bells.
     EQ, EQBYPASS: big, eqBands, eqTypes: (s, i) => (dm3 ? undefined : i === 1 ? LOW : i === eqBands(s) ? HIGH : undefined), eqShape: (type, i) => (type ? (i === 1 ? 1 : 4) : 2),
