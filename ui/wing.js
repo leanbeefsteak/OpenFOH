@@ -216,6 +216,9 @@ const RECORDERS = [
 /** The order of the meters. */
 const placeOf = (s) => [...CH, ...AUX, ...BUS, ...MAINS, ...MTX].indexOf(s);
 
+/** What the desk calls the places its analyser can listen at. */
+const TAPS = 'IN POST FILT PREEQ POSTEQ PREFDR GATEK DYNK DYNXO PRETAP SOLO MON.PH MON.SPK FXIN FXOUT'.split(' ');
+
 /** The model of a gate, compressor or EQ, and the controls it has instead of the usual ones. The usual models come first and have none here. */
 const pluginOf = (s, part) => {
   if (!(s.type === 'ch' || (part === 'eq' && s.type !== 'dca') || (part === 'dyn' && output(s)))) return undefined;
@@ -286,13 +289,17 @@ function tablesFor(full) {
     },
     mainsOf: (s) => (input(s) || s.type === 'bus' ? MAINS.map((to) => ({ to, level: `main/${to.n}/level`, on: `main/${to.n}/on`, lamp: `M${to.n}` })) : null),
 
-    LEVELS: [['Channels', CH], ['Auxes', AUX], ['Buses', BUS], ['Mains', MAINS], ['Matrices', MTX]], REDUCTIONS: 2,
+    LEVELS: [['Channels', CH], ['Auxes', AUX], ['Buses', BUS], ['Mains', MAINS], ['Matrices', MTX]], REDUCTIONS: 2, SPECTRUM: 4,
+    // Without a value to set, the page only looks. How the desk counts its strips after channel 40 is a guess.
+    rtaAt: () => [['/-stat/rta/source'], ['/-stat/rta/pos']],
+    rtaName: (n, tap) => { const s = [...CH, ...AUX, ...BUS, ...MAINS, ...MTX][n - 1]; return `${!s ? 'another source' : n > 40 ? `strip ${n}, probably ${s.short}` : s.short} (${TAPS[tap] ?? '?'})`; },
+    groupsOf: (s) => (s.type === 'dca' ? { mute: 0, dca: 0 } : { mute: 8, dca: 16 }),
     meterOf: (s) => (s.type === 'dca' ? undefined : [1, 2 * placeOf(s), 2 * placeOf(s) + 1]), gateMeterOf: (s) => (s.type === 'ch' ? [2, s.n - 1] : null),
     compMeterOf: (s) => (s.type === 'ch' || output(s) ? [2, 40 + placeOf(s)] : undefined), fxMeter: (slot, end, side = 0) => [3, (slot - 1) * 4 + end + side],
     // Automix takes the place of the second insert.
     automixFor: (s) => (s.type === 'ch' ? [[`${s.base}/insert/on2`, 'Insert 2', toggle()], [`${s.base}/insert/mode2`, 'Insert 2 is', pick('An effect', 'Automix X', 'Automix Y')], [`${s.base}/automix/weight`, 'Weight', steps(241, lin(-12, 12, 'dB'))],
       ...[...'XY'].map((x) => [`/config/amixenable/${x}`, `Group ${x}, whole desk`, toggle()])] : []),
-    SNAPSHOTS: { load: { min: 1, max: 999 }, silent: true, note: 'Open a show on the desk first. The number is the scene’s place in that show, counted from 1. If the desk doesn’t take the number, nothing is loaded.' },
+    SNAPSHOTS: { load: { min: 1, max: 999 }, silent: true, note: 'Open a show on the desk first. The number is the scene’s place in that show, counted from 1. That the count starts at 1 isn’t certain, so try it with a spare show first. If the desk doesn’t take the number, nothing is loaded.' },
     ROUTING: [outs('LCL', 8, 'Local outputs', 'Output'), outs('AUX', 8, 'Aux outputs', 'Aux'), ...[...'ABC'].map((x) => outs(x, 48, `AES50 ${x}`, x)), outs('SC', 32, 'StageConnect', 'Output'), outs('USB', 48, 'USB', 'USB'),
       outs('CRD', 64, 'Card', 'Card'), outs('MOD', 64, 'Module', 'Module'), outs('REC', 4, 'USB recorder', 'Track'), outs('AES', 2, 'AES/EBU', 'AES')],
     MONITOR: [1, 2].flatMap((n) => monitor(n, full)),
