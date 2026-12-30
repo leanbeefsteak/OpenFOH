@@ -606,6 +606,9 @@ test('a finger that rests or starts a swipe moves nothing, and a drag never jump
   touch('down', 500);
   touch('move', 495); touch('move', 503);
   assert.equal(now(), 0.5, 'resting');
+  innerWidth = 500; touch('move', 480); touch('move', 476);
+  assert.equal(now(), 0.5, 'resting while the screen is turned');
+  innerWidth = 400; touch('move', 500);
   touch('move', 490); // now it is a drag, counted from here
   assert.equal(now(), 0.5, 'starting');
   touch('move', 470);
@@ -669,6 +672,8 @@ test('a name being typed isn’t wiped by the mixer', () => {
   say('Kick 3');
   assert.equal(box.value, 'Sna');
   document.activeElement = null;
+  box.onblur(); // without a change event: it was typed back to what it had been
+  assert.equal(box.value, 'Kick 3');
 });
 
 test('waking from sleep opens one connection, not two', async () => {
@@ -775,6 +780,16 @@ test('nothing that was asked, unlocked or can be undone is carried over to anoth
   assert.equal(locked(), true);
 });
 
+test('a Qu preset with the ratio of an older version isn’t offered for the compressor, and an offline mix loses it', () => {
+  const part = (p, over) => Object.fromEntries(S.COPYABLE(S.CH[0])[p].map(([path, , spec]) => [path, over[path] ?? (spec.kind === 'num' ? 0.5 : 0)]));
+  page.goOffline('Qu-16');
+  const has = (ratio) => page.fitting({ from: 'ch1', family: 'quold', v: { EQ: part('EQ', {}), Compressor: part('Compressor', { 'dyn/ratio': ratio }) } }, S.CH[1]);
+  assert.deepEqual([has(10), has(80)], [['EQ', 'Compressor'], ['EQ']]);
+  page.set('/ch/01/dyn/ratio', 80);
+  page.goOffline(''); page.goOffline('Qu-16');
+  assert.ok(page.vals.get('/ch/01/dyn/ratio') === undefined || page.vals.get('/ch/01/dyn/ratio') <= 16);
+});
+
 test('a preset from a kind of strip that this mixer lacks can be deleted, not loaded', () => {
   page.store.set('presets', JSON.stringify([{ name: 'G', from: 'grp1', family: 'quold', v: { EQ: {}, Compressor: {} } }]));
   page.goOffline('Qu-16');
@@ -851,6 +866,8 @@ test('an X Air shows its monitor level', () => {
   set.setFloat32(4 + 39 * 4, 0.5, true);
   page.tell(set.buffer);
   assert.match(level(), /−6\.0 dB/);
+  page.emptyMeters();
+  assert.doesNotMatch(level(), /dB/);
 });
 
 test('the SQ’s compressor, input and graphic EQ pages show every setting they have', () => {
@@ -884,4 +901,8 @@ test('why settings are missing is said once, and stays on the Connect page', () 
   assert.equal(said.textContent, '');
   page.go({ ...HOME, page: 'Connect' });
   assert.match(page.text(), /No place left\./);
+  // Here too the values are gone, or they would look live back on the mix.
+  page.tell({ v: { '/ch/01/gate/on': 1 } });
+  page.tell({ status: { ...status, note: 'It went silent.' } });
+  assert.equal(page.vals.size, 0);
 });

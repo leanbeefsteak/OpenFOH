@@ -413,6 +413,11 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     for (let k = 0; k <= 40; k++) { page.press(GAIN, k / 40); await sleep(20); }
     page.press(GATE, 0); // while the first is still being read back
     await sleep(1500);
+    // Each answer is the whole state, so it isn't asked for all through a drag.
+    const asked = side.asked;
+    for (let k = 0; k <= 40; k++) { page.press('/ch/01/gate/thr', k / 40); await sleep(20); }
+    assert.ok(side.asked - asked <= 1, `asked ${side.asked - asked} times`);
+    await sleep(1000);
     side.slow = 0;
     assert.ok(near(side.get(0, 'lm gain'), 0x8000 + 15 * 256, 2) && near(page.v[GAIN], 1) && near(other.v[GAIN], 1) && page.v[GATE] === 0);
     assert.ok(page.log.every((v) => v > 0.99), `the page that moved it was told ${page.log}`);

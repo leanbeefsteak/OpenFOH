@@ -258,6 +258,7 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
   me.snap = (file, values = {}) => { for (const [a, v] of Object.entries(values)) me.change(a, v); desk['/$ctl/lib/$active'].v = file; tell('/$ctl/lib/$active'); };
   /** Another program takes the only subscription. */
   me.steal = () => { listener = undefined; };
+  me.listening = () => listener?.until > Date.now();
   udp.on('message', (b, from) => {
     if (me.silent || (me.lose && Math.random() < me.lose)) return;
     const [addr, o] = readText(b, 0), [tags, p] = o < b.length ? readText(b, o) : [',', o];

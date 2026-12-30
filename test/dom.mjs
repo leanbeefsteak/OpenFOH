@@ -72,7 +72,7 @@ export async function openPage(ui = new URL('../ui/', import.meta.url)) {
     location: { host: 'test' }, innerWidth: 400, matchMedia: () => media, requestAnimationFrame: (f) => { frames.push(f); },
     WebSocket: class { constructor() { this.readyState = 1; this.sent = []; sockets.push(this); } send(t) { this.sent.push(JSON.parse(t)); } close() {} },
   });
-  const inside = 'S, P, view, stagesOf, go, vals, set, bind, subs, render, goOffline, S as schema';
+  const inside = 'S, P, view, stagesOf, go, vals, set, bind, subs, render, goOffline, emptyMeters, fitting, S as schema';
   const code = readFileSync(new URL('app.js', ui), 'utf8').replace(/from '\.?\/(\w+)\.js'/g, (_, f) => `from '${new URL(`${f}.js`, ui)}'`)
     // The page's own clock would keep Node running.
     .replace(/setInterval\(/g, '((f, ms) => setInterval(f, ms).unref())(');

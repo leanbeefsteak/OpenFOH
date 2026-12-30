@@ -221,7 +221,8 @@ impl Mixer {
     }
     /// Is something that starts like this about to be read again, so that what we know of it may be old?
     fn is_unsure(&self, start: &str) -> bool {
-        self.verify.keys().chain(&self.queued).chain(self.pending.keys()).any(|a| a.starts_with(start) && self.cache.contains_key(a))
+        // What was asked and hasn't been answered yet is the most unsure of all. What is only checked now and then also has to be on some screen.
+        self.queued.iter().chain(self.pending.keys()).any(|a| a.starts_with(start)) || self.verify.keys().any(|a| a.starts_with(start) && self.cache.contains_key(a))
     }
     fn to(&self) -> Option<To> {
         match self.desk.port() {
@@ -380,8 +381,8 @@ fn hear(app: &App, m: &mut Mixer, events: Vec<Event>) {
     if !m.online && !knows_itself(&events) {
         return;
     }
-    if m.online && m.last_heard.elapsed() > DROPOUT && !m.loading {
-        m.resync_at = Some(Instant::now());
+    if m.online && m.last_heard.elapsed() > DROPOUT {
+        m.resync_at.get_or_insert_with(Instant::now); // one that is planned waits for the mixer to be done with something
     }
     m.last_heard = Instant::now();
     if let Some(who) = events.iter().find_map(|e| if let Event::Who { name, model } = e { Some((name.clone(), model.clone())) } else { None }) {
@@ -617,7 +618,7 @@ async fn side_stream(app: Arc<App>, id: u64, at: SocketAddrV4, mut messages: mps
         return;
     }
     m.side_at = Instant::now() + SIDE_AGAIN;
-    // Its values may be old by now, and must not be moved. The mix stays: a status makes every page ask again, and the mix is answered at once.
+    // Its values may be old by now, and must not be moved. The mix stays: a new note makes every page ask again, and the mix is answered at once.
     m.cache.retain(|a, _| !m.desk.on_side(a));
     m.verify.retain(|a, _| !m.desk.on_side(a));
     m.held.retain(|a, _| !m.desk.on_side(a));
@@ -1032,7 +1033,8 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                 m.cache.insert(a.into(), val.clone());
                 m.verify.insert(a.into(), (Instant::now() + VERIFY_AFTER, true));
                 // The other half of a linked pair moves with it. While this one is ridden it has to follow on the page, or a touch there would start from its old place.
-                if let Some(p) = pair_of(a).filter(|p| m.cache.contains_key(p)) {
+                // Not on a second connection: there one answer is the desk's whole state, too much to ask for all through a drag.
+                if let Some(p) = pair_of(a).filter(|p| m.cache.contains_key(p) && !m.desk.on_side(p)) {
                     m.verify.entry(p).or_insert((Instant::now() + VERIFY_AFTER, false));
                 }
                 m.held.remove(a); // said before this move, so no longer true
@@ -1140,7 +1142,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
     }
     if let Some(ip) = v["connect"].as_str().and_then(|s| s.trim().parse::<Ipv4Addr>().ok()) {
         if slow {
-            app.tell(Out::Only(id, json!({"say": "That arrived too late, so the mixer wasn’t changed. Try again."}).to_string())); // others may be mixing by now
+            app.tell(Out::Only(id, json!({"say": "That arrived too late, so the mixer wasn’t changed. Try again.", "unasked": true}).to_string())); // others may be mixing by now
         } else {
             connect(app, ip, v["family"].as_str()).await;
         }
@@ -1151,11 +1153,8 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
         probe_all(app, Ipv4Addr::BROADCAST).await;
     }
     if v["resync"] == true {
-        let mut m = app.lock();
-        // While a scene loads everything is read again anyway, and not before it is done.
-        if !m.loading {
-            m.resync_at = Some(Instant::now());
-        }
+        // While a scene loads or a link settles everything is read again anyway, and not before that is done.
+        app.lock().resync_at.get_or_insert_with(Instant::now);
     }
     known
 }

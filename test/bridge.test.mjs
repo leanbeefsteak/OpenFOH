@@ -36,6 +36,7 @@ Object.assign(desk, { '/-usb/path': ['s', '/Show'], '/-usb/dir/maxpos': ['i', FI
 Object.assign(desk, { [`${SNIPPET}/name`]: ['s', ''], [`${SNIPPET}/hasdata`]: ['i', 0] }, Object.fromEntries(BITS.map((k) => [`${SNIPPET}/${k}`, ['i', 0]])));
 const PATCH = '/config/routing/IN/1-8', AMP = '/-ha/00/index', GAIN = '/headamp/000/gain', POWER = '/headamp/000/phantom';
 Object.assign(desk, { [PATCH]: ['i', 0], [AMP]: ['i', 0], [GAIN]: ['f', 0.25], [POWER]: ['i', 0] });
+let copies = 0; // how long the mixer needs to copy one side of a new link to the other
 let refuse = false, recalled, deaf, slow = 0; // deaf: writes to this address get lost. slow: how long an answer about a preamp takes
 let mute; // questions about this address get no answer
 let loads = 0, quiet = false, takes = 400; // quiet: the mixer does what it is told but its answer to /load gets lost
@@ -89,7 +90,7 @@ udp.on('message', (b, from) => {
   if (!own || (addr === deaf && tags.length > 1)) return;
   if (slow && addr === AMP) return setTimeout(() => reply(osc(addr, ...own)), slow);
   if (mute && addr === mute) return;
-  if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p), addr === LINK && own[1] && (desk[PARTNER][1] = desk[FADER][1]); // a desk never echoes a change to its sender
+  if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p), addr === LINK && own[1] && setTimeout(() => { desk[PARTNER][1] = desk[FADER][1]; }, copies); // a desk never echoes a change to its sender
   if (tags.length > 1 && addr.startsWith(CUE)) cues[+addr.split('/')[4]][addr.split('/')[5]] = own[1];
   if (tags.length > 1) return;
   if (addr !== LOST || loseReads-- <= 0) reply(osc(addr, ...own));
@@ -199,6 +200,26 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
     slow = 0;
     press(GAIN, 0.5);
     await until(() => desk[GAIN][1] === 0.5, 'a move after that');
+    // Everything is read again, and only the answer about the socket gets lost.
+    mute = AMP;
+    send({ resync: true });
+    await sleep(300);
+    press(GAIN, 0.9); press(POWER, 1);
+    await sleep(100);
+    mute = undefined;
+    assert.deepEqual([desk[GAIN][1], desk[POWER][1]], [0.5, 0]);
+    await until(() => { press(GAIN, 0.4); return Math.abs(desk[GAIN][1] - 0.4) < 1e-6; }, 'a move once it is known');
+  });
+  await t.test('“Reload from mixer” doesn’t cut short the wait after a link', async () => {
+    press(LINK, 0); press(PARTNER, 0);
+    await until(() => desk[LINK][1] === 0 && desk[PARTNER][1] === 0, 'two single channels');
+    copies = 600;
+    press(LINK, 1);
+    await sleep(100);
+    send({ resync: true });
+    await sleep(2500);
+    copies = 0;
+    assert.equal(page[PARTNER], desk[FADER][1]);
   });
   await t.test('the page can’t be put inside another website', async () => {
     assert.equal((await fetch('http://127.0.0.1:8041/')).headers.get('x-frame-options'), 'DENY');

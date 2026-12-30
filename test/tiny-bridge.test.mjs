@@ -38,6 +38,7 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
     ws.onmessage = ({ data }) => {
       const m = JSON.parse(data);
       if (m.t !== undefined) p.stamp = m.t;
+      if (m.unasked) p.unasked = true;
       if (m.status) p.status = m.status;
       if (m.reset || m.status?.online) { p.v = {}; p.send({ get: [FADER, ON, NAME, '/main/st/mix/fader'] }); }
       Object.assign(p.v, m.v);
@@ -147,6 +148,7 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
     page.send({ connect: IP, family: 'tiny', t: page.stamp - 1500 }); // from a phone that was out of reach
     await sleep(300);
     assert.deepEqual([second.heard, page.status.name], [[], 'Other']);
+    assert.ok(page.unasked, 'and the phone is told that nobody was asked');
     page.send({ set: [[FADER, 0.5]], t: page.stamp, s: page.status.session });
     await until(() => second.desk['fader 1'] === '-10.0', 'a move');
     assert.equal(mixer.heard.length, before);

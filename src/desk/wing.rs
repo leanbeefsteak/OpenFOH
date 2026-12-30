@@ -757,7 +757,8 @@ impl Desk for Wing {
         Port::Udp(2223)
     }
     /// Once connected, this also reads a tenth of what must not be out of date for long, so all of it every 4 seconds:
-    /// which preamp feeds each input, for its 48 V, and whose name it shows. Also the tags that were shown, or a change here would put old ones back.
+    /// which preamp feeds each input, for its 48 V, and whose name it shows. Also the tags that were shown, or a change here would put old ones back,
+    /// and at once those that were changed here, because what the desk said right after that didn't count.
     /// All at once would be too many messages.
     fn probe(&self) -> Vec<Vec<u8>> {
         let mut out = vec![osc::message("/?", vec![])];
@@ -769,6 +770,7 @@ impl Desk for Wing {
             }));
             let tags = METERED.iter().flat_map(|(_, n, name)| (1..=*n).map(move |i| format!("/{name}/{i}/tags")));
             out.extend(tags.skip(self.turn % 10).step_by(10).filter(|a| self.seen.contains_key(a)).map(|a| osc::message(&a, vec![])));
+            out.extend(self.tags.borrow().iter().filter(|(_, (_, at))| at.elapsed() > TAGS_SETTLE).map(|(a, _)| osc::message(a, vec![])));
         }
         out
     }
@@ -869,7 +871,7 @@ impl Desk for Wing {
         }
         let mut out = vec![];
         let mut other_model = false;
-        if !TABLE.desk.contains_key(&msg.addr) && said.real.is_none() && said.text.contains('=') {
+        if !TABLE.desk.contains_key(&msg.addr) && msg.addr != ACTIVE && said.real.is_none() && said.text.contains('=') {
             // All settings of a node as one text. They are remembered first, because some only make sense together.
             let parts: Vec<(String, &str)> = said.text.split(',').filter_map(|p| p.split_once('=')).filter(|(k, _)| *k != "tags").map(|(k, v)| (format!("{}/{k}", msg.addr), v.trim_matches(['\'', '"']))).collect();
             for (a, v) in &parts {
@@ -884,7 +886,8 @@ impl Desk for Wing {
             self.events(&msg.addr, &said, false, &mut out);
         }
         if other_model {
-            out.push(Event::Reload { hold: false });
+            // After a scene, a move from an old value could open a closed fader. Another model only changes its own section.
+            out.push(Event::Reload { hold: [SCENE, ACTIVE].contains(&msg.addr.as_str()) });
         }
         Some(out)
     }
@@ -1162,11 +1165,11 @@ mod tests {
     fn another_scene_means_reading_everything_again() {
         let mut w = Wing::default();
         let mut heard = |n: &str| hear(&mut w, SCENE, vec![osc::text(n), OscType::Float(0.0), OscType::Int(0)]);
-        assert_eq!([heard("3"), heard("3"), heard("4")], [vec![], vec![], vec![Event::Reload { hold: false }]]);
+        assert_eq!([heard("3"), heard("3"), heard("4")], [vec![], vec![], vec![Event::Reload { hold: true }]]);
         assert!(!w.writable(SCENE));
         // A snapshot that isn't in the show leaves that number alone.
         let mut heard = |file: &str| hear(&mut w, ACTIVE, vec![osc::text(file)]);
-        assert_eq!([heard("I:/a.snap"), heard("I:/a.snap"), heard("I:/b.snap")], [vec![], vec![], vec![Event::Reload { hold: false }]]);
+        assert_eq!([heard("I:/a.snap"), heard("I:/a.snap"), heard("I:/Band=2.snap")], [vec![], vec![], vec![Event::Reload { hold: true }]]);
         assert!(w.keep_alive().contains(&osc::message(ACTIVE, vec![])));
     }
 
@@ -1187,8 +1190,12 @@ mod tests {
         assert_eq!(hear(&mut w, "/ch/1/tags", tags("Vox #D2,TALKA.ON,#D17,#M9,#D16,#D1,#M2")), both(1 << 15 | 1, 2));
         assert_eq!(hear(&mut w, "/ch/1/tags", tags("")), vec![]);
         assert_eq!(sent(&w, mute, Val::Int(0)), [msg("/ch/1/tags", osc::text("Vox #D2,TALKA.ON,#D17,#M9,#D16,#D1"))]);
-        // Later the desk is right again, whatever was sent.
+        // Later the desk is right again, whatever was sent. It is asked without waiting for its turn.
+        let asked = |w: &Wing| w.probe().contains(&osc::message("/ch/1/tags", vec![]));
+        w.turn = 1;
+        assert!(!asked(&w));
         w.tags.get_mut().get_mut("/ch/1/tags").unwrap().1 -= TAGS_SETTLE * 2;
+        assert!(asked(&w));
         assert_eq!(hear(&mut w, "/ch/1/tags", tags("")), both(0, 0));
         assert_eq!(sent(&w, dca, Val::Int(0b100)), [msg("/ch/1/tags", osc::text("#D3"))]);
         assert_eq!(sent(&w, dca, Val::Int(0)), [msg("/ch/1/tags", osc::text(""))]);

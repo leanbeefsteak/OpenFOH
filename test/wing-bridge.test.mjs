@@ -315,6 +315,14 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     mixer.steal();
     mixer.snap('I:/new.snap', { '/ch/9/fdr': -30 });
     await until(() => near(page.v['/ch/09/mix/fader'], 0.25), 'the level of the snapshot', 8000);
+    // A fader that the snapshot closed isn't opened again by a nudge from its old place.
+    await until(() => mixer.listening(), 'live updates again', 8000);
+    mixer.desk['/ch/9/fdr'].v = -60;
+    mixer.snap('I:/closed.snap');
+    await sleep(100);
+    page.press('/ch/09/mix/fader', 0.26);
+    await until(() => page.v['/ch/09/mix/fader'] < 0.24, 'closed on the page too', 8000);
+    assert.equal(real('/ch/9/fdr'), -60);
   });
 
   await t.test('saving a snapshot at the desk changes nothing', async () => {

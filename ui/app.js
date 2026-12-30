@@ -30,6 +30,7 @@ function connect() {
     const m = JSON.parse(data);
     if (m.t !== undefined) stamp = m.t;
     if (m.v && !offline) for (const [a, v] of Object.entries(m.v)) learn(a, v);
+    if (m.unasked) view.joining = null; // or it would be blamed for not answering
     if (m.say && !offline) say(m.say, 10000);
     if (m.show && !offline) {
       say(m.show.ok ? `${{ load: 'Loaded', save: 'Saved', copy: 'Copied', add: 'Added', delete: 'Deleted', rename: 'Renamed' }[m.show.done]} on the mixer.` : `The mixer could not ${m.show.done} it. Check the desk.`);
@@ -60,17 +61,18 @@ function connect() {
         unlocked = false;
         for (const box of document.body.querySelectorAll('dialog')) box.close();
       }
+      if (moved || emptied) { // emptied: some controls no longer count, so they start grey again
+        vals.clear();
+        out.clear();
+      }
       if (first && !status.ip && !offline) view.page = 'Connect';
       if (status.online && status.ip === view.joining?.ip) {
         keepMixer(status.ip, { ...view.joining.change, model: status.model, family: status.family });
         $('said').hidden = true;
         go({ page: 'Mix', strip: null, adding: null, joining: null });
       } else if (first || other) render();
-      else if ((moved || emptied) && view.page !== 'Connect') { // emptied: some controls no longer count, so they start grey again
-        vals.clear();
-        out.clear();
-        render();
-      } else {
+      else if ((moved || emptied) && view.page !== 'Connect') render();
+      else {
         drawStatus();
         if (view.page === 'Connect' && !same) for (const f of onStatus) f(); // no full redraw: it would wipe an address being typed
       }
@@ -126,7 +128,7 @@ function goOffline(on) {
   if (on) {
     // Once: mixes saved while mic gain still started at 0 dB hold that as if it was chosen.
     const old = on !== 'X32' || localStorage.getItem('gain-at-bottom') ? undefined : S.HEADAMP.gain[1].from(0);
-    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if ((!a.endsWith('/gain') || v !== old) && !a.endsWith('/config/linked')) vals.set(a, v); // that one can't be changed, and once started wrong
+    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if ((!a.endsWith('/gain') || v !== old) && !a.endsWith('/config/linked') && !(S.FAMILY === 'quold' && a.endsWith('/dyn/ratio') && v > 16)) vals.set(a, v); // linked can't be changed, and once started wrong; a Qu's ratio used to be another number
     save();
     if (on === 'X32') localStorage.setItem('gain-at-bottom', 1);
   }
@@ -230,7 +232,7 @@ function draggable(el, moves) {
     if (e.pointerId !== id || !el.hasPointerCapture(id)) return;
     const turned = innerWidth !== wide; // the screen was turned under the finger, so the way it seems to have moved isn't one
     if (!going && !turned && Math.hypot(e.clientX - x, e.clientY - y) < SLOP) return;
-    if (!going || turned) { [x, y, wide, going] = [e.clientX, e.clientY, innerWidth, true]; return; }
+    if (!going || turned) { [x, y, wide, going] = [e.clientX, e.clientY, innerWidth, going || !turned]; return; }
     const k = e.shiftKey || view.fine ? 0.2 : 1;
     moves((e.clientX - x) * k, (y - e.clientY) * k, e.pointerType === 'touch');
     [x, y] = [e.clientX, e.clientY];
@@ -326,7 +328,7 @@ function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger 
     bind(a, (v) => { el.disabled = !!spec.look; el.selectedIndex = v; }); // look: can only be changed at the desk
     return el;
   }
-  const el = h('input', { disabled: true, maxlength: S.NAMES, 'aria-label': label, onchange: () => set(a, el.value) });
+  const el = h('input', { disabled: true, maxlength: S.NAMES, 'aria-label': label, onchange: () => set(a, el.value), onblur: () => { el.value = vals.get(a) ?? el.value; } }); // what came while it was in use wasn't drawn
   let was = '';
   bind(a, (v) => {
     el.disabled = false;
@@ -375,7 +377,7 @@ function drawMeters(buf) {
 /** No levels come any more, and a bar left standing looks like sound. */
 function emptyMeters() {
   for (const m of meters) {
-    if (m.draw) continue;
+    if (m.draw) { m.clear(); continue; }
     m.v = 0;
     if (m.gr) m.el.style.height = '0%'; else m.el.style.transform = 'scaleY(1)';
   }
@@ -659,7 +661,8 @@ async function snapshot(s, name, names) {
 /** The strip a part came from, or one of its kind if this mixer has fewer of them. */
 const origin = (c) => { const kind = (id) => id.replace(/\d+$/, ''); return S.ALL.find((x) => x.id === c.from) ?? S.ALL.find((x) => kind(x.id) === kind(c.from)); };
 const familyOf = (c) => c.family ?? (c.xair ? 'xair' : 'x32'); // presets saved before there were more than two
-const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s)) : []); // the families scale and number things differently
+const inList = (c, s, p) => S.COPYABLE(s)[p].every(([path, , spec]) => !(c.v[p][path] >= spec.names?.length)); // a preset from before a list was corrected can point past its end
+const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s) && inList(c, s, p)) : []); // the families scale and number things differently
 const spoken = (names) => names.map((p) => (p === 'EQ' ? p : p.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function paste(c, s) {
   const names = fitting(c, s);
@@ -757,7 +760,7 @@ function levelNow(label, at, span) {
     const db = 20 * Math.log10(Math.max(f[at[1]] ?? 1, f[at[2]] ?? 0, 1e-4));
     fill.style.width = `${Math.min(100, Math.max(0, 100 + (db / span) * 100))}%`;
     text.textContent = `${db.toFixed(1).replace('-0.0', '0.0').replace('-', '−')} dB`;
-  } });
+  }, clear: () => { fill.style.width = '0%'; text.textContent = '–'; } });
   return h('div', { class: 'tile num' }, h('span', {}, label), h('div', { class: 'bar-ctl gain' }, fill, text));
 }
 /** Only to look at. */
@@ -864,7 +867,8 @@ function spectrum(s) {
   svg.setAttribute('viewBox', '0 0 100 80'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'spectrum');
   svg.append(area);
   let asked = false, last = [];
-  meters.push({ at: [S.SPECTRUM], draw: (f) => {
+  const clear = () => { last = []; area.removeAttribute('d'); };
+  meters.push({ at: [S.SPECTRUM], clear, draw: (f) => {
     if (!known() || !mine()) return;
     last = f.map((d, i) => Math.max(d, (last[i] ?? -128) - 1.5)); // fast up, slower down
     area.setAttribute('d', `M0 80${last.map((d, i) => `L${i} ${Math.min(80, Math.max(0, -d)).toFixed(1)}`).join('')}L99 80Z`);
@@ -874,7 +878,7 @@ function spectrum(s) {
     // Asked once per page. Answering every change would make two phones fight over it.
     if (!asked) { asked = true; if (!mine()) { for (const [a, v] of want) set(a, v); return; } }
     note.textContent = only ? `The desk’s analyser listens to ${S.rtaName(...want.map(([a]) => vals.get(a)))}, whichever strip is open here. Choose another at the desk.` : mine() ? '' : `The analyser now shows ${S.rtaName(vals.get(want[0][0]))}. Tap “${view.rta}” to bring it back.`;
-    if (!mine()) { last = []; area.removeAttribute('d'); }
+    if (!mine()) clear();
   });
   return [svg, note];
 }
