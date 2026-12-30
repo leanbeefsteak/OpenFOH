@@ -1,23 +1,23 @@
 **An early test version. It has never been used on a real desk, so don't use it at a show.** Try it with the PA muted, on a desk that isn't live.
 
-## New in 0.2.1
+## New in 0.3.0
 
-Tested with pretend mixers and an X Air simulator only.
+Tested with pretend mixers and an X Air simulator only. What others measured on real desks is marked as such in the [notes](https://github.com/leanbeefsteak/OpenFOH/tree/main/docs/desks).
 
-- **X Air and M Air**: rename snapshots, see DCA and monitor levels, and choose what linked pairs share. On the XR12, XR16 and MR12: open folders on the USB stick, play a file, and see how much time is left.
-- **DM7**: solo to cue B.
-- **DM3, DM5 and DM7**: see which inputs are linked.
-- **CL, QL and TF**: mute groups show the names they have on the desk.
-- **DiGiCo**: sends from groups to auxes.
-- Fixed: 21 faults. Among them:
-  - Moves on old values are refused right after two strips are linked or a scene is recalled at the desk.
-  - On the X32, mic gain and 48 V wait until the mixer has said which socket a channel plays.
-  - On the X32, a snippet is only saved once the mixer has everything it should hold.
-  - Undo and open questions are no longer carried over to another mixer.
-  - The SQ's signal generator asks before it plays.
-  - Holding Enter presses a button once.
-- Fixed: Play on the X32 and X Air recorders can't end a recording that was just started at the desk.
-- Fixed: a snapshot is only deleted if it still has the name you saw.
+- **CQ**: names, mic gain, low cut, gate, EQ, compressor, main limiter, DCA and mute group members, and meters. They take the one place the mixer has for CQ-MixPad, so close that app first.
+- **WING**: put strips in DCAs and mute groups, and see the spectrum that the desk's own analyser shows. **Loading a scene may load the one next to it**: whether the desk counts from 0 or 1 isn't certain, so try it with a spare show first.
+- **SQ**: the outputs from 13 on (only to look at), and meters for the FX sends. Mixes that aren't set up on the desk stay grey.
+- **Qu-16, 24, 32, Pac and SB**: EQ, low cut, ratio and meters corrected to what others measured on real desks. Also balance, and low cut and delay on FX returns. Compressor presets saved in an older version may no longer be offered for the compressor.
+- **dLive**: UFX sends and returns.
+- **Yamaha**: which sends are before or after the fader on the DM3 and TF, linked strips, EQ on the DM3's mixes and matrices, and balance.
+- **Search the network** also looks for the SQ, the CQ and the older Qu.
+- Started with `--local`, OpenFOH no longer makes Windows ask about the firewall.
+- Fixed: faults from two full checks of the program. Among them:
+  - After a scene, a dropout or a full re-read, moves made on old values are refused in more cases.
+  - On the X32, a lost message can no longer let mic gain or 48 V reach the wrong socket.
+  - A move meant for one mixer never reaches another one that was just connected.
+  - Old values look old, and meters drop, when the mixer stops answering.
+  - A finger that only rests on a fader doesn't move it.
 
 ## Download
 

@@ -142,10 +142,12 @@ Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the c
 | Name | 23 0C, then 00, strip, 00 00, up to 6 characters and zeros up to 7 | | P1. From the mixer P2 also has `23 00 0A` | Inputs, ST1, ST2, outputs |
 | What the analyser shows | 2F 0F, then 00, strip, 01 00 | | P1, for LR and inputs 1–10 | LR and inputs |
 
+Two people who change groups of the same strip in the same fraction of a second can still undo each other.
+
 P1 tried most of these on input 1 or 4, on USB and on LR, and says that the strip's number is all that differs.
 
 - **Types** of band 1: 00 bell, 06 shelf, 0B filter. Of band 4: 00 bell, 07 shelf, 0A filter (P1).
-- Of the groups only the one that was pressed is sent, because their place in the state is a doubt, and sending all four could take a strip out of another one.
+- Of the groups only what differs from the mixer's last word is sent, because their place in the state is a doubt, and sending all four could take a strip out of another one.
 
 ### Numbers
 
@@ -153,7 +155,7 @@ P1 tried most of these on input 1 or 4, on USB and on LR, and says that the stri
 - **Hz**: 4 × 2^(n / 4608). **Times**: 2^(n / 1793.44) µs (P1, 15 points of each read on CQ-MixPad's screen).
 - **Ratio**: 0 to 40 in P1's list, from 1:1 to ∞:1. **Width**: 1 to 25 in P1's list, from 1.5 to 1/9 octave. 0 is a shelf.
 - **How far they go** (**2**, and P3 where it has the same): gain 0 to 60 dB, trim ±24 dB, low cut 20 Hz to 2 kHz, gate threshold −72 to +18 dB, depth 0 to 60 dB, attack 0.05 to 300 ms, hold 10 to 5000 ms, release 10 to 1000 ms, EQ ±15 dB and 20 Hz to 20 kHz, compressor threshold −46 to +18 dB, gain 0 to 18 dB, limiter threshold −23.8 to +17.8 dB. For the compressor's attack and release Mixing Station has 0.03 to 300 ms and 20 to 2000 ms, and P3 0.3 to 300 ms and 50 to 2000 ms. We use P3's, which are narrower. P3 also stops the low cut at 400 Hz.
-- A value outside of this, or one we don't know, stays empty and can't be moved.
+- A value outside of this, or one we don't know, is empty and can't be moved, also if it was known before.
 
 ### The state
 
@@ -202,7 +204,7 @@ By UDP from the mixer, about 25 times a second (P1, P2).
 | 17 (hex) | Its analyser: 31 levels, a third of an octave apart, from 20 Hz to 20 kHz, at bytes 624 to 685 of the content (P1. P3 reads them there, and a 1 kHz tone was in the right band) |
 
 - dB as above, where 0 is the mixer's normal level and 18 dB more is the most, so the page shows 18 dB less.
-- **The analyser** shows one strip for the whole mixer. Its source isn't in the part of the state that anyone knows, and we never change what we haven't read. So the page can only choose it after the mixer has told it once. P3 only got these levels after CQ-MixPad had switched its analyser on, and that app is probably locked out while OpenFOH is connected. So on a real CQ **the spectrum may never appear**.
+- **The analyser** shows one strip for the whole mixer. Its source isn't in the part of the state that anyone knows, and we never change what we haven't read. So the page can only choose it after the mixer has told it, and again after a scene or a full re-read. P3 only got these levels after CQ-MixPad had switched its analyser on, and that app is probably locked out while OpenFOH is connected. So on a real CQ **the spectrum may never appear**.
 
 ### Left out
 

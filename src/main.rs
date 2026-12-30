@@ -55,6 +55,8 @@ const SIDE_OPENING: Duration = Duration::from_secs(6);
 const METERS_FAILED: Duration = Duration::from_secs(10);
 /// The whole state should be here by then, or we ask again.
 const SIDE_ANSWER: Duration = Duration::from_secs(2);
+/// And after so many times without any, we hang up.
+const SIDE_QUIET: u8 = 5;
 /// Anybody on the network can answer a search, so the list has an end.
 const MAX_FOUND: usize = 64;
 const RETRY_AFTER: Duration = Duration::from_millis(400);
@@ -133,6 +135,9 @@ struct SideLink {
     /// How many times the whole state was asked for and hasn't come yet, and whether something was moved since the last time.
     asked: u32,
     asked_at: Instant,
+    /// Since then a state has come, and how many times in a row none came at all.
+    came: bool,
+    quiet: u8,
     moved: bool,
     /// What the first connection must tell before the rest of the state counts. See `Desk::told_by`.
     waiting: HashSet<String>,
@@ -245,6 +250,7 @@ impl Mixer {
     }
     fn ask_side(&mut self) {
         if let Some(side) = self.side.as_mut().filter(|s| s.known) {
+            side.came &= side.asked > 0;
             side.asked += 1;
             side.asked_at = Instant::now();
             side.moved = false;
@@ -253,7 +259,6 @@ impl Mixer {
     }
     fn close_side(&mut self) {
         self.side = None; // its task ends when nobody can send to it any more
-        self.side_at = Instant::now();
         self.note = "";
     }
     fn status(&self, app: &App) -> String {
@@ -316,6 +321,10 @@ impl App {
         if m.online {
             m.online = false;
             m.forget();
+            // If the desk had just refused us, that still counts, or each hiccup of the Wi-Fi would be a chance to take another app's place.
+            if let Some(side) = m.side.as_ref().filter(|s| !s.known) {
+                m.side_at = Instant::now() + side.plan.again;
+            }
             m.close_side();
             if let Some(d) = desk::named(m.desk.family()) {
                 m.desk = d; // what it remembers may have changed by the time the mixer is back
@@ -500,7 +509,7 @@ fn open_side(app: &Arc<App>, m: &mut Mixer) {
     let (Some(ip), Some(plan)) = (m.ip.filter(|_| m.online && m.side.is_none() && m.side_at <= Instant::now()), m.desk.side()) else { return };
     let (send, messages) = mpsc::unbounded_channel();
     m.sides += 1;
-    m.side = Some(SideLink { id: m.sides, plan, send, heard: Instant::now(), known: false, asked: 1, asked_at: Instant::now(), moved: false, waiting: HashSet::new(), cursor: None, editing: false }); // the opening ends with asking
+    m.side = Some(SideLink { id: m.sides, plan, send, heard: Instant::now(), known: false, asked: 1, asked_at: Instant::now(), came: false, quiet: 0, moved: false, waiting: HashSet::new(), cursor: None, editing: false }); // the opening ends with asking
     tokio::spawn(side_stream(app.clone(), m.sides, plan, SocketAddrV4::new(ip, sqside::PORT), messages));
 }
 
@@ -512,6 +521,7 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
     for one in said {
         let m = &mut *m;
         let Some(side) = m.side.as_mut().filter(|s| s.id == id) else { return Err("") };
+        let (plan, whole) = (side.plan, matches!(one, Said::State(_)));
         let values = match one {
             Said::Reply(bytes) => {
                 replies.push(bytes);
@@ -521,6 +531,7 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
             Said::State(None) => return Err(side.plan.strange),
             Said::State(Some(all)) => {
                 side.asked = side.asked.saturating_sub(1);
+                (side.asked_at, side.came, side.quiet) = (Instant::now(), true, 0);
                 if side.asked > 0 || side.moved {
                     continue; // from before a move, which will be read back
                 }
@@ -533,6 +544,10 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
                 all
             }
             Said::Value(addr, val) => vec![(addr, val)],
+            Said::Odd(addr) => {
+                m.verify.entry(addr).or_insert((Instant::now() + VERIFY_AFTER, false)); // the whole state won't have it, and then it goes
+                continue;
+            }
             Said::Values(all) => all,
             Said::Effect(slot, control, n) => m.cache.get(&format!("/fx/{}/type", slot + 1)).and_then(|kind| sqside::effect(slot, kind, control, n)).into_iter().collect(),
             Said::Cursor(scene) => {
@@ -549,6 +564,14 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
                 vec![(addr, Val::Int(new))]
             }
         };
+        if whole {
+            let (there, before): (HashSet<_>, _) = (values.iter().map(|(a, _)| a).collect(), m.cache.len());
+            let Mixer { cache, desk, verify, .. } = m;
+            cache.retain(|a, _| !desk.on_side(a) || !(plan.stated)(a) || there.contains(a) || verify.get(a).is_some_and(|(_, moved)| *moved));
+            if cache.len() < before {
+                app.tell(Out::Text(json!({"reset": true}).to_string())); // nobody can move what isn't known any more
+            }
+        }
         for (addr, val) in values {
             if let Some(first) = m.desk.told_by(&addr).filter(|a| !m.cache.contains_key(a)) {
                 m.enqueue(&first);
@@ -570,7 +593,7 @@ async fn side_stream(app: Arc<App>, id: u64, plan: &'static SidePlan, at: Socket
         let (mut buf, mut heard, mut open) = ([0u8; 16384], start, false);
         let mut alive = tokio::time::interval(Duration::from_secs(1));
         // The desk sends its meters by UDP, from its own address. A firewall can stop them, and then only the meters and solo are missing.
-        let mut udp = match link.local_addr() {
+        let udp = match link.local_addr() {
             Ok(here) => UdpSocket::bind((here.ip(), 0)).await.ok(),
             Err(_) => None,
         };
@@ -589,7 +612,10 @@ async fn side_stream(app: Arc<App>, id: u64, plan: &'static SidePlan, at: Socket
                     next.push(bytes);
                 }
                 got = async { match &udp { Some(u) => u.recv_from(&mut levels).await, None => std::future::pending().await } } => {
-                    let Ok((n, from)) = got else { udp = None; continue };
+                    let Ok((n, from)) = got else {
+                        tokio::time::sleep(Duration::from_millis(5)).await; // an earlier send that didn't arrive, as in `receive`
+                        continue;
+                    };
                     if from.ip() != *at.ip() {
                         continue;
                     }
@@ -605,6 +631,9 @@ async fn side_stream(app: Arc<App>, id: u64, plan: &'static SidePlan, at: Socket
                         app.tell(Out::Text(json!({"forget": SOLO}).to_string()));
                     }
                     let mut m = app.lock();
+                    if m.side.as_ref().is_some_and(|s| s.id == id && s.quiet >= SIDE_QUIET) {
+                        break; // it talks, but has stopped telling its state, so what we know may be old
+                    }
                     open = open || m.side.as_ref().is_some_and(|s| s.id == id && s.known);
                     // Nobody has seen what the desk says when another effect is loaded, so only the state tells.
                     if m.side.as_ref().is_some_and(|s| s.id == id && s.asked == 0 && (s.asked_at.elapsed() > plan.look || s.waiting.iter().any(|a| m.cache.contains_key(a)))) {
@@ -691,7 +720,7 @@ async fn tick(app: Arc<App>) {
                     if moved && held.is_none() && m.desk.read(&a).is_none() && let Some(val) = m.cache.get(&a) {
                         app.tell(Out::Val(0, a.clone(), val.clone()));
                     }
-                    if m.desk.on_side(&a) {
+                    if m.desk.on_side(&a) && m.desk.side().is_some_and(|plan| (plan.stated)(&a)) {
                         ask_side = true; // the whole state says it, and is newer than what was held
                         continue;
                     }
@@ -708,7 +737,12 @@ async fn tick(app: Arc<App>) {
                     }
                 }
                 if let Some(side) = m.side.as_mut().filter(|s| s.known && s.asked > 0 && s.asked_at.elapsed() > SIDE_ANSWER) {
-                    side.asked = 0; // an answer is missing, or it gave one for two questions
+                    // If others came, one is missing, or it gave one for two questions. If none did, they may all be late, and the first of them could be from before a move.
+                    if side.came {
+                        side.asked = 0;
+                    } else {
+                        side.quiet += 1;
+                    }
                     ask_side = true;
                 }
                 if ask_side {
@@ -1195,6 +1229,7 @@ async fn connect(app: &Arc<App>, ip: Ipv4Addr, family: Option<&str>) {
         m.session += 1;
         m.link = None; // ends the old connection
         m.close_side();
+        m.side_at = Instant::now();
         (m.name, m.model, _) = m.found.get(&ip).cloned().unwrap_or_default();
         if app.local && !ip.is_loopback() {
             m.ip = None;
