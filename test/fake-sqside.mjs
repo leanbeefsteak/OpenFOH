@@ -71,7 +71,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     model: 1,
     /** How many of the 12 mixes are groups and auxes. Until this is called the state doesn't say. */
     mixes(groups, auxes) { state[61] = groups; state[65] = auxes; },
-    full, strange, slow, deaf: 0, clients, heard: [], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
+    full, strange, slow, deaf: 0, clients, heard: [], loads: [], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
     get(strip, what) { const [, , at, size] = PLACES[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     /** Links inputs at the desk. No app is known to do that, nor what the desk says about it. */
     link(group, ...strips) { for (const s of strips) state[STRIP(s) + 308] = group; },
@@ -144,6 +144,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
       list[me.cursor] = null;
       return me.tell([0xf7, 2, 2, 0x1a, strip, 0x20, 0, 0]);
     }
+    // Loading an entry of the factory library, as SQ MixPad builds it. What a real desk does with it is unknown, so this one only notes it.
+    if (!block && part === 4 && number === 0x0f && strip < 8 && modifier === 1) return me.loads.push([strip, low + 256 * high]);
     const pass = () => me.tell([0xf7, block, part, number, strip, modifier, low, high], c), inline = SETUP[`${block} ${part} ${number}`], n = strip + 256 * modifier;
     if (inline && !low && !high) { const [name, at, bit] = inline; if (bit !== undefined && n > 1) return me.wrong.push(['a switch', name, n]); keep(at, bit, n); me.heard.push([name, n]); return pass(); }
     if (block === 0x40 && part === 0x17 && number === 0x0c && strip < 8 && modifier < 66) {

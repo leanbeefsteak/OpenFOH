@@ -120,6 +120,8 @@ const EFFECTS = {
 };
 // The first three were seen on a desk.
 for (const code of Object.keys(EFFECTS).slice(4, -1)) EFFECTS[code].push('Not tried on a real desk yet, so turn it down first. Choices that only show a number are named on the desk’s own screen.');
+/** The factory library as SQ MixPad 1.6.1 has it, in its order. Read from that app and never seen at work, so only offered with the unproven controls. */
+const LIBRARY = ['Empty Rack', 'ADT 2Trk Vox', 'ADT Choral Dly', 'ADT Classic', 'ADT EkoChorus', 'Arena 1', 'Arena 2', 'Chamber Large', 'Chamber Mid', 'Chamber Small', 'Chorus Bright', 'Chorus Classic', 'Chorus Deep', 'EMT + Echo', 'EMT 250', 'EMT HF Vocal', 'EMT Large', 'EMT Live', 'Flange Classic', 'Flange Hard', 'Flange Jangle', 'Flange Space', 'Hall 480', 'Hall 481 Live', 'Hall 482 Live', 'Hall Barfoot', 'Hall Brass', 'Hall Bright', 'Hall Choral HF', 'Hall Drums', 'Hall Echo', 'Hall Large', 'Hall Massive', 'Hall Natural Small', 'Hall Small Vocal', 'Hall Small/Stage', 'Hall Strings', 'Hall Wide Large', 'Hall Wide Small', 'Overheads', 'Plate Big Echo', 'Plate Bright', "Plate Gold Dly'd", 'Plate Gold US', 'Plate Keys Barfoot', 'Plate Perc', 'Plate Small Space', 'Plate Snare', 'Plate Vocal', 'Plate Vocal F', 'Room KickBox', 'Room Large', 'Room Live Drums', 'Room PianoBar', 'Room Small', 'Room Speech', 'Slap Reverse', 'Slap Verb', 'SymphonicVox', 'SymphonicStrings', 'BEWARE Infra', 'Lost Fundamental', 'Gate Echo', 'Gate RevPan', 'Gate Short', 'Gated Big Pan', 'Gated Drum Big', 'Gated Drums Sml', 'Gated Kick', 'Gated Rev', 'Gated Snare', 'Gated Vocal', 'Phaser Classic', 'Phaser Manual', 'Phaser Spatial', 'Stereo Tap Vocal', 'Stereo Tap Kraft', 'Stereo Tap Slap', 'Stereo Tap Wide', 'Stereo Tap Shimmer', 'Stereo Tap Long', 'Stereo Tap Basic', 'BBD Lofi Stutter', 'BBD Vocal', 'BBD Long Delay', 'BBD Thick Guitar', 'DynEQ flat', 'Bass fix', 'Guitar fix', 'Kick help', 'Off Mic Boost', 'Vocal fix', 'DeEsser Hard', 'DeEsser Female', 'DeEsser Male', 'DeEsser Medium', 'Guitar Cntrl', 'Honky Bass', 'IEM Help', 'Mix Tighten', 'Multi3Flat', 'IEM Glue', 'Keys Helper', 'Kit Destress', 'Multi4Flat', 'Voc Fix it', 'Vocal', 'Echo Evolving', 'Echo Slapback', 'Echo Wall'];
 const CODES = Object.keys(EFFECTS), fxPar = (n, code, i) => `/fx/${n}/par/${code}/${nn(i + 1)}`;
 
 // ---- The desk's audio setup ----
@@ -147,7 +149,7 @@ export const MIX = desk(3);
 const PLUS = desk(6), SQ = {
   ...MIX, ...AUDIO, ROUTING: [...MIX.ROUTING, ...PAGES], SNAPSHOTS: { ...MIX.SNAPSHOTS, names: 300, edit: 256, note: 'Not tried on a real desk yet, so back up your show before you save, rename or delete here. Each of these also moves the desk’s own scene list to that scene, and its Go key then loads that one. Scenes 257 to 300 can only be loaded.' },
   hasName: () => true, hasColour: () => true, labelFixed: (s) => s.type === 'dca', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Light blue', 'White'],
-  RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? INPUT : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
+  RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, loadOf: (n) => [`/fx/${n}/load`, LIBRARY], TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? INPUT : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
   ampOf: (s, [n]) => (hasAmp(n) ? n : -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', lin(0, 60, 'dB')], hasPhantom: hasAmp, hasPad: hasAmp, trimOf: () => TRIM,
   insertFor: (s) => (input(s) || output(s) ? INSERT : []), INSERTNOTE: 'What it goes to is chosen on the desk. Until then the desk keeps it off.', geqFor: (s) => (output(s) ? GEQ : []),
   SOLOS: 91, REDUCTIONS: 2, LEVELS: [['Channels', CH], ['Auxes', BUS], ['Matrices', MTX.slice(0, 3)], ['FX sends', FXS], ['Main', [MAIN]]],
@@ -162,7 +164,7 @@ const PLUS = desk(6), SQ = {
     const [, kind, id, part, x, last] = a.split('/');
     if (kind === '-snap') return '';
     if (kind === 'outputs') return part > 12 ? 0 : part > 10 ? part - 10 : 2 * part + 1; // auxes 1 to 10, then main left and right
-    if (kind === 'fx') return a === '/fx/tempo' ? 450 / 1950 : part === 'type' ? [1, 2, 1, 3][id - 1] ?? 0 : part === 'name' ? '' : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
+    if (kind === 'fx') return a === '/fx/tempo' ? 450 / 1950 : part === 'type' ? [1, 2, 1, 3][id - 1] ?? 0 : part === 'load' ? 0 : part === 'name' ? '' : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
     if (kind === 'config' && id !== 'mute') return { siggen: { type: 2, f: EQ.f.from(1000), mute: 1 }, pafl: { trim: 1, source: 3, main: 1, outafl: 1 }, talk: { trim: 0.5, latch: 1 } }[id][part] ?? 0;
     if (['talk', 'siggen', 'safe'].includes(part) || x === 'keysrc' || x === 'color') return 0;
     if (part === 'config') return x === 'name' ? '' : x === 'source' && kind === 'ch' && +id <= 16 ? +id : 0;

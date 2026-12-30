@@ -139,6 +139,10 @@ pub trait Desk: Send {
     fn side(&self) -> Option<&'static SidePlan> {
         None
     }
+    /// Is this a control whose message was only read in the maker's own app or firmware, and never seen at work? It is only sent once the user has asked for such controls.
+    fn unproven(&self, _addr: &str) -> bool {
+        false
+    }
     /// Does this setting go over that second connection? Then `read` gives None for it, and `write` gives messages for that connection only.
     fn on_side(&self, _addr: &str) -> bool {
         false

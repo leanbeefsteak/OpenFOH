@@ -113,6 +113,8 @@ struct Mixer {
     resync_at: Option<Instant>,
     /// Some mixers send a scene's values by themselves, so an empty cache doesn't stop moves made on the old ones. This does, until everything is read again.
     loading: bool,
+    /// The user asked for controls that nobody has seen at work on a real desk.
+    unproven: bool,
     /// Until then the desk's list (cues) is in motion: nothing about it is read, shown or changed.
     list_at: Option<Instant>,
     /// The second connection, for desks that have one.
@@ -283,6 +285,7 @@ impl Mixer {
             "stranger": self.stranger,
             "note": self.note,
             "session": self.session,
+            "unproven": self.unproven,
             "udp": app.udp,
             "url": reach.filter(|_| !app.local).map(|i| format!("http://{i}:{}", app.http)),
         }})
@@ -1102,6 +1105,9 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                 if m.loading {
                     continue; // the reset that ends the loading puts the control right
                 }
+                if m.desk.unproven(a) && !m.unproven {
+                    continue;
+                }
                 if let Some(start) = m.desk.decided_by(a) && m.is_unsure(start) {
                     if let Some(val) = m.cache.get(a) {
                         known.insert(a.into(), val.to_json());
@@ -1232,6 +1238,11 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
         } else {
             connect(app, ip, v["family"].as_str()).await;
         }
+    }
+    if let Some(on) = v["unproven"].as_bool().filter(|_| !slow) {
+        let mut m = app.lock();
+        m.unproven = on;
+        app.tell_status(&m);
     }
     if v["scan"] == true {
         // shortcut: only searches the network Windows treats as the main one; a VPN can hide a mixer, so typing the IP
@@ -1368,6 +1379,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             found: BTreeMap::new(),
             resync_at: None,
             loading: false,
+            unproven: false,
             list_at: None,
             side: None,
             sides: 0,

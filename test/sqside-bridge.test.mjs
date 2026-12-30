@@ -456,6 +456,23 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     page.send({ resync: true });
     await until(() => pages.every((p) => near(p.v[GAIN], 0.5)), 'the next one, at once', 1500);
   });
+  await t.test('an unproven control is only sent once the user asked for those', async () => {
+    const load = '/fx/3/load', asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    page.send({ get: [load] });
+    await until(() => page.v[load] === 0 && page.status.unproven === false, 'the control, switched off');
+    page.press(load, 5);
+    await sleep(600);
+    assert.deepEqual(side.loads, []);
+    await asks(true);
+    page.press(load, 5);
+    await until(() => side.loads.length === 1, 'the load');
+    page.press(load, 111); page.press(load, 0); // past the end of the library, and nothing
+    await asks(false);
+    page.press(load, 6);
+    await sleep(600);
+    assert.deepEqual([side.loads, side.wrong], [[[2, 4]], []]);
+  });
+
   await t.test('nothing that isn’t offered can be sent', async () => {
     const before = side.heard.length;
     for (const a of ['/ch/01/config/linked', '/headamp/000/gain', '/headamp/000/phantom', '/headamp/033/phantom', '/headamp/177/phantom', '/grp/01/preamp/trim', '/bus/01/mix/17/pre', '/ch/01/mix/17/pre', '/-stat/solosw/92', '/main/st/grp/dca', '/ch/01/dyn/type', '/dca/1/config/name', '/fxrtn/01/dyn/on', '/grp/01/config/source', '/dca/1/config/color', '/fx/1/type', '/-snap/01/name', '/config/talk/phantom', '/fx/1/par/SMR/25']) page.press(a, 1);

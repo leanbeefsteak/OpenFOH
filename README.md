@@ -65,7 +65,7 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | Behringer X32, Midas M32 | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 8 racks | Yes | Yes |
 | Behringer X Air, Midas M Air | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
 | Behringer WING | **95%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
-| Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, FX sends, main, 3 matrices | Yes |
+| Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds; loading a factory preset is unproven | Inputs, auxes, FX sends, main, 3 matrices | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **80%** | Yes | Yes | Yes | Yes | Yes | Yes | 11 kinds, 4 units, the maker's 83 presets | Yes | Yes |
 | Yamaha DM5, DM7 | **50%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
 | Yamaha DM3 | **45%** | Yes | Yes | On mixes and matrices | No | By input socket | By input socket | No | Yes | Yes |
@@ -122,6 +122,8 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 - **OpenFOH has no password.** Anyone on the network can mix, so keep it private. Some mixers' own apps do ask for one, such as SQ-MixPad. OpenFOH doesn't need it, so a user password or limit set on the desk may not stop anyone here.
 
 ## First time on a real desk
+
+**Unproven controls.** A few controls were only read in the maker's own app or firmware, and nobody has seen them work on a real desk. They stay hidden until you switch on **Show unproven controls** on the Connect page, which is off again at every start. They are marked "unproven" and ask before they send. So far there is one: loading a factory preset into an effect rack on the SQ. It may load another effect than the one named, or nothing. Only try them on a desk that isn't in use for a show, and please report what happened.
 
 Save the show to USB, mute the PA, then check these, because the emulator can't prove them:
 

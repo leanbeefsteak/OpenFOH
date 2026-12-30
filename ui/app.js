@@ -1034,6 +1034,31 @@ function chooseEffect(n) {
   document.body.append(box);
   box.showModal();
 }
+/** The same for an entry of the desk's own library, where loading one is unproven. Grouped by the first word of the names. */
+function chooseEntry(n, [at, names]) {
+  const groups = new Map(), list = h('div', { class: 'choices' });
+  names.forEach((name, i) => { const k = name.split(' ')[0]; groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
+  const cats = [...groups.keys()].map((k) => h('button', { onclick: () => open(k) }, k));
+  const open = (kind) => {
+    cats.forEach((b) => press(b, b.textContent === kind));
+    list.replaceChildren(...groups.get(kind).map(([name, i]) => h('button', { onclick: async () => {
+      box.close();
+      if (await sure(`Load “${name}” into rack ${n}? This is unproven: nobody has seen it work on a real desk. The desk may load another effect than this one, or nothing. If it works, the sound changes at once and this rack’s settings are replaced.`)) set(at, i);
+    } }, name)));
+    list.scrollTop = 0;
+  };
+  const box = h('dialog', { class: 'chooser', 'aria-label': `Factory preset for rack ${n}`, onclose: () => box.remove() },
+    h('div', { class: 'top-line' }, h('b', {}, `Rack ${n} · unproven`), h('button', { 'aria-label': 'Close', onclick: () => box.close() }, '✕')), h('h2', {}, 'Group'), h('h2', {}, 'Factory preset'), h('div', { class: 'choices' }, ...cats), list);
+  open(cats[0].textContent);
+  document.body.append(box);
+  box.showModal();
+}
+function loader(n) {
+  const load = !offline && status.unproven && S.loadOf(n);
+  if (!load) return null;
+  bind(load[0], () => {}); // the server only takes a move for what was asked for
+  return h('button', { class: 'change', title: 'Load a factory preset (unproven)', 'aria-label': `Load a factory preset into rack ${n}, unproven`, onclick: () => chooseEntry(n, load) }, icon('change'));
+}
 const changer = (n) => (Object.keys(S.KINDS).length ? h('button', { class: 'change', title: 'Change effect', 'aria-label': `Change the effect in rack ${n}`, onclick: () => chooseEffect(n) }, icon('change')) : null);
 /** Calls draw with the effect in a slot, and again when it changes. */
 const onEffect = (n, draw) => bind(`/fx/${n}/type`, (v) => { const code = S.effectsFor(n)[v]; if (code) draw(code); });
@@ -1045,7 +1070,7 @@ const rackPage = () => h('div', { class: 'live page' }, S.TEMPO ? h('div', { cla
   if (preset) bind(preset, title);
   const source = (x) => [h('small', {}, x), control(`/fx/${n}/source/${x.toLowerCase()}`, `Rack ${n} input ${x}`, S.FXSOURCE)];
   return h('section', { class: 'unit' }, io(n, 'In', 0), h('div', { class: 'sources' }, ...(S.rackIn(n) === 'switch' ? [h('small', {}, 'Insert'), control(`/fx/${n}/insert`, `Rack ${n} as insert`, S.toggle())] : S.rackIn(n) === 'sources' ? [...source('L'), ...source('R')] : !S.rackIn(n) ? [] : [h('small', { title: 'Choose it under Insert on a channel or bus' }, 'Insert')])),
-    h('div', { class: 'slot' }, h('button', { 'aria-label': `Open rack ${n}`, onclick: () => go({ fx: n }) }, h('span', { class: 'name' }, `${n} `, name), picture), changer(n)), io(n, 'Out', 2));
+    h('div', { class: 'slot' }, h('button', { 'aria-label': `Open rack ${n}`, onclick: () => go({ fx: n }) }, h('span', { class: 'name' }, `${n} `, name), picture), changer(n), loader(n)), io(n, 'Out', 2));
 })));
 
 /** A fader with its name and value. */
@@ -1722,7 +1747,10 @@ function mixerRow(m) {
 function connectPage() {
   onStatus = [];
   const own = ownMixers(), url = h('p', { class: 'url' }), note = h('p', {});
-  onStatus.push(() => { url.textContent = status.url ?? '–'; note.textContent = status.note ?? ''; });
+  const unproven = h('button', { class: 'tog', 'data-at': 'unproven', onclick: async () => {
+    if (status.unproven || await sure('Show unproven controls? They may do nothing, or something else than they say. Only with a mixer that isn’t in use for a show.')) send({ unproven: !status.unproven });
+  } }, 'Show unproven controls');
+  onStatus.push(() => { url.textContent = status.url ?? '–'; note.textContent = status.note ?? ''; press(unproven, !!status.unproven); });
   const list = (...kids) => { const el = card('Mixers', ...kids); el.classList.add('all'); return el; };
   const page = view.adding ? addPage(view.adding) : h('div', { class: 'page' }, h('div', { class: 'cards' },
     list(h('button', { class: 'add', 'data-at': 'add', onclick: () => go({ adding: {} }) }, '+ Add a mixer or work offline'), note,
@@ -1733,6 +1761,8 @@ function connectPage() {
       h('button', { style: 'margin-left:.4rem', onclick: async () => { if (await sure(`Clear your offline ${offline} mix and start again?`)) { vals.clear(); save(); go({ page: 'Mix' }); } } }, 'Clear offline mix')) : null,
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
+    card('Unproven controls', h('p', {}, 'Some controls were only read in the maker’s own app or firmware. Nobody has seen them work on a real desk.'), unproven,
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

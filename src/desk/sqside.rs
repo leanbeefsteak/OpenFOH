@@ -506,6 +506,8 @@ enum What {
     EffectName(usize),
     /// A control of the effect in a slot, if that is this one of KINDS.
     Effect(usize, Place),
+    /// Loads an entry of the factory library into a slot: 0 is nothing, 1 the first entry. Unproven, and the desk never says which one is loaded.
+    Load(u8),
     /// Can only be looked at, and has its own list.
     Scene,
 }
@@ -554,6 +556,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
         let slot = EFFECTS.0 + i * EFFECTS.1;
         all.insert(format!("/fx/{}/type", i + 1), What::EffectKind(slot + 1));
         all.insert(format!("/fx/{}/name", i + 1), What::EffectName(slot + 2));
+        all.insert(format!("/fx/{}/load", i + 1), What::Load(i as u8));
         for (k, (_, code, controls)) in KINDS.iter().enumerate() {
             for (c, (number, kind)) in controls.iter().enumerate() {
                 let place = Place { from: 0x40, part: 0x17, number: 0x0c, strip: i as u8, sub: *number, at: slot + 22 + 2 * usize::from(*number), kind: *kind };
@@ -592,8 +595,18 @@ pub fn fixed(addr: &str) -> bool {
     matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Output(CHANGEABLE_OUTPUTS..)))
 }
 
+/// Only read in SQ MixPad 1.6.1, never seen at work.
+pub fn unproven(addr: &str) -> bool {
+    matches!(ALL.get(addr), Some(What::Load(_)))
+}
+
+/// How many entries the factory library has in SQ MixPad 1.6.1.
+const LIBRARY: i32 = 110;
+
 pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
     match (ALL.get(addr), v) {
+        // The sender (00) and that 0F is the factory library are guesses, and so is that the desk counts the entries as MixPad's table does.
+        (Some(What::Load(slot)), Val::Int(i @ 1..=LIBRARY)) => vec![vec![0xf7, 0x00, 0x04, 0x0f, *slot, 0x01, (*i - 1) as u8, 0]],
         (Some(What::Name(strip)), Val::Text(name)) => {
             // MixPad sends a name twice, as two different settings.
             let message = |number| {
@@ -804,6 +817,8 @@ fn state(p: &[u8], outputs: u8) -> Option<Vec<(String, Val)>> {
             What::Colour(_, at) if there(*at) => colour(&p[*at..*at + 3], p[*at + 4]),
             What::DcaName(at) if there(*at) => Val::Text(text(&p[*at..*at + 8])),
             What::EffectKind(at) if there(*at) => Val::Int(kind_of(p[*at]) as i32),
+            What::Load(slot) if there(EFFECTS.0 + usize::from(*slot) * EFFECTS.1 + 1) => Val::Int(0),
+            What::Load(_) => return None,
             What::EffectName(at) if there(*at) => Val::Text(text(&p[*at..*at + 20])),
             What::Colour(..) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) => return None,
             What::Set(s) | What::Desk(s) | What::Effect(_, s) if !there(s.at) => return None,
@@ -967,7 +982,10 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 18, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 18 + 8, 91, 80 * 2));
+        // Loading an effect: entry 1 is the library's place 0, and nothing goes out for no entry or one past the end.
+        assert_eq!((write("/fx/3/load", &Val::Int(1)), write("/fx/8/load", &Val::Int(110))), (vec![hex("F7 00 04 0F 02 01 00 00")], vec![hex("F7 00 04 0F 07 01 6D 00")]));
+        assert!(write("/fx/3/load", &Val::Int(0)).is_empty() && write("/fx/3/load", &Val::Int(111)).is_empty() && unproven("/fx/1/load") && !unproven("/fx/1/type") && !fixed("/fx/1/load"));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
         assert_eq!(looked.len(), 16 + 16 + 48 + 300 + 6);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));

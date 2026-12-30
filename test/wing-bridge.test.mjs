@@ -455,6 +455,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     let resets = page.resets;
     page.press(mode, 4);
     await until(() => page.resets > resets && real('/ch/2/gate/mdl') === 'DUCK' && page.v[model] === 1 && page.v[mode] === 4 && page.v[thr] !== undefined, 'a ducker', 8000);
+    await sleep(1600); // now and then a second reading follows the first
     resets = page.resets;
     page.press(mode, 0);
     await until(() => page.resets > resets && real('/ch/2/gate/mdl') === 'GATE' && real('/ch/2/gate/ratio') === '1:2' && page.v[model] === 0 && page.v[mode] === 0, 'a gate again', 8000);

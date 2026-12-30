@@ -176,6 +176,9 @@ impl Desk for Sq {
             _ => None,
         }
     }
+    fn unproven(&self, addr: &str) -> bool {
+        self.model == Model::Sq && sqside::unproven(addr)
+    }
     fn on_side(&self, addr: &str) -> bool {
         match self.model {
             Model::Sq => sqside::has(addr),

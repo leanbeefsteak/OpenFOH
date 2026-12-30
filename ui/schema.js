@@ -120,6 +120,8 @@ export let EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE;
 /** The address of an effect's control (slot, code, number from 0) and of what the mixer calls the setting that is loaded, and the tempo that all effects can share, as [address, label, spec].
  *  Without KINDS another effect can't be loaded from here. An effect's third part is the glyph for its picture, if it has no drawn panel. */
 export let parOf, presetOf, TEMPO;
+/** [address, names] for loading an entry of the desk's own library into a slot, where that is unproven: the value is the entry counted from 1. */
+export let loadOf;
 /** Offline mode: the starting value of any address. get(address) gives the current value of another one. */
 export let start;
 
@@ -133,7 +135,7 @@ const NOTHING = {
   filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, EQBYPASS: false, EQSWITCH: true,
   TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
   pluginOf: none, automixFor: empty, automixMeterOf: none, RECORDERS: [], PANELS: [], ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, PRESETS: [], EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
-  parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, TEMPO: undefined,
+  parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, loadOf: none, TEMPO: undefined,
 };
 let now;
 /** Switches everything above to the connected mixer. True if that changed anything, and then the page must be drawn again. */
@@ -146,7 +148,7 @@ export function use(family, model = '') {
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed, fixedAt,
     meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, MONITORMETER, CUEB, muteNameAt, LINKPARTS, rtaAt, RTATAPS, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
     filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
-    pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
+    pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, loadOf, TEMPO, start,
   } = { ...NOTHING, ...tables });
   return true;
 }
