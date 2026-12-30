@@ -28,4 +28,10 @@ jobs:
         run: node --test $(ls test/*.test.mjs | grep -v bridge)
       # On their own, because they measure time.
       - name: Connection tests with pretend mixers
-        run: node --test --test-concurrency=1 test/*bridge.test.mjs
+        # What failed is also said as an error on the run's page, which can be read without signing in.
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 test/*bridge.test.mjs 2>&1 | tee bridge.log || {
+            grep -aE '✖|timed out|AssertionError' bridge.log | sort -u | head -9 | sed 's/^ */::error::/'
+            exit 1
+          }

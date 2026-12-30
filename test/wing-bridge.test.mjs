@@ -451,10 +451,13 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     page.watch = [FADER, ON, NAME, COLOUR];
     const [thr, mode, model] = ['/ch/02/gate/thr', '/ch/02/gate/mode', '/ch/02/gate/model'], dyn = '/ch/02/dyn/thr';
     await page.see([thr, mode, model, dyn]);
+    // A new model is read again 1.5 s later, and a move that lands in that reading is dropped. So each step waits for it to be over.
+    let resets = page.resets;
     page.press(mode, 4);
-    await until(() => real('/ch/2/gate/mdl') === 'DUCK' && page.v[model] === 1 && page.v[thr] !== undefined, 'a ducker');
+    await until(() => page.resets > resets && real('/ch/2/gate/mdl') === 'DUCK' && page.v[model] === 1 && page.v[mode] === 4 && page.v[thr] !== undefined, 'a ducker', 8000);
+    resets = page.resets;
     page.press(mode, 0);
-    await until(() => real('/ch/2/gate/mdl') === 'GATE' && real('/ch/2/gate/ratio') === '1:2' && page.v[model] === 0 && page.v[mode] === 0, 'a gate again');
+    await until(() => page.resets > resets && real('/ch/2/gate/mdl') === 'GATE' && real('/ch/2/gate/ratio') === '1:2' && page.v[model] === 0 && page.v[mode] === 0, 'a gate again', 8000);
     page.press(model, 6);
     await until(() => real('/ch/2/gate/mdl') === 'WAVE' && page.v[model] === 6 && page.v[thr] === undefined, 'the wave designer');
     const wrote = mixer.wrote.length;
@@ -466,7 +469,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     mixer.change('/ch/2/gate/mdl', 'GATE'); mixer.change('/ch/2/dyn/mdl', 'COMP');
     await until(() => page.v[thr] !== undefined && page.v[dyn] !== undefined, 'known again');
     // Loading a scene changes many at once.
-    const resets = page.resets;
+    resets = page.resets;
     for (let n = 1; n <= 40; n++) for (const [k, m] of [['gate', 'LA'], ['dyn', 'LA'], ['eq', 'SOUL']]) mixer.change(`/ch/${n}/${k}/mdl`, m);
     await sleep(2500);
     assert.ok(page.resets > resets && page.resets <= resets + 2, `${page.resets - resets} resets`);
