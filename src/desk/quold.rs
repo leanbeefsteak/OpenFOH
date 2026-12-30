@@ -30,6 +30,7 @@ const RACK_GAIN: u8 = 0x58;
 const RACK_PAD: u8 = 0x59;
 const RACK_PHANTOM: u8 = 0x5a;
 const DCAS: u8 = 0x40;
+const SOLO: u8 = 0x51;
 const MUTE_GROUPS: u8 = 0x5c;
 const LR_ASSIGN: u8 = 0x18;
 const ASSIGN: u8 = 0x55;
@@ -117,7 +118,7 @@ pub struct Quold {
     model: Option<usize>,
     /// The desk has sent its whole state.
     synced: bool,
-    /// Bytes as the desk sent them, by CH, ID and index, for what has to be put together from several messages: groups and preamps.
+    /// Bytes as the desk sent them, by CH, ID and index, for what has to be put together from several messages: groups and preamps. Solos too, to know which ones it never mentioned.
     /// `write` changes it too, because the desk may not repeat our own changes.
     raw: RefCell<HashMap<(u8, u8, u8), u8>>,
     // Reading MIDI: the message type that later data belongs to, and the first of its two data bytes.
@@ -184,8 +185,8 @@ impl Desk for Quold {
                 (before != Some(on)).then(|| self.message(ch, id, g | on << 6, vx))
             }).collect(),
             _ => kind.out(v).map(|va| {
-                if [USB, RACK].contains(&id) {
-                    self.raw.borrow_mut().insert((ch, id, 0), va); // until everything is read again, no 48 V may reach the preamp it had
+                if [USB, RACK, SOLO].contains(&id) {
+                    self.raw.borrow_mut().insert((ch, id, 0), va); // for the first two: until everything is read again, no 48 V may reach the preamp it had
                 }
                 self.message(ch, id, va, vx)
             }).into_iter().collect(),
@@ -336,6 +337,9 @@ impl Quold {
             }
             (0x14, _) => {
                 self.synced = true;
+                // The state only mentions the solos that are on, so the others are off.
+                let silent: Vec<u8> = self.tables().map(|t| t.strips.iter().map(|s| s.ch).filter(|ch| !self.raw.borrow().contains_key(&(*ch, SOLO, 0))).collect()).unwrap_or_default();
+                events.extend(silent.into_iter().filter_map(|ch| Some(Event::Value(self.address(ch, SOLO, 0)?, Val::Int(0)))));
                 let inputs: Vec<u8> = self.tables().map(|t| t.strips.iter().map(|s| s.ch).filter(|ch| is_input(*ch)).collect()).unwrap_or_default();
                 for ch in inputs {
                     self.tell_amp(ch, events);
@@ -391,6 +395,9 @@ impl Quold {
                 if self.synced {
                     self.tell_amp(ch, events);
                 }
+            }
+            SOLO => {
+                self.raw.borrow_mut().insert((ch, id, 0), va);
             }
             _ => {}
         }
@@ -534,7 +541,7 @@ fn tables(m: &Model) -> Tables {
         let mix = if sort == "dca" { b.clone() } else { format!("{b}/mix") };
         put(format!("{mix}/fader"), ch, 0x17, LR, Kind::Level);
         put(format!("{mix}/on"), ch, 0, 0, Kind::Mute(0));
-        put(format!("/-stat/solosw/{:02}", i + 1), ch, 0x51, LR, Kind::Switch);
+        put(format!("/-stat/solosw/{:02}", i + 1), ch, SOLO, LR, Kind::Switch);
         if input || fxrtn || group {
             put(format!("{b}/mix/pan"), ch, 0x16, LR, Kind::Even(0x4a));
             put(format!("{b}/mix/st"), ch, LR_ASSIGN, LR, Kind::Switch);
@@ -559,9 +566,20 @@ fn tables(m: &Model) -> Tables {
                 put(format!("{b}/mix/{n:02}/pan"), ch, 0x16, vx, Kind::Even(0x4a));
             }
         }
+        if input || fxrtn {
+            put(format!("{b}/preamp/hpf"), ch, 0x13, LR, even);
+            put(format!("{b}/preamp/hpon"), ch, 0x14, 0, Kind::Switch);
+        }
+        if input || fxrtn || output {
+            put(format!("{b}/delay/time"), ch, 0x6c, LR, Kind::Even(if output { 127 } else { 0x40 }));
+            put(format!("{b}/delay/on"), ch, 0x6d, 0, Kind::Switch);
+        }
+        if output && s.level[1] > 0 {
+            put(format!("{b}/mix/bal"), ch, 0x56, 0, Kind::Even(0x4a));
+        }
         if input {
             for (a, id, vx, kind) in [
-                ("config/usb", USB, 0, Kind::Switch), ("config/rack", RACK, 0, Kind::Switch), ("preamp/usbtrim", 0x52, LR, Kind::Half), ("preamp/invert", 0x6a, LR, Kind::Switch), ("preamp/hpf", 0x13, LR, even), ("preamp/hpon", 0x14, 0, Kind::Switch),
+                ("config/usb", USB, 0, Kind::Switch), ("config/rack", RACK, 0, Kind::Switch), ("preamp/usbtrim", 0x52, LR, Kind::Half), ("preamp/invert", 0x6a, LR, Kind::Switch),
                 ("gate/attack", 0x41, LR, even), ("gate/release", 0x42, LR, even), ("gate/hold", 0x43, LR, even), ("gate/thr", 0x44, LR, even), ("gate/range", 0x45, LR, even), ("gate/on", 0x46, 0, Kind::Switch),
             ] {
                 put(format!("{b}/{a}"), ch, id, vx, kind);
@@ -586,7 +604,7 @@ fn tables(m: &Model) -> Tables {
         if input || output {
             for (a, id, vx, kind) in [
                 ("dyn/type", 0x61, LR, Kind::Choice(3)), ("dyn/attack", 0x62, LR, even), ("dyn/release", 0x63, LR, even), ("dyn/knee", 0x64, LR, Kind::Switch), ("dyn/ratio", 0x65, LR, Kind::Ratio), ("dyn/thr", 0x66, LR, even), ("dyn/mgain", 0x67, LR, even), ("dyn/on", 0x68, 0, Kind::Switch),
-                ("insert/on", 0x6b, LR, Kind::Switch), ("delay/time", 0x6c, LR, Kind::Even(if input { 0x40 } else { 127 })), ("delay/on", 0x6d, 0, Kind::Switch),
+                ("insert/on", 0x6b, LR, Kind::Switch),
             ] {
                 put(format!("{b}/{a}"), ch, id, vx, kind);
             }
@@ -765,6 +783,32 @@ mod tests {
         d.decode(&hex("F0 00 00 1A 50 11 01 00 0F 11 03 01 09 F7"));
         assert_eq!((d.probe(), d.keep_alive()), (vec![hex("FE")], vec![hex("F0 00 00 1A 50 11 01 00 0F 12 01 F7")]));
         assert_eq!((d.read_all().len(), d.read_all().len(), d.read_all().len()), (0, 1, 1));
+    }
+
+    #[test]
+    fn a_solo_the_state_leaves_out_is_off() {
+        let mut d = answered(3);
+        assert_eq!(d.decode(&hex(&set("21", "51", "01", "07"))), Some(vec![is("/-stat/solosw/02", Val::Int(1))])); // and nothing about the others yet
+        let told = |d: &mut Quold| -> Vec<String> {
+            d.decode(&hex(END)).unwrap().into_iter().filter_map(|e| if let Event::Value(a, Val::Int(0)) = e { a.strip_prefix("/-stat/solosw/").map(String::from) } else { None }).collect()
+        };
+        let off = told(&mut d);
+        assert!(off.len() == d.tables().unwrap().strips.len() - 1 && !off.contains(&"02".into()));
+        d.write("/-stat/solosw/01", &Val::Int(1)); // the desk sends its state again by itself when inputs are linked
+        assert!(!told(&mut d).contains(&"01".into()));
+        d.decode(&hex("F0 00 00 1A 50 11 01 00 02 11 03 01 09 F7"));
+        assert!(told(&mut d).contains(&"02".into())); // asked again, and now nothing is on
+    }
+
+    #[test]
+    fn stereo_outputs_have_a_balance() {
+        let mut d = synced(3);
+        for (a, ch) in [("/bus/05", "64"), ("/main/st", "67"), ("/grp/01", "68"), ("/mtx/02", "6D")] {
+            let a = format!("{a}/mix/bal");
+            assert_eq!(d.write(&a, &Val::Float(0.5)).concat(), hex(&set(ch, "56", "25", "00")), "{a}");
+            assert_eq!(d.decode(&hex(&set(ch, "56", "4A", "07"))), Some(vec![is(&a, Val::Float(1.0))])); // in the state it has the other index
+        }
+        assert!(!d.readable("/bus/04/mix/bal") && !d.readable("/ch/01/mix/bal") && !d.readable("/st/01/mix/bal"));
     }
 
     #[test]

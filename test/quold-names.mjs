@@ -3,7 +3,7 @@ const MIXES = ['Mix1', 'Mix2', 'Mix3', 'Mix4', 'Mix5-6', 'Mix7-8', 'Mix9-10'], G
 const TARGETS = [...MIXES, ...GROUPS, 'FXSend1', 'FXSend2', 'FXSend3', 'FXSend4', ...MATRICES];
 const stripName = (kind, n) => ({ ch: `Ip${n}`, st: `ST${n}`, fxrtn: `FXRet${n}`, fxsend: `FXSend${n}`, dca: `DCA${n}`, bus: MIXES[n - 1], grp: GROUPS[n - 1], mtx: MATRICES[n - 1], main: 'LR' })[kind];
 const PLAIN = {
-  'mix/fader': 'Fader', 'mix/on': 'Mute', fader: 'Fader', on: 'Mute', 'mix/st': 'LR Assign', 'config/usb': 'USB Source', 'config/rack': 'Preamp Source', 'preamp/usbtrim': 'Digital Trim', 'preamp/trim': 'Stereo Trim', 'preamp/invert': 'Polarity', 'preamp/hpf': 'HPF Freq', 'preamp/hpon': 'HPF In',
+  'mix/fader': 'Fader', 'mix/on': 'Mute', fader: 'Fader', on: 'Mute', 'mix/st': 'LR Assign', 'mix/bal': 'Balance', 'config/usb': 'USB Source', 'config/rack': 'Preamp Source', 'preamp/usbtrim': 'Digital Trim', 'preamp/trim': 'Stereo Trim', 'preamp/invert': 'Polarity', 'preamp/hpf': 'HPF Freq', 'preamp/hpon': 'HPF In',
   'gate/on': 'Gate In', 'gate/thr': 'Gate Threshold', 'gate/range': 'Gate Depth', 'gate/attack': 'Gate Attack', 'gate/hold': 'Gate Hold', 'gate/release': 'Gate Release', 'eq/on': 'PEQ In', 'eq/1/type': 'LF Type', 'eq/4/type': 'HF Type', 'geq/on': 'GEQ In',
   'dyn/on': 'Comp In', 'dyn/type': 'Comp Type', 'dyn/thr': 'Comp Threshold', 'dyn/ratio': 'Comp Ratio', 'dyn/knee': 'Comp Knee', 'dyn/mgain': 'Comp Gain', 'dyn/attack': 'Comp Attack', 'dyn/release': 'Comp Release', 'insert/on': 'Insert', 'delay/on': 'Delay In', 'delay/time': 'Delay Time',
 };
@@ -31,7 +31,7 @@ export function everything(S) {
     if (S.hasPan(s)) add(`${mix}/pan`, S.pan);
     for (const m of S.mainsOf(s) ?? []) { add(`${b}/${m.level}`, S.level); add(`${b}/${m.on}`, TOGGLE); add(`${b}/${m.pan}`, S.pan); }
     for (const t of S.targetsOf(s) ?? []) { const o = S.sendOf(s, t); add(o.level, S.level); add(o.on, TOGGLE); add(o.tap[0], o.tap[2]); if (o.pan) add(o.pan[0], S.pan); }
-    for (const [a, , spec] of [...(from?.source ?? []), ...(from?.pre ?? []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s)]) if (a !== 'preamp/pad') add(`${b}/${a}`, spec);
+    for (const [a, , spec] of [...(from?.source ?? []), ...(from?.pre ?? []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s), ...S.extrasFor(s).flatMap(([, list]) => list)]) if (a !== 'preamp/pad') add(`${b}/${a}`, spec);
     if (S.eqBands(s)) add(`${b}/eq/on`, TOGGLE);
     for (let i = 1; i <= S.eqBands(s); i++) for (const [p, , spec] of S.eqBand(s, i)) add(`${b}/eq/${i}/${p}`, spec);
     if (groups.mute) add(`${b}/grp/mute`, TOGGLE);
