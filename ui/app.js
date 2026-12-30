@@ -344,7 +344,7 @@ function control(a, label, spec, { confirmOn, confirmOff, danger } = {}) {
 }
 /** A control with its name above it, and a frame around the ones that belong together. */
 const tile = (a, label, spec, opt) => h('div', { class: `tile ${spec.kind}` }, h('span', {}, label),
-  spec.kind === 'num' ? knob(a, spec, label) : spec.names?.length === 2 ? choices(a, label, spec.names) : control(a, label, spec, opt));
+  spec.kind === 'num' ? knob(a, spec, label) : spec.names?.length === 2 && !spec.look && !S.fixedAt(a) ? choices(a, label, spec.names) : control(a, label, spec, opt));
 const tiles = (base, list) => list.map(([a, label, spec, opt]) => tile(base + a, label, spec, opt));
 const panel = (title, ...kids) => h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, h('div', { class: 'tiles' }, ...kids));
 const line = (a, label, spec) => h('div', { class: 'line' }, label, hslider(a, spec, label.textContent ?? label, 'slim'));

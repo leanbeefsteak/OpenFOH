@@ -951,12 +951,6 @@ async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
         Some(now) if now != edit.old => return format!("Scene {n} on the desk isn’t what the page showed, so nothing was done. Look at the list and try again."),
         _ => {}
     }
-    {
-        let mut m = app.lock();
-        let Some(side) = m.side.as_mut().filter(|s| s.id == id) else { return NOT_READY.into() };
-        side.cursor = None;
-        let _ = side.send.send(edit.select());
-    }
     // Loading goes by the desk's cursor whatever number it is given (seen on an SQ-6), so saving may too. Without the desk's word nothing is sent.
     if !at_cursor(app, id, edit).await {
         return format!("The desk didn’t go to scene {n} in its list, so nothing was done.");
@@ -987,8 +981,15 @@ async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
     }
 }
 
-/// Sends the change in the same moment that the desk's list is known to stand on that scene, or not at all.
+/// Moves the desk's list to that scene, and sends the change in the same moment that the desk says it stands there, or not at all.
+/// It asks every time: what the desk said for an earlier change may be old by now.
 async fn at_cursor(app: &App, id: u64, edit: &Edit) -> bool {
+    {
+        let mut m = app.lock();
+        let Some(side) = m.side.as_mut().filter(|s| s.id == id) else { return false };
+        side.cursor = None;
+        let _ = side.send.send(edit.select());
+    }
     for _ in 0..100 {
         {
             let m = app.lock();

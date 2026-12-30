@@ -307,7 +307,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     side.edits.length = 0;
     await read([at(5), at(256)]);
     assert.match(await done('save', 5, '', 'Song one'), /^Saved scene 5 “Song one”/);
-    assert.deepEqual([side.edits, page.v[at(5)]], [[['select', 5], ['save', 5], ['rename', 5, 'Song one']], 'Song one']);
+    assert.deepEqual([side.edits, page.v[at(5)]], [[['select', 5], ['save', 5], ['select', 5], ['rename', 5, 'Song one']], 'Song one']);
     await until(() => other.v[at(5)] === 'Song one' || (other.send({ get: [at(5)] }), false), 'the other page');
     assert.deepEqual(other.said, []); // it didn't ask
     assert.match(await done('save', 5, 'Song one', 'Song one'), /check it there/); // the list looks the same, so it isn't called a success

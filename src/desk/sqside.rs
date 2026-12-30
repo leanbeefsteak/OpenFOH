@@ -246,7 +246,7 @@ const DESK: &[Setting] = &[
     ("/config/talk/trim", 0x43, 0x15, 0x21, 83_072, Kind::Db(-24., 24.)),
     ("/config/talk/hpf", 0x43, 0x15, 0x20, 83_074, Kind::Hz(20., 2000.)),
     ("/config/talk/hpon", 0x43, 0x15, 0x1f, 83_076, Kind::Switch),
-    ("/config/talk/latch", 0x43, 0x0b, 0x11, 83_077, Kind::Switch),
+    ("/config/talk/latch", 0x43, 0x0b, 0x11, 83_077, Kind::Bit(0)),
     ("/fx/tempo", 0x40, 0x15, 0x22, 89_868, Kind::Raw(50, 2000)),
 ];
 /// These have it where the strips have it too: the strip, the kind of socket, and the setting.
