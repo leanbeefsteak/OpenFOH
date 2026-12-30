@@ -169,7 +169,7 @@ What is shown and what isn't:
 
 - Shown: inputs after the preamp, FX returns after the EQ, FX sends at the effect, mixes, groups, LR and matrices after the fader, and gain reduction of gate and compressor.
 - **Unknown:** what 0 dB is. Thresholds go up to +18 dB, so 0 may be 18 dB below the top. We show the desk's number as it is, so a meter that is full may still have room.
-- **Unknown:** how often they come, and whether one request is enough. We ask again every 4 seconds.
+- **Unknown:** how often they come, and whether one request is enough. We ask again every 2 seconds.
 - **Gain reduction** is negative: in C's recording the gates of the silent inputs say −19.9 dB, and the compressors +0.1 dB. We show either sign as reduction.
 - **The spectrum** is in the same message: 31 bands from 20 Hz to 20 kHz, left and then right, in the last 62 values of the monitor block. Counted from 0 they start at 656 and 687 on a Qu-32, Qu-Pac and Qu-SB (**measured** on the Qu-SB, A), and by the document's order at 456 and 487 on a Qu-16 and 696 and 727 on a Qu-24. The desk has one analyser. It hears what PAFL hears: main LR while nothing is soloed, otherwise the soloed strip, and always after the EQ (**measured**, A).
   **Not shown yet.** The page's EQ screen offers "Before EQ" and "After EQ" and moves the mixer's analyser to the strip that is open. Here there is no "before", and moving it means soloing the strip, which changes what the operator hears. It needs a form that only shows, says what is heard at the moment, and touches nothing.
@@ -213,7 +213,7 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 
 **Dangers**
 
-- **Never try other numbers next to the scene commands (0F).** 06 stores, 08 clears, and 0C only picks the next scene. On the same page of Qu-Pad is "Reset Mix Settings", which wipes the mix. Its number isn't measured. FW reports a reset at 10, and also 07 as a recall. One wrong number can end a show.
+- **Scene commands (0F):** only 06 (store), 08 (clear) and 0C (pick the next scene) are known here. FW reports a reset at 10, and 07 as a recall. An unknown one may reset the whole mix, so send nothing else.
 - **Effect presets:** FW reports 07 with 0 to 66 for the maker's presets, and 09 for something else. A loaded 23 presets with 09, of every kind, and got the right ones. So 09, and never the others.
 - **Linking** copies the settings of the first input to the second, and unlinking doesn't bring them back.
 - **Loading an effect preset** throws away the settings of that unit. Switching the ducker to gang resets its times and levels.
