@@ -19,7 +19,7 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
   const desk = fakeQu({ host: IP, channel: 5, hold: HOLD }), small = fakeQu({ host: SMALL, model: 'Qu-16', channel: 16, rough: true, echo: true }), pac = fakeQu({ host: PAC, model: 'Qu-Pac', mutes: false, extraMeters: 8 }), taken = fakeQu({ host: TAKEN, model: 'Qu-24' });
   const desks = [desk, small, pac, taken];
   await Promise.all(desks.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--port', `${PORT}`]);
+  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of desks) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

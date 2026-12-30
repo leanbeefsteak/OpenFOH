@@ -19,7 +19,7 @@ test('OpenFOH and an SQ stay in step', { timeout: 120000 }, async (t) => {
   const low = fakeSq({ host: LOW, law: 'audio' });
   for (const k of Object.keys(low.desk)) if (k.startsWith('level')) low.desk[k] = -Infinity;
   await Promise.all([desk, audio, strange, low].map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--port', `${PORT}`]);
+  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of [desk, audio, strange, low]) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

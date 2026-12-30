@@ -28,7 +28,7 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
   odd.deaf = /^\/Console\/(Matrix_Outputs|Channels)$|send_pan$/;
   await Promise.all([mixer.ready, big.ready, odd.ready, slow.ready]);
   const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-  const server = spawn(exe, ['--no-open', '--port', `${PORT}`, '--udp-port', `${UDP}`]);
+  const server = spawn(exe, ['--no-open', '--local', '--port', `${PORT}`, '--udp-port', `${UDP}`]);
   t.after(() => { server.kill(); mixer.stop(); big.stop(); odd.stop(); slow.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

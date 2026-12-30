@@ -1,6 +1,6 @@
 # Allen & Heath CQ (CQ-12T, CQ-18T, CQ-20B)
 
-What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document. **Nobody has tried it on a real mixer.**
+What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document, and added to on 2026-12-30. **Nobody has tried it on a real mixer.**
 
 Each fact is **confirmed** (in the maker's document) or a **guess** (ours). The CQ speaks like the SQ, so [sq.md](sq.md) explains the parts that are the same, and what people reported about real SQs. Whether those reports are true for a CQ is always a guess.
 
@@ -8,7 +8,8 @@ Each fact is **confirmed** (in the maker's document) or a **guess** (ours). The 
 
 | Short | What | Read |
 |---|---|---|
-| **P** | Allen & Heath, CQ MIDI Protocol, Firmware V1.2.0, Issue 5 (2024), from a saved PDF | In full. All numbers here come from it |
+| **P** | Allen & Heath, CQ MIDI Protocol, Firmware V1.2.0, Issue 5 (2024), from a saved PDF | In full. All numbers here come from it, except where it says FW |
+| **FW** | Firmware of the CQ-12T: our own reading, on 2026-12-30, of the texts and tables inside the maker's published firmware. Only facts are written down here, and no firmware or code. A setting that is in there can still be refused by a real desk | The parts below. The CQ-18T and 20B are expected to be the same, but weren't compared |
 
 Of the 410 numbers in its tables, 392 were compared with the pretend mixer by a script. The other 18 (the first row of FX1, and the DCAs) are scrambled in the text of the PDF and were read from the pages by eye.
 
@@ -28,7 +29,7 @@ P has one set of tables and never says which model has which inputs, outputs or 
 
 Setting, asking ("get"), mutes and pans have the same bytes as on the SQ. **Confirmed** (P 2). The exact form of the answer to "get" is a **guess**: like a normal set message.
 
-- **Levels**: one table, called "Example Level Values". It is the SQ's audio law, value for value, and all examples in P 2.4 use it. **Confirmed.** A note in P names an "NRPN Fader Law setting" and a linear table, but there is neither in P, so we take those for left over from the SQ's document (**guess**). OpenFOH therefore always uses the audio law, and levels show at once. If a CQ did use the linear law, levels here would show too high, and what is set here would come out lower than shown.
+- **Levels**: one table, called "Example Level Values". It is the SQ's audio law, value for value, and all examples in P 2.4 use it. **Confirmed.** A note in P names an "NRPN Fader Law setting" and a linear table, but there is neither in P, so we take those for left over from the SQ's document (**guess**). OpenFOH therefore always uses the audio law, and levels show at once. If a CQ did use the linear law, levels here would show too high, and what is set here would come out lower than shown. FW has a table that turns these numbers into dB, in 256 steps. We compared four of its rows, −50, 0, +4 and +10 dB, and they are the same as ours. The whole table wasn't compared.
 - **Pan**: 0 is left, 16383 is right, and the centre is 40 00, one more than on the SQ and Qu. **Confirmed** (P 2.5).
 - **Pan to a pair of outputs** only works if the pair is linked and "Follow Main LR Pan" is off on the mixer. **Confirmed** (P 2.5). That it isn't answered otherwise, and so stays grey, is a **guess**.
 - **Scenes** are loaded by number, 1 to 128, always in the first bank. An empty one can't be loaded. **Confirmed** (P 2.1). How many the mixer really has isn't in P. That it sends the same message, or all changed values, when someone loads a scene there is a **guess**.
@@ -75,6 +76,23 @@ An SQ+ is asked for its main level (4F 50), which is outside every table of the 
 ## What this connection can't do at all
 
 Names and colours, EQ, gates, compressors, low cut, preamps and 48 V, input patching, stereo links, assigns, which channels belong to a DCA or mute group, solo, meters, effect settings, saving or naming scenes. Left out on purpose: the three soft keys, which do whatever they were set to on the mixer, and one step up or down.
+
+## The connection of CQ-MixPad
+
+**Reported from firmware (FW), and nothing of it is used by OpenFOH.** The mixer has a second language inside, built like the SQ's (see [sq.md](sq.md)): `F7` and 7 bytes, which are the sender, the part, the setting, and four bytes of content. How a program logs in, which sender it must be and whether these are accepted from outside is **unknown**.
+
+| What | Part, setting | Content |
+|---|---|---|
+| Mute, 1 is muted | 06 0C | strip, –, on |
+| Send on and off | 06 0D | strip, output, on |
+| Level | 06 0E | strip, output, level |
+| Pan | 06 10 | strip, output, 0 to 4A |
+| Mute group: mute, member | 06 1A, 06 1B | group, –, on. Strip, group, on |
+| DCA: mute, member, level | 06 1C, 06 1D, 06 1E | DCA, –, on. Strip, DCA, on. DCA, –, level |
+| Name, colour | 23 0C, 23 0D | 0, strip, then the name (6 characters) or 4 bytes. How a colour is written is **unknown** |
+
+- **Levels** are 8000 (hex) + 256 × dB, so 8A00 is +10 dB. 0 is off.
+- **Strips**: inputs from 00, effect returns 20, groups 28, auxes 30, LR 38, effect sends 3A, matrices 42. **Outputs** count differently: groups from 00, auxes 08, LR 10, effect sends 12, matrices 1A.
 
 ## To try first on a real mixer
 

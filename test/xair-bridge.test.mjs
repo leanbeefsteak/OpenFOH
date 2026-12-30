@@ -27,7 +27,7 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
   await new Promise((done, fail) => { x32.once('error', fail); x32.bind(10023, '127.0.0.2', done); });
 
   const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-  const server = spawn(exe, ['--no-open', '--port', '8042', '127.0.0.1']);
+  const server = spawn(exe, ['--no-open', '--local', '--port', '8042', '127.0.0.1']);
   t.after(() => { server.kill(); mixer.stop(); small.stop(); x32.close(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

@@ -67,11 +67,13 @@ function tablesFor(model) {
       return set && ([1, 4, 5, 7].includes(set) ? [set, i] : [set, i * 2, i * 2 + 1]); // stereo strips have two
     },
     hasName: (s) => s.type !== 'fxsend', hasColour: (s) => s.type !== 'fxsend', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Cyan', ...(big ? ['White'] : [])],
-    linkedAt: (s) => ((dm3 || big) && s.type === 'ch' ? `${s.base}/link` : undefined), hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
+    linkedAt: (s) => (!tf && (s.type === 'ch' || (clql && s.type === 'auxin')) ? `${s.base}/link` : undefined), hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
 
     // All but the DM3 and TF have a gain per channel, whichever socket it plays, and don't say anything about 48 V.
     inputOf: (s) => (hasAmp(s) ? { source: [], pre: big ? [['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')]] : [] } : undefined),
-    ampOf: (s) => (hasAmp(s) ? s.solo : -1), ampPath: (n) => `${ALL[n - 1].base}/preamp`, gainOf: () => GAIN, sourceName: () => 'Input',
+    ampOf: (s) => (hasAmp(s) ? s.solo : -1), ampPath: (n) => `${ALL[n - 1].base}/preamp`, gainOf: () => GAIN,
+    // The CL and QL name the socket. It can only be read.
+    sourceAt: (s) => (clql && hasAmp(s) ? ['config/patch'] : []), sourceName: (s, n, get) => (clql ? get('config/patch') || '–' : 'Input'),
     // The DM3 numbers its preamps by socket and doesn't say which channel plays which socket. So they are on a page of their own.
     ROUTING: dm3 ? [{ title: 'Mic preamps', unit: 'Input', per: 2, note: 'These are the desk’s own input sockets, whichever channel plays them.', rows: range(16, (i) => [
       [`/headamp/${nn(i)}/gain`, 'Mic gain', { ...lin(0, 64, 'dB'), step: 1 / 64 }], [`/headamp/${nn(i)}/phantom`, '48 V phantom', toggle(), { danger: true, confirmOn: `Turn on 48 V phantom power for input socket ${i}? Mute its channel first to avoid a loud pop.` }]]).flat() }] : [],
@@ -82,7 +84,9 @@ function tablesFor(model) {
     targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, fxrtn: NOFX, bus: MTX, main: MTX, mono: MTX })[s.type],
     sendOf: (s, t) => {
       const at = `${s.base}/${{ bus: 'mix', mtx: 'mtx', fxsend: 'fx', mono: 'mono' }[t.type]}/${t.base.split('/')[2]}`;
-      return { level: `${at}/level`, on: `${at}/on`, pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
+      // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF only, and not seen on a desk. The TF has no such switch to Mono and the matrices.
+      const taps = dm3 || (tf && ['bus', 'fxsend'].includes(t.type));
+      return { level: `${at}/level`, on: `${at}/on`, tap: taps ? [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] : null, pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
     },
     // The CL, QL and TF don't say what goes to the mains, only the pan, which is on the strip.
     mainsOf: (s) => ((big || dm3) && (input(s) || s.type === 'bus') ? MAINS.map((to, i) => ({ to, level: 'mix/fader', on: `mix/st${i + 1}`, pan: single(s) ? 'mix/pan' : null, lamp: dm3 ? 'ST' : 'AB'[i] })) : null),
@@ -92,13 +96,13 @@ function tablesFor(model) {
     SOLO: dm3 ? [] : range(monitors, (i) => { const cue = monitors > 1 ? `Cue ${'AB'[i - 1]}` : 'Cue'; return [[`/config/cue/${i}/on`, `${cue} out`, toggle()], [`/config/cue/${i}/level`, `${cue} level`, level]]; }).flat(),
 
     start(a) {
-      if (a.startsWith('/config/mutename/')) return '';
+      if (a.startsWith('/config/mutename/') || a.endsWith('/config/patch')) return '';
       // Yamaha doesn't list where the bands start. These only spread them out for offline mode.
       const band = /^\/(\w+)\/\d+\/eq\/(\d)\/\w+$/.exec(a), hz = band?.[1] === 'ch' ? [125, 1000, 4000, 10000] : [63, 125, 250, 500, 1000, 2000, 4000, 10000];
       if (band) return { f: EQ.f.from(hz[band[2] - 1]), g: 0.5, q: EQ.q.from(1.4) }[a.split('/').at(-1)] ?? 0;
       const last = a.split('/').at(-1), out = /^\/(bus|mtx|dca|fxrtn)\//.test(a);
       return {
-        name: '', color: 4, fader: out ? 0.75 : 0, pan: 0.5, level: a.startsWith('/config') ? 0.75 : 0, on: 1, st1: +!a.startsWith('/bus'), st2: +!a.startsWith('/bus'),
+        name: '', color: 4, pre: +!a.includes('/fx/'), fader: out ? 0.75 : 0, pan: 0.5, level: a.startsWith('/config') ? 0.75 : 0, on: 1, st1: +!a.startsWith('/bus'), st2: +!a.startsWith('/bus'),
         hpf: FILTERS[1][2].from(80), lpf: FILTERS[4][2].from(16000), hpslope: 1, lpslope: 1, interrupt: 1, main1: 1, gain: dm3 || clql ? 0 : GAIN[1].from(0),
       }[last] ?? 0;
     },

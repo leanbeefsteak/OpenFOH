@@ -82,6 +82,8 @@ enum Kind {
 
 /// The names of the mute groups. Only to look at.
 const MUTE_NAME: &str = "/config/mutename/";
+/// The name of the socket that an input plays, after the strip. Only to look at.
+const PATCH: &str = "/config/patch";
 const OFF: i32 = -32768;
 const LONGEST_LINE: usize = 4096;
 /// This long after our own change, only the read-back decides whether two halves are still the same: they can be reported one at a time.
@@ -173,6 +175,10 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                 for y in 0..n {
                     put(format!("{at}/{to}/{:02}/level", y + 1), format!("{desk}/{path}/Level"), x, y, halves, Kind::Level);
                     put(format!("{at}/{to}/{:02}/on", y + 1), format!("{desk}/{path}/On"), x, y, halves, Kind::Switch);
+                    // The TF has none on its sends to Mono and the matrices. On the others, which of 0 and 1 is pre isn't known.
+                    if dm3 || tf && matches!(path, "ToMix" | "ToFx") {
+                        put(format!("{at}/{to}/{:02}/pre", y + 1), format!("{desk}/{path}/PrePost"), x, y, halves, Kind::Switch);
+                    }
                     if pan && halves == 1 {
                         put(format!("{at}/{to}/{:02}/pan", y + 1), format!("{desk}/{path}/Pan"), x, y, 1, Kind::Lin(-63.0, 63.0));
                     }
@@ -198,9 +204,9 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                     put(format!("{at}/mix/pan"), format!("{desk}/ToSt/Pan"), x, 0, 1, Kind::Lin(-63.0, 63.0));
                 }
             }
-            if (dm3 && input) || processed || (cl && page == "bus") {
+            if (dm3 && input) || processed || (cl && matches!(page, "ch" | "auxin" | "bus")) {
                 let side = if input { "Input" } else { "Output" };
-                put(format!("{at}/link"), format!("{side}ChLink/{desk}/Assign"), x, 0, 1, Kind::Link); // firmware before 2.0 may not have it on the DM5 and DM7
+                put(format!("{at}/link"), format!("{side}ChLink/{desk}/Assign"), x, 0, 1, Kind::Link); // the DM5 and DM7 before firmware 2.0, and the CL and QL, may not answer for their inputs
             }
             if processed {
                 for (what, path, kind) in [
@@ -229,6 +235,7 @@ fn spots(z: Size) -> HashMap<String, Spot> {
             }
             if cl && matches!(page, "ch" | "auxin") {
                 put(format!("{at}/preamp/gain"), format!("{desk}/Port/HA/Gain"), x, 0, halves, Kind::Lin(-600.0, 6600.0));
+                put(format!("{at}{PATCH}"), format!("{desk}/Patch"), x, 0, 1, Kind::Name);
             }
         }
         if page == "ch" {
@@ -538,7 +545,7 @@ impl Desk for Yamaha {
         Some(events)
     }
     fn writable(&self, addr: &str) -> bool {
-        !addr.starts_with(MUTE_NAME) && self.spots.get(addr).is_some_and(|s| s.kind != Kind::Link)
+        !addr.starts_with(MUTE_NAME) && !addr.ends_with(PATCH) && self.spots.get(addr).is_some_and(|s| s.kind != Kind::Link)
     }
     fn readable(&self, addr: &str) -> bool {
         self.spots.contains_key(addr)
@@ -558,7 +565,8 @@ impl Desk for Yamaha {
         }
         // Neighbours up to 98 are read again for every family, but the DM7 has more.
         let far = a.starts_with("/ch/") && (a.len() > 6 || b.len() > 6) && neighbours(&a[4..], b.get(4..).unwrap_or(""));
-        what == same && (far || self.links.get(a).is_some_and(|g| *g > 0 && self.links.get(b) == Some(g)))
+        let input = |s: &str| ["/ch/", "/auxin/", "/fxrtn/"].iter().any(|t| s.starts_with(t)); // inputs and mixes count their groups apart
+        what == same && (far || input(a) == input(b) && self.links.get(a).is_some_and(|g| *g > 0 && self.links.get(b) == Some(g)))
     }
     /// {"snap": ["load", 4.5, "A"]}. Only the DM5 and DM7 have numbers between whole ones, and the CL and QL have a single list: ["load", 5].
     fn order(&self, v: &Value) -> Option<Order> {
@@ -660,6 +668,9 @@ mod tests {
             ("QL1", "/ch/01/config/color", Val::Int(6), "InCh/Label/Color 0 0 \"Cyan\""),
             ("QL1", "/-stat/solosw/66", Val::Int(1), "Cue/St/On 2 0 1"), // 32 channels, 8 stereo inputs, 16 mixes, 8 matrices, stereo, mono
             ("QL1", "/-stat/solosw/82", Val::Int(1), "Cue/DCA/On 15 0 1"),
+            ("TF1", "/ch/01/mix/20/pre", Val::Int(1), "InCh/ToMix/PrePost 0 19 1"),
+            ("TF1", "/ch/01/fx/02/pre", Val::Int(0), "InCh/ToFx/PrePost 0 1 0"),
+            ("DM3", "/bus/06/mtx/02/pre", Val::Int(1), "Mix/ToMtrx/PrePost 5 1 1"),
             ("TF1", "/ch/01/mono/01/level", Val::Float(1.0), "InCh/ToMono/Level 0 0 1000"),
             ("TF1", "/ch/01/fx/02/on", Val::Int(0), "InCh/ToFx/On 0 1 0"),
             ("TF1", "/mono/01/mtx/04/on", Val::Int(0), "Mono/ToMtrx/On 0 3 0"),
@@ -667,14 +678,21 @@ mod tests {
         ] {
             assert_eq!(sent(&desk(model), a, v), format!("set MIXER:Current/{line}\n"));
         }
-        for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/ch/01/link"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
+        for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/bus/01/config/patch"), ("CL5", "/ch/01/mix/01/pre"), ("DM7", "/ch/01/mix/01/pre"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
             ("CL5", "/ch/01/mono/01/on"), ("CL5", "/fxrtn/01/mix/on"), ("CL5", "/headamp/01/phantom"), ("TF1", "/-stat/solosw/01"), ("TF1", "/ch/01/preamp/gain"), ("TF1", "/ch/01/grp/dca"), ("TF1", "/ch/01/mtx/01/on"), ("TF1", "/bus/01/mix/pan"), ("TF1", "/bus/01/mtx/01/pan"),
             ("TF1", "/fxrtn/01/fx/01/on"), ("TF1", "/config/monitor/1/on"), ("TF1", "/bus/01/link"), ("TF1", "/ch/01/mix/st1")] {
             assert!(!desk(model).readable(bad), "{model} {bad}");
         }
         assert_eq!(sent(&desk("CL5"), "/ch/01/config/color", Val::Int(7)) + &sent(&desk("TF1"), "/ch/01/config/color", Val::Int(7)), ""); // neither has white
-        assert!(desk("CL5").is_link("/bus/01/link") && !desk("CL5").writable("/bus/01/link"));
-        assert_eq!((desk("CL5").read_all().len(), desk("TF1").read_all().len()), (24, 0));
+        for link in ["/bus/01/link", "/ch/72/link", "/auxin/08/link"] {
+            assert!(desk("CL5").is_link(link) && !desk("CL5").writable(link), "{link}");
+        }
+        for (patch, line) in [("/ch/72/config/patch", "InCh/Patch 71 0"), ("/auxin/02/config/patch", "StInCh/Patch 2 0")] {
+            let mut d = desk("CL5");
+            assert!(d.readable(patch) && !d.writable(patch), "{patch}");
+            assert_eq!(said(&mut d, &format!("OK get MIXER:Current/{line} \"DANTE1\"")), value_of(patch, Val::Text("DANTE1".into())));
+        }
+        assert_eq!((desk("CL5").read_all().len(), desk("TF1").read_all().len()), (72 + 8 + 24, 0));
         assert_eq!((desk("CL5").longest_name(), desk("TF1").longest_name()), (8, 64));
         let mut cl = desk("CL5");
         assert_eq!(said(&mut cl, "OK get MIXER:Current/InCh/Port/HA/Gain 0 0 0"), value_of("/ch/01/preamp/gain", Val::Float(600.0 / 7200.0))); // no waiting for its unit
@@ -811,6 +829,11 @@ mod tests {
         assert!(d.also_changes("/ch/09/mix/03/level", "/ch/09/mix/04/level") && !d.also_changes("/ch/09/mix/04/level", "/ch/09/mix/05/level") && !d.also_changes("/ch/09/mix/03/level", "/ch/09/mtx/04/level"));
         assert!(d.also_changes("/ch/101/mix/on", "/ch/102/mix/on") && d.also_changes("/ch/100/mix/on", "/ch/99/mix/on") && !d.also_changes("/ch/102/mix/on", "/ch/103/mix/on"));
         assert!(d.is_link("/ch/01/link") && !d.writable("/ch/01/link"));
+        d = desk("DM7");
+        for link in ["InputChLink/InCh/Assign 0", "OutputChLink/Mix/Assign 1", "OutputChLink/Mix/Assign 4"] {
+            said(&mut d, &format!("OK get MIXER:Current/{link} 0 3"));
+        }
+        assert!(d.also_changes("/bus/02/mix/on", "/bus/05/mix/on") && !d.also_changes("/bus/02/mix/on", "/ch/01/mix/on"), "group 3 of the mixes isn't group 3 of the inputs");
     }
 
     #[test]

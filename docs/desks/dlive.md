@@ -12,13 +12,15 @@ Each fact is **confirmed** (in a document of the maker) or a **guess** (ours).
 | **D19** | The same for firmware V1.9 | Compared with D in its text only |
 | **A** | Allen & Heath, Avantis TCP/IP Protocol, a sister desk with nearly the same messages | Only the parts on names and on how many strips it has |
 
+| **FW** | MixRack firmware 2.12: our own reading, on 2026-12-30, of the texts and tables inside the maker's published firmware. Only facts are written down here, and no firmware or code. A setting that is in there can still be refused by a real desk | Only what is marked with it |
+
 Everything below without another mark is **confirmed** by D.
 
 ## Connection
 
 - MIDI messages over TCP to the **MixRack**, port 51325, not encrypted. OpenFOH uses this one.
 - The surface has ports of its own (51328, and 51329 encrypted), and scenes can only be recalled at the MixRack. So the address typed in must be the MixRack's.
-- Port 51327 is the MixRack's encrypted one and wants a user number and a password. OpenFOH doesn't use it, because it keeps no passwords. **Guess**: the open port works without any setting on the desk.
+- Port 51327 is the MixRack's encrypted one and wants a user number and a password. OpenFOH doesn't use it, because it keeps no passwords. Both ports understand the same messages (FW), so nothing more can be said over the encrypted one, but the desk may allow more to a user who logged in. **Guess**: the open port works without any setting on the desk.
 - The desk can't be searched for, and tells no name, model or firmware version, as far as D lists everything. How many programs can connect at once isn't in D.
 - Firmware: D is for 2.0 or later. The messages used here look the same in D19, which wasn't checked page by page.
 
@@ -81,7 +83,7 @@ Not clear in D, so **guesses**:
 - **Preamp gain**: 5 to 60 dB in 127 steps. The table rounds sometimes up and sometimes down, so the page can differ from it by up to 0.4 dB.
 - **EQ gain**: −15 to +15 dB is 0 to 126. For +15 dB the table says 126 and 7F. We send 126 and read both as +15.
 - **EQ frequency**: 20 Hz to 20 kHz in 127 equal steps of an octave scale. The formula rounds down. We send the nearest step.
-- **Low cut frequency**: we use the printed formula, which goes from 20 Hz to 10 kHz. It looks wrong: 41314 is what the formula gives for 2 kHz before taking off 10699, while in the EQ's formula that number is a difference. If the desk really goes from 20 Hz to 2 kHz, our frequencies are shown too high, though the control sits in the right place. **Guess**, and easy to check.
+- **Low cut frequency**: we use the printed formula, which goes from 20 Hz to 10 kHz. It looks wrong: 41314 is what the formula gives for 2 kHz before taking off 10699, while in the EQ's formula that number is a difference. If the desk really goes from 20 Hz to 2 kHz, our frequencies are shown too high, though the control sits in the right place. **Guess**, and easy to check. Each input also has a high cut, as a filter of its own (FW), for which D has no message.
 - **EQ width**: 25 steps from 1.5 to 1/9, taken as octaves (**guess** on the unit).
 - **EQ types**: band 1 bell, low shelf, high pass (0, 1, 4). Band 4 bell, high shelf, low pass (0, 2, 3). Bands 2 and 3 have none. The document counts bands from 0.
 - **Colours**: off, red, green, yellow, blue, purple, light blue, white, in the same order as on the page.

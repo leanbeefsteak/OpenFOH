@@ -100,7 +100,7 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
   const stream = setInterval(() => reply(osc('/-stat/alive', 'i', 1)), 50); // stands in for the meters
   // The address is a start argument, so this can never point an OpenFOH that is already running at the fake mixer.
   const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-  const server = spawn(exe, ['--no-open', '--port', '8041', '127.0.0.4']);
+  const server = spawn(exe, ['--no-open', '--local', '--port', '8041', '127.0.0.4']);
   t.after(() => { server.kill(); clearInterval(stream); udp.close(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

@@ -89,7 +89,8 @@ struct Mixer {
     queue: VecDeque<String>,
     queued: HashSet<String>,
     pending: HashMap<String, (Instant, u8)>,
-    verify: HashMap<String, Instant>,
+    /// When to read a setting back, and whether a browser moved it. If not, what the mixer says meanwhile still counts.
+    verify: HashMap<String, (Instant, bool)>,
     /// What the mixer said about a setting while a browser was moving it, for desks that can't be asked again.
     held: HashMap<String, Val>,
     /// Everything has to be asked for at once, for desks that work that way.
@@ -143,6 +144,8 @@ enum To {
 
 struct App {
     http: u16,
+    /// Started with --local: nothing outside this computer is reached.
+    local: bool,
     /// Where answers to UDP questions arrive.
     udp: u16,
     mixer: Mutex<Mixer>,
@@ -197,7 +200,14 @@ impl Mixer {
             self.held.retain(|a, _| !a.starts_with(&old));
         }
         let at = Instant::now() + VERIFY_AFTER;
-        self.verify.extend(self.cache.keys().filter(|a| self.desk.also_changes(changed, a)).map(|a| (a.clone(), at)));
+        // A fader that is ridden changes all the time. Waiting for it to rest would leave the others standing still until then.
+        let rides = matches!(self.cache.get(changed), Some(Val::Float(_)));
+        for a in self.cache.keys().filter(|a| self.desk.also_changes(changed, a)) {
+            let due = self.verify.entry(a.clone()).or_insert((at, false));
+            if !rides {
+                due.0 = at;
+            }
+        }
     }
     /// A stereo link was changed. Switched on, the mixer copies one side over the other without telling, so moves made on the old values of both are refused until everything is read again.
     fn relink(&mut self, link: &str, on: bool) {
@@ -239,7 +249,7 @@ impl Mixer {
         self.side_at = Instant::now();
         self.note = "";
     }
-    fn status(&self, http: u16, udp: u16) -> String {
+    fn status(&self, app: &App) -> String {
         let found: Vec<_> =
             self.found.iter().map(|(ip, (n, m))| json!({"ip": ip.to_string(), "name": n, "model": m})).collect();
         let reach = self.ip.and_then(local_ip_towards).or_else(|| local_ip_towards(Ipv4Addr::new(192, 168, 0, 1)));
@@ -252,8 +262,8 @@ impl Mixer {
             "found": found,
             "stranger": self.stranger,
             "note": self.note,
-            "udp": udp,
-            "url": reach.map(|i| format!("http://{i}:{http}")),
+            "udp": app.udp,
+            "url": reach.filter(|_| !app.local).map(|i| format!("http://{i}:{}", app.http)),
         }})
         .to_string()
     }
@@ -276,7 +286,7 @@ impl App {
         }
     }
     fn tell_status(&self, m: &Mixer) {
-        self.tell(Out::Text(m.status(self.http, self.udp)));
+        self.tell(Out::Text(m.status(self)));
     }
     /// The browsers forget everything and ask again.
     fn start_again(&self, m: &mut Mixer) {
@@ -399,7 +409,7 @@ fn learn(app: &App, m: &mut Mixer, addr: String, val: Val) {
     if m.is_moving(&addr) {
         return;
     }
-    if m.verify.contains_key(&addr) {
+    if m.verify.get(&addr).is_some_and(|(_, moved)| *moved) {
         if m.desk.read(&addr).is_none() {
             m.held.insert(addr, val);
         }
@@ -644,7 +654,7 @@ async fn tick(app: Arc<App>) {
                         app.tell(Out::Text(json!({"forget": list}).to_string()));
                     }
                 }
-                let due: Vec<String> = m.verify.iter().filter(|(_, t)| **t <= now).map(|(a, _)| a.clone()).collect();
+                let due: Vec<String> = m.verify.iter().filter(|(_, (t, _))| *t <= now).map(|(a, _)| a.clone()).collect();
                 let mut ask_side = false;
                 for a in due {
                     m.verify.remove(&a);
@@ -747,7 +757,7 @@ async fn browser(app: Arc<App>, mut ws: WebSocket) {
     let mut stamp = tokio::time::interval(Duration::from_millis(200));
     stamp.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut rx = app.out.subscribe();
-    let hello = app.lock().status(app.http, app.udp);
+    let hello = app.lock().status(&app);
     if ws.send(Message::Text(hello.into())).await.is_err() {
         return;
     }
@@ -1004,7 +1014,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                 };
                 m.follow(a);
                 m.cache.insert(a.into(), val.clone());
-                m.verify.insert(a.into(), Instant::now() + VERIFY_AFTER);
+                m.verify.insert(a.into(), (Instant::now() + VERIFY_AFTER, true));
                 m.held.remove(a); // said before this move, so no longer true
                 if m.desk.is_link(a) {
                     m.relink(a, val == Val::Int(1));
@@ -1056,7 +1066,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                         m.loading = hold;
                     }
                     Then::Confirm { only_if, send } => confirm = Some((only_if, send)),
-                    Then::ReadAgain(list) => m.verify.extend(list.into_iter().map(|a| (a, at))),
+                    Then::ReadAgain(list) => m.verify.extend(list.into_iter().map(|a| (a, (at, false)))),
                     Then::ListMoves => {
                         m.list_at = Some(at);
                         if let Some(list) = m.desk.list() {
@@ -1138,6 +1148,12 @@ async fn connect(app: &Arc<App>, ip: Ipv4Addr, family: Option<&str>) {
         m.link = None; // ends the old connection
         m.close_side();
         (m.name, m.model) = m.found.get(&ip).cloned().unwrap_or_default();
+        if app.local && !ip.is_loopback() {
+            m.ip = None;
+            m.note = "OpenFOH was started for this computer only, so it can’t reach a mixer. Start it without --local.";
+            app.tell_status(&m);
+            return;
+        }
         app.tell_status(&m);
         if let Port::Tcp(port) = m.desk.port() {
             let (link, messages) = mpsc::unbounded_channel();
@@ -1206,13 +1222,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let http = args.iter().skip_while(|a| *a != "--port").nth(1).and_then(|p| p.parse().ok()).unwrap_or(HTTP_PORT);
     // Some desks only send to a port that is typed in on the desk, so ours stays the same if it can. The others answer to any port.
     let udp: u16 = args.iter().skip_while(|a| *a != "--udp-port").nth(1).and_then(|p| p.parse().ok()).unwrap_or(UDP_PORT);
-    let socket = match UdpSocket::bind(("0.0.0.0", udp)).await {
+    // Only for this computer: no phones, and no mixers elsewhere. Windows then has nothing to ask about its firewall, which it does for every new copy.
+    let local = args.iter().any(|a| a == "--local");
+    let at = if local { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+    let socket = match UdpSocket::bind((at, udp)).await {
         Ok(s) => s,
-        Err(_) => UdpSocket::bind("0.0.0.0:0").await?,
+        Err(_) => UdpSocket::bind((at, 0)).await?,
     };
     socket.set_broadcast(true)?;
     let app = Arc::new(App {
         http,
+        local,
         udp: socket.local_addr()?.port(),
         mixer: Mutex::new(Mixer {
             ip: None,
@@ -1248,7 +1268,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         out: broadcast::channel(8192).0,
         next_id: AtomicU64::new(1), // 0 means the mixer itself
     });
-    let listener = match tokio::net::TcpListener::bind(("0.0.0.0", http)).await {
+    // Windows lets one program have a port for this computer and another the same port for the network, so the port being free says too little.
+    let taken = matches!(timeout(Duration::from_millis(200), TcpStream::connect((Ipv4Addr::LOCALHOST, http))).await, Ok(Ok(_)));
+    let listener = if taken { Err(std::io::ErrorKind::AddrInUse.into()) } else { tokio::net::TcpListener::bind((at, http)).await };
+    let listener = match listener {
         Ok(l) => l,
         Err(e) => {
             eprintln!("Can't open port {http}. OpenFOH is probably already running: try http://localhost:{http} in your browser.\n({e})");
@@ -1268,10 +1291,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let here = format!("http://localhost:{http}");
     println!("OpenFOH is running. Leave this window open.\n\n  On this computer:  {here}");
-    if let Some(ip) = local_ip_towards(Ipv4Addr::new(192, 168, 0, 1)) {
-        println!("  Phone or tablet:   http://{ip}:{http}  (same Wi-Fi)");
+    if at.is_unspecified() {
+        if let Some(ip) = local_ip_towards(Ipv4Addr::new(192, 168, 0, 1)) {
+            println!("  Phone or tablet:   http://{ip}:{http}  (same Wi-Fi)");
+        }
+        println!("\nAnyone on this network can open that page and control the mixer, so use a private network.");
     }
-    println!("\nAnyone on this network can open that page and control the mixer, so use a private network.");
     if !args.iter().any(|a| a == "--no-open") {
         let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         let _ = std::process::Command::new(opener).arg(&here).spawn();

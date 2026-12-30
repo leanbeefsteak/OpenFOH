@@ -26,7 +26,7 @@ test('OpenFOH and a dLive stay in step', { timeout: 120000 }, async (t) => {
   const desk = fakeDlive({ host: IP, channel: 1 }), other = fakeDlive({ host: OTHER, channel: 12, rough: true, echo: true, has: { 'Stereo Aux': 24, Mains: 3 }, sockets: 128 }), everywhere = fakeDlive({ host: EVERYWHERE, everywhere: true }), hold = fakeDlive({ host: HOLD, channel: 5, echo: true });
   const desks = [desk, other, everywhere, hold];
   await Promise.all(desks.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--port', `${PORT}`]);
+  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of desks) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

@@ -547,6 +547,15 @@ mod tests {
         assert_eq!(d.decode(&hex("B0 62 05 B0 06 3E B0 26 00")), Some(vec![Event::Reload { hold: true }, at("/ch/06/mix/fader", 0.5)]));
     }
 
+    /// Points from the table in a CQ's own firmware, which counts in steps of 64 (docs/desks/cq.md).
+    #[test]
+    fn the_audio_law_is_the_cqs_own_too() {
+        for (step, db) in [(16, -50.0), (196, 0.0), (224, 4.0), (255, 10.0)] {
+            assert_eq!(level_out(Law::Audio, db_to_level(db)), step * 64, "{db} dB");
+            assert!((level_to_db(level_in(Law::Audio, step * 64)) - db).abs() < 0.01, "{db} dB");
+        }
+    }
+
     #[test]
     fn faders_that_move_together_are_not_the_audio_law() {
         let mut d = linear();

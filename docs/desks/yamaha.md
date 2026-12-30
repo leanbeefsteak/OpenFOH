@@ -1,6 +1,6 @@
 # Yamaha DM, CL, QL and TF
 
-What OpenFOH's `yamaha` family is built on, as of 2026-12-28. **No real desk has been tried.** The menu says "Untested".
+What OpenFOH's `yamaha` family is built on, as of 2026-12-30. **No real desk has been tried.** The menu says "Untested".
 
 The first part is about the DM3, DM5 and DM7. What differs on the CL, QL and TF is [at the end](#cl-ql-and-tf). They use the same connection and the same lines of text.
 
@@ -16,6 +16,7 @@ The first part is about the DM3, DM5 and DM7. What differs on the CL, QL and TF 
 | **TF** | [hass-yamaha-tf](https://github.com/Geoffery10/hass-yamaha-tf), checked by its author on a real TF1 | Second hand, another model |
 | **CH** | [Yamaha RCP module for Chataigne](https://github.com/vk0eppel/Yamaha-RCP-Chataigne-Module) and [its OSC sister](https://github.com/vk0eppel/DM7-OSC-Chataigne-Module), partly checked by their author on a real DM7 | Second hand |
 | **RE** | [Remora's guide](https://stoatworks-labs.com/software/remora/guide/), run on a real DM3 | Second hand |
+| **FW** | DM3 firmware 3.10, TF 4.56, CL and QL 5.91: our own reading, on 2026-12-30, of the texts and tables inside the maker's published firmware. Only facts are written down here, and no firmware or code. A setting that is in there can still be refused by a real desk | Reported from firmware, not tried |
 
 Y3 (1.0.0) and Y7 (2.0.0, 30 September 2026) were read in full, from saved PDFs. Both describe OSC on port 49900, not the connection used here. Names and ranges mostly agree with PL. Where they don't, it says so below. Only facts were taken, no code.
 
@@ -114,6 +115,15 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 | The points `PreFader` and `PostOn`, and values from 0 to 127 | **Confirmed** (PL) |
 | Level in dB = value − 126 | **Guess**, from how Companion turns dB into values. It only moves the drawing |
 
+## Before or after the fader
+
+`PrePost` of a send is 0 for after the fader and 1 for before it, on the **DM3 and TF only**. Yamaha doesn't say so. It follows from two things that don't depend on each other:
+
+- FW: the desk ties this address to a setting that is called "Pre", in the same way as it ties `On` to the switch of the send.
+- PL and PT: when new, sends to mixes and matrices are 1 and sends to effects are 0. Monitors normally come from before the fader and effects from after it.
+
+It is still a **guess** until somebody tries it, so listen before you rely on it for a singer's monitor. A send is found at `<strip>/ToMix/PrePost`, `ToMtrx/PrePost` (not on the TF) or `ToFx/PrePost`.
+
 ## What the desk offers but OpenFOH doesn't show yet
 
 | Part | Models | Why not |
@@ -123,7 +133,7 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 | Storing scenes, and their names | all | The names need `ssinfo_ex`, whose answer isn't documented. Without them it is too easy to overwrite the wrong scene |
 | `InCh/DigitalGain` (dB × 100, −9600 to 2400) | DM5, DM7 | Only in Y7. Left for when somebody asks |
 | Mute group names | all | Where they are isn't in any of the sources. The CL, QL and TF have them |
-| `PrePost` of every send | all | Yamaha only says "0: OFF, 1: ON" (Y). Which one is pre is unknown, and a wrong guess would put a singer's monitor behind the fader |
+| `PrePost` of every send | DM5, DM7 | Yamaha only says "0: OFF, 1: ON" (Y7). Which one is pre is unknown, and a wrong guess would put a singer's monitor behind the fader |
 | Pan of stereo strips, `Out/Balance`, `PanLink`, `PanMode`, `BusType` | all | Two halves have two pans. The rest has no place, and the words for `BusType` are unknown |
 | `Cue/CueMode`, `Cue/InCh/Point`, `Monitor/St/SourceSelect` and similar | all | The words or numbers they take are unknown |
 | 5.1 surround pan, monitor and downmix | DM5, DM7 | No place on the page |
@@ -152,7 +162,7 @@ Added on 2026-12-28, for the CL1, CL3, CL5, QL1, QL5, TF1, TF3, TF5 and TF-RACK.
 | **TF** | [hass-yamaha-tf](https://github.com/Geoffery10/hass-yamaha-tf), as in the first part | Second hand, on a real TF1 |
 | **YC** | Yamaha's own "Specs" pages of the CL, QL and TF series on usa.yamaha.com. The exact links weren't kept | Maker |
 
-In PC and PT every line starts with `OK` or `--`, and says `r`, `rw` or `--` for reading and writing. Nobody explains the `--`. OpenFOH uses only `OK` lines with `rw`, and `r` for reading.
+**FW** here is the same as in the first part. In PC and PT every line starts with `OK` or `--`, and says `r`, `rw` or `--` for reading and writing. Nobody explains the `--`. OpenFOH uses only `OK` lines with `rw`, and `r` for reading. The one exception is `InputChLink`, which is only asked for.
 
 **The lines themselves.** `NOTIFY set`, `OKm` and `ERROR` are confirmed on a TF (TF). On a CL or QL they are a **guess**: Companion's code treats those the same, but nobody has written down what one answers. The most important of these is that a CL or QL reports changes made at the desk without being asked. If it doesn't, the page only follows after "Reload from mixer".
 
@@ -195,6 +205,9 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 | `Monitor/On`, `DimmerOn`, `CueInterruption`, `Fader/Level` | 0 | as on the DM | CL/QL |
 | `Cue/Output`, `Cue/OutputLevel` | 0 | PC gives the level no unit, but the same limits as a fader. So dB × 100 is a **guess** | CL/QL |
 | `OutputChLink/Mix/Assign` | 0 | read only: linked mixes are read again after a move | CL/QL |
+| `InputChLink/InCh/Assign`, `StInCh/Assign` | 0 | link group, 0 for none. Only read. PC marks these lines with `--` and FW has them, so whether a real desk answers is **unknown**. If not, the page shows a dash for the link | CL/QL |
+| `InCh/Patch`, `StInCh/Patch` | 0 | the name of the socket that the input plays, such as `DANTE1`, up to 8 characters. Only read | CL/QL |
+| `InCh/ToMix/PrePost`, `ToFx/PrePost`, and `StInCh`, `FxRtnCh` (only `ToMix`) | mix, effect | 1 is before the fader, see [below](#before-or-after-the-fader) | TF |
 
 **Halves.** Companion turns "ST IN 1L" into `StInCh` 0 and "ST IN 1R" into 1, and "ST L", "ST R" and "MONO" into `St` 0, 1 and 2 (`channels.ts`). So a pair starts at an even number and the left one is first, and that is the one shown. The right one follows if both were equal when last read, as on the DM. The TF's pairs (`StInCh`, `FxRtnCh`, `St`) are taken to be the same, which its default names ("Rt1L", "Fx1L", "ST L") support but nobody confirms. PC also has `StIn`, which can't be read or written.
 
@@ -212,20 +225,21 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 
 | Part | Series | Why not |
 |---|---|---|
-| `PrePost` of every send | both | It isn't said whether 0 or 1 is pre |
+| `PrePost` of every send | CL/QL | The addresses are there, but it isn't said whether 0 or 1 is pre. In FW it is a type of its own, so what holds for the DM3 and TF needn't hold here |
+| Mic gain and 48 V | TF | FW has `IO:Current/InCh/HAGain`, `IO:Current/InCh/48VOn` and `IO:Current/Dev/48VMasterOn`, but the desk's own list (PT) has no `IO:` line at all, while the DM3's has. They may be for stage boxes. The range of the gain is unknown, and also whether they count channels or sockets, so 48 V could reach the wrong input. What a real TF answers to `get IO:Current/InCh/48VOn 0 0` would tell more |
 | `Dyna1/Threshold`, `Dyna2/Threshold` | CL/QL | A threshold without a switch or a type is no gate or compressor |
 | `Out/Balance`, `Mix/PanLink`, pans of stereo strips | both | No place, or two halves with a pan each |
 | `Cue/CueMode`, `Cue/FaderCueRelease`, `Surr/Div` | CL/QL | The words are unknown, or there is no place |
-| Patching (`InCh/Patch`, `OmniOutPort/Patch` and more), custom faders, icons, categories | both | Not asked for. The words are unknown |
+| Changing the patch (`OmniOutPort/Patch` and more), custom faders, icons, categories | both | The words are unknown |
 | Storing scenes, and their names | both | As on the DM |
 | The monitor password | TF | Must stay out |
 
-**What they don't offer this way:** EQ, low cut, high cut, 48 V, polarity, delay, inserts, effects, and the switch that sends a channel to the stereo bus. On the TF also mic gain, solo, monitor, and which strips belong to a DCA. On the CL/QL which channels are linked: that line starts with `--`. So if one channel of a link group is moved here and the desk doesn't report the others, the page shows those where they were until "Reload from mixer".
+**What they don't offer this way:** EQ, low cut, high cut, 48 V, polarity, delay, inserts, effects, and the switch that sends a channel to the stereo bus. On the TF also mic gain, solo, monitor, and which strips belong to a DCA. On the CL/QL perhaps also which inputs are linked, see `InputChLink` above. If the desk doesn't answer for that and doesn't report the others of a group, the page shows those where they were until "Reload from mixer".
 
 ## What to try first on a real one
 
 1. Speakers off. Connect. If the page says it doesn't know the model, note the name it shows.
 2. Compare names, faders and mutes of the first and last strip of each kind.
 3. Move a fader at the desk: the page must follow without a reload. Then move it on the page. Then the same for a stereo input and an aux pair.
-4. TF: channel pan, Aux 9 and 10, and Sub/Mono. CL/QL: mic gain against the number on the desk, and a DCA assignment of a stereo input.
+4. TF: channel pan, Aux 9 and 10, Sub/Mono, and one send switched between before and after the fader. CL/QL: mic gain against the number on the desk, the socket shown above a channel, a link group, and a DCA assignment of a stereo input.
 5. Meters, then a scene with a number you know. Not scene 0.

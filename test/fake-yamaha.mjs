@@ -95,7 +95,11 @@ StInCh/ToMix/Pan 16 24 -63 63 0 rw
 StInCh/ToMix/PrePost 16 24 0 1 0 rw
 Mix/ToMtrx/Pan 24 8 -63 63 0 rw
 Mix/ToMtrx/PrePost 24 8 0 1 0 rw
-OutputChLink/Mix/Assign 24 1 0 17 0 r`;
+OutputChLink/Mix/Assign 24 1 0 17 0 r
+InputChLink/InCh/Assign 72 1 0 40 0 r
+InputChLink/StInCh/Assign 16 1 0 40 0 r
+InCh/Patch 72 1 0 8 DANTE r
+StInCh/Patch 16 1 0 8 FX5L r`;
 const TF = `
 InCh/Fader/Level 40 0 -32768 1000 -32768 rw
 InCh/Fader/On 40 0 0 1 1 rw
@@ -181,8 +185,8 @@ const SIZES = { CL1: [48, 24], CL3: [64, 24], CL5: [72, 24], QL1: [32, 16], QL5:
 function listed(model) {
   const all = {}, [inputs, mixes] = SIZES[model], tf = model.startsWith('TF');
   for (const row of (tf ? TF : CLQL).trim().split('\n')) {
-    const [path, x, y, low, high, start, can] = row.split(' '), name = /Label\/Name/.test(path), colour = /Color/.test(path);
-    const xs = /^(Cue\/)?InCh\//.test(path) ? inputs : /^((Cue|OutputChLink)\/)?Mix\//.test(path) ? mixes : +x, ys = /ToMix/.test(path) ? mixes : +y || 1;
+    const [path, x, y, low, high, start, can] = row.split(' '), name = /Label\/Name|Patch/.test(path), colour = /Color/.test(path);
+    const xs = /^((Cue|InputChLink)\/)?InCh\//.test(path) ? inputs : /^((Cue|OutputChLink)\/)?Mix\//.test(path) ? mixes : +x, ys = /ToMix/.test(path) ? mixes : +y || 1;
     for (let i = 0; i < xs; i++) for (let j = 0; j < ys; j++) {
       all[`MIXER:Current/${path} ${i} ${j}`] = { ...(name ? { v: `${start}${i + 1}`, longest: +high } : colour ? { v: start, words: tf ? DM7COLOURS.filter((c) => !/White|LightGreen/.test(c)) : DM3COLOURS } : { v: +start, range: [+low, +high] }), fixed: can === 'r' };
     }
@@ -207,7 +211,7 @@ export function parameters(model, unit = 1) {
   const sends = (kind, n, to, count) => {
     put(`${kind}/${to}/Level`, n, count, LEVEL, -32768);
     put(`${kind}/${to}/On`, n, count, SWITCH, 1);
-    put(`${kind}/${to}/PrePost`, n, count, SWITCH, 0);
+    put(`${kind}/${to}/PrePost`, n, count, SWITCH, +(to !== 'ToFx'));
     if (to !== 'ToFx') put(`${kind}/${to}/Pan`, n, count, PAN, 0);
   };
   const [mixes, matrices, halves] = small ? [6, 2, 2] : five ? [24, 12, 4] : [48, 12, 4];

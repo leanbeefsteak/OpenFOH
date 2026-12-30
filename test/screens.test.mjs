@@ -218,6 +218,20 @@ test('the strips on the screen are asked for before the solo switches, and the C
   assert.equal(page.ids.solo.hidden, true); // and what isn't known any more, as after offline mode, can't
 });
 
+test('a CL shows the socket of an input, and only the DM3 and TF let a send change between before and after the fader', () => {
+  connected('yamaha', 'CL5', () => ({ page: 'Mix' }));
+  const src = () => page.main.querySelector('.src').textContent;
+  assert.equal(src(), '–');
+  page.tell({ v: { '/ch/01/config/patch': 'DANTE1' } });
+  assert.equal(src(), 'DANTE1');
+  const taps = (model, send) => {
+    connected('yamaha', model, () => ({ page: 'Mix', strip: S.CH[0], stage: 'Sends' }));
+    page.tell({ v: { [send]: 1 } });
+    return page.main.querySelectorAll('button').filter((b) => b.textContent === 'Before fader').length;
+  };
+  assert.deepEqual([taps('CL5', '/ch/01/mix/01/pre'), taps('DM7', '/ch/01/mix/01/pre'), taps('DM3', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mono/01/pre')], [0, 0, 1, 1, 0]);
+});
+
 test('mute groups show the name they have on a CL, and a number everywhere else', () => {
   connected('yamaha', 'CL5', () => ({ page: 'Mix', layer: 'DCA' }));
   page.draw();
@@ -315,7 +329,7 @@ test('a preset is only offered a free place, and a copied cue keeps what it hold
   assert.deepEqual(said('set').flat().sort(), [['/-show/showfile/cue/001/midipara1', 42], ['/-show/showfile/cue/001/miditype', 1], ['/-show/showfile/cue/001/scene', 4]]);
 });
 
-for (const [family, model] of [['sq', 'SQ-5'], ['yamaha', 'DM7'], ['yamaha', 'DM3']]) test(`${model}: shows which inputs are linked, and gives nothing to press`, () => {
+for (const [family, model] of [['sq', 'SQ-5'], ['yamaha', 'DM7'], ['yamaha', 'DM3'], ['yamaha', 'CL5']]) test(`${model}: shows which inputs are linked, and gives nothing to press`, () => {
   connected(family, model, () => ({ page: 'Mix', strip: S.CH[0], stage: 'Config' }));
   const panel = () => page.main.querySelectorAll('.panel').find((p) => p.textContent.startsWith('Linked inputs'));
   page.tell({ v: Object.fromEntries(S.CH.map((c, i) => [S.linkedAt(c), i < 2 ? 3 : i === 2 ? 1 : 0])) });

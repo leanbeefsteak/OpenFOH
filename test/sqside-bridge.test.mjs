@@ -20,7 +20,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   const full = fakeSqSide({ host: FULL, full: true }), strange = fakeSqSide({ host: STRANGE, strange: true }), plus = fakeSqSide({ host: PLUS }), all = [desk, side, ...rest, full, strange, plus];
   side.rename(0, 'Kick'); side.rename(104, 'LR'); side.rename(72, 'hhs'); side.put(72, 'lf shape', 11);
   await Promise.all(all.map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--port', `${PORT}`]);
+  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of all) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

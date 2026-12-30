@@ -19,7 +19,7 @@ const near = (a, b, by = 0.1) => a === b || Math.abs(a - b) < by, db = (p, a) =>
 test('OpenFOH and a Qu stay in step', { timeout: 120000 }, async (t) => {
   const desk = fakeQu({ host: IP, channel: 5, rough: true }), audio = fakeQu({ host: AUDIO, channel: 16, law: 'audio' }), old = fakeQu({ host: OLD, old: true }), fourth = fakeQu({ host: FREE });
   await Promise.all([desk, audio, old, fourth].map((d) => d.ready));
-  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--port', `${PORT}`]);
+  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of [desk, audio, old, fourth]) d.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

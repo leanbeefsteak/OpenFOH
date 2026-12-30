@@ -107,7 +107,7 @@ OpenFOH asks for all of these states again every 4 seconds, so the clock can mov
 ## Documented, but not possible yet
 
 - **More of scenes.** There is no way to save or delete one, and the full list of names needs the description of the node (`?`), whose layout isn't given.
-- **Which DCA or mute group a strip is in.** It is kept in `tags`. `#D1` to `#D16` are for the DCAs, but how several tags are separated and what mute groups use isn't written.
+- **Which DCA or mute group a strip is in.** It is kept in `tags`. `#D1` to `#D16` are for the DCAs, but how several tags are separated and what mute groups use isn't written. The `dcamgrp` in a saved show is a single switch for the whole desk and not this (reported from the firmware's own data, not tried).
 - **`plink` and `pon`** of a send.
 - **Choosing a song.** `/play/$songs` gives only the first name, and the description of the node (`?`) isn't explained.
 - The spectrum, icons, and the Rack's `main/5..8`.

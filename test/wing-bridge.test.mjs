@@ -38,7 +38,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
   mixer.desk['/ch/20/clink'].v = 0; // this one shows its own name
   await Promise.all([mixer.ready, full.ready]);
   const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-  const server = spawn(exe, ['--no-open', '--port', `${PORT}`]);
+  const server = spawn(exe, ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); mixer.stop(); full.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);

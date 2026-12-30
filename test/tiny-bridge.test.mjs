@@ -14,7 +14,7 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
   const mixer = fakeTiny({ host: IP }), second = fakeTiny({ host: '127.0.0.6', name: 'Other' });
   await Promise.all([mixer.ready, second.ready]);
   const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-  const server = spawn(exe, ['--no-open', '--port', `${PORT}`]);
+  const server = spawn(exe, ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); mixer.stop(); second.stop(); });
   await new Promise((ready, fail) => {
     server.on('error', fail);
@@ -136,5 +136,10 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
     assert.equal(mixer.heard.length, before);
     page.send({ connect: '127.0.0.7' }); // nobody there
     await until(() => second.clients.size === 0, 'the second is let go');
+  });
+  await t.test('started with --local, no mixer elsewhere is tried and no address for phones is shown', async () => {
+    page.send({ connect: '192.0.2.1', family: 'tiny' }); // an address kept for examples
+    await until(() => /this computer only/.test(page.status.note), 'the reason');
+    assert.deepEqual([page.status.ip, page.status.url, page.status.online], [null, null, false]);
   });
 });
