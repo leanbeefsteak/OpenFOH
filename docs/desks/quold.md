@@ -179,16 +179,15 @@ What is shown and what isn't:
 | What | Why |
 |---|---|
 | Remote shutdown (5F) | Never sent. It switches the desk off, and only a person at the desk can switch it on again |
-| Tap tempo and link of a delay effect (48, 49) | The desk doesn't say which effect is loaded. In a reverb the same numbers may be something else. The document also doesn't say which CH they use |
-| The settings of an effect | Not in the document. Loading a preset goes over Qu-Pad's connection |
+| Tap tempo and link of a delay effect over MIDI (48, 49) | MIDI doesn't say which effect is loaded, and in a reverb the same numbers may be something else. Qu-Pad's connection does say it, so the delay's time, tap and link go there |
 | Spectrum (31 bands) | Known, but the page can't show it truthfully yet, see Meters |
-| Saving scenes | Not in the document, see Qu-Pad's connection. Scene names and stereo links are read there, and the ducker is set there |
+| The USB recorder | Qu-Pad's connection has it, but only for a client that says "I am Qu-Pad", and that can push another app off the desk. Not built |
 | Colours, output patching, talkback, monitor levels | Not in the document, and nobody has found them |
 | MIDI fader strips, MMC | For recording software, not for the mix |
 
 ## Qu-Pad's connection
 
-**Measured by A on a Qu-SB. OpenFOH reads four things there: which inputs are linked, the names of the scenes, the ducker of each input and the preset in each effect unit. It sets only the last two, and sends nothing else. No real desk has been tried with OpenFOH itself.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
+**Measured by A on a Qu-SB. OpenFOH reads four things there: which inputs are linked, the scenes, the ducker of each input and what is in each effect unit, with its settings. It can change all four, with the messages in this table and no others. No real desk has been tried with OpenFOH itself.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
 
 Two kinds of messages: `7F`, a type, the length in two bytes and the content; or `F7` and 8 bytes.
 
@@ -207,8 +206,28 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 | Ducker or insert | Byte 38. `F7 47 47 06 00 <input> 00 <0 insert, 1 ducker> 00` | measured, A |
 | Load an effect preset | `F7 11 11 09 00 <unit> 00 <preset>`, 0 to 82: the maker's presets in the desk's own order, from "ADT 2Trk Vox" to "Phaser Spatial". The list is in `src/desk/quoldside.rs`. The firmware has the same message (FW) | measured, A: 23 of them |
 | One setting of an effect | `F7 1A 1A 06 00 <unit> <setting> <value>` | measured, A |
-| Which effect is loaded | In the state at 11574 + 74 × unit (decimal): the preset's name, 20 bytes, then its settings. The byte before the name is the kind of effect | measured, A |
+| Which effect is loaded | In the state at 11574 + 74 × unit (decimal): the preset's name, 20 bytes, then 24 settings of two bytes each. The byte before the name is the kind of effect | measured, A |
 | Fader | `F7 04 04 07 04 <strip> 00 <value>`. 00 is input 1. The desk reports it with 0A instead of 07 | measured on one input of a Qu-16, C |
+
+**The settings of each kind of effect** (**measured**, A, on the Qu-SB's screen). The number is the setting's place in the message and in the state. The ends as the desk has them are in `src/desk/quoldside.rs`.
+
+| Kind | Effect | Settings |
+|---|---|---|
+| 2 | Classic reverb | 2 Pre delay (0 to 170 ms); 3 Decay (100 to 10000 ms); 4 HF decay (2000 to 20000 Hz); 5 HF slope (1 to 10); 0 LF cut (19.9 to 400 Hz); 1 HF cut (2000 to 20000 Hz); 6 Diffusion (0 to 20); 7 Size (1 to 10); 8 Shape (1 to 20); 9 Reflection detail (0 to 20); 10 Echo 1 (20 to 170 ms); 11 Echo 1 level (-40 to 0 dB); 12 Echo 2 (20 to 170 ms); 13 Echo 2 level (-40 to 0 dB); 14 Body diffusion (0 to 20); 15 Tail diffusion (0 to 20); 16 Mod depth (1 to 20); 17 Mod speed (1 to 20); 18 LF decay (-10 to 5); 19 LF crossover (20 to 1000 Hz); 20 Colour (-10 to 5); 21 Colour frequency (500 to 14999 Hz); 22 Reflection level (-40 to 0 dB); 23 Decay level (-40 to 0 dB) |
+| 3 | Hall reverb | 2 Pre delay (0 to 170 ms); 3 Decay (100 to 10000 ms); 4 HF decay (2000 to 20000 Hz); 5 HF slope (1 to 10); 0 LF cut (19.9 to 400 Hz); 1 HF cut (2000 to 20000 Hz); 6 Diffusion (0 to 20); 7 Size (1 to 10); 9 Reflection detail (0 to 20); 10 Echo 1 (20 to 170 ms); 11 Echo 1 level (-40 to 0 dB); 12 Echo 2 (20 to 170 ms); 13 Echo 2 level (-40 to 0 dB); 14 Body diffusion (0 to 20); 15 Tail diffusion (0 to 20); 16 Mod depth (1 to 20); 17 Mod speed (1 to 20); 18 LF decay (-10 to 5); 19 LF crossover (20 to 1000 Hz); 20 Colour (-10 to 5); 21 Colour frequency (500 to 14999 Hz); 22 Reflection level (-40 to 0 dB); 23 Decay level (-40 to 0 dB) |
+| 4 | EMT reverb | 2 Pre delay (0 to 170 ms); 3 Decay (400 to 4498 ms); 4 HF decay (2000 to 20000 Hz); 5 HF slope (1 to 10); 0 LF cut (19.9 to 400 Hz); 1 HF cut (2000 to 20000 Hz); 8 Decay delay (0 to 40 ms); 10 Echo 1 (20 to 170 ms); 11 Echo 1 level (-40 to 0 dB); 12 Echo 2 (20 to 170 ms); 13 Echo 2 level (-40 to 0 dB); 14 Body diffusion (0 to 20); 15 Tail diffusion (0 to 20); 16 Mod depth (1 to 20); 17 Mod speed (1 to 20); 18 LF decay (-10 to 5); 19 LF crossover (20 to 1000 Hz); 20 Colour (-10 to 5); 21 Colour frequency (500 to 14999 Hz); 22 Reflection level (-40 to 0 dB); 23 Decay level (-40 to 0 dB) |
+| 5 | Room reverb | 2 Pre delay (0 to 170 ms); 3 Decay (100 to 10000 ms); 4 HF decay (2000 to 20000 Hz); 5 HF slope (1 to 10); 0 LF cut (19.9 to 400 Hz); 1 HF cut (2000 to 20000 Hz); 6 Diffusion (0 to 20); 7 Size (1 to 10); 9 Reflection detail (0 to 20); 10 Echo 1 (20 to 170 ms); 11 Echo 1 level (-40 to 0 dB); 12 Echo 2 (20 to 170 ms); 13 Echo 2 level (-40 to 0 dB); 14 Body diffusion (0 to 20); 15 Tail diffusion (0 to 20); 16 Mod depth (1 to 20); 17 Mod speed (1 to 20); 18 LF decay (-10 to 5); 19 LF crossover (20 to 1000 Hz); 20 Colour (-10 to 5); 21 Colour frequency (500 to 14999 Hz); 22 Reflection level (-40 to 0 dB); 23 Decay level (-40 to 0 dB) |
+| 7 | Flanger | 0 LFO (Sine, Rect, Inv rect, Triangle, Manual); 1 Stereo split (Off, On); 2 Speed (1 to 20); 12 Manual (0 to 4); 3 Depth (1 to 20); 4 Stereo spread (Off, On); 5 Regenerate (1 to 20); 11 Emulation (Ambient, Vintage, Wild) |
+| 8 | Chorus | 0 LFO (Sine, Rect); 1 LFO stereo (Mono, Split); 2 Rate (1 to 20); 3 Depth (1 to 20); 4 Width (Mono, Wide); 5 Voices (Mono, Multi); 8 Pan speed (1 to 20); 9 Pan depth (-40 to -20 dB) |
+| 9 | ADT doubler | 6 Tracks (Double, Quad); 5 Separation (1 to 20); 3 Thickness (1 to 20); 4 Wide (Off, On); 7 Speed (1 to 20); 8 Depth (-40 to -20 dB) |
+| 10 | Delay | 5 Time (5 to 1360 ms); 7 Time right (5 to 1360 ms); 6 Link (Off, On); 8 Feedback (1 to 20); 9 Width (1 to 20); 4 Scatter (Off, On); 0 Low cut in (20 to 7999 Hz); 1 High cut in (400 to 20000 Hz); 2 Feedback frequency (1000 to 20000 Hz); 3 Feedback slope (1 to 10) |
+| 12 | Symphonic chorus | 2 Frequency (1 to 20); 3 Depth (1 to 20) |
+| 14 | Gated reverb | 1 Pattern (Classic, Panner, Powerbox); 5 Width (Mono, Stereo, Wide); 0 Pre delay (0 to 170 ms); 2 Attack (0 to 500 ms); 3 Hold (0 to 500 ms); 4 Release (0 to 500 ms); 6 Diffusion (0 to 10); 7 Low cut (19.9 to 5999 Hz); 8 High cut (400 to 20000 Hz) |
+| 16 | Phaser | 13 Phasing stages (2, 4, 6, 8, 10, 12); 12 Resonant stages (2, 4, 6, 8, 10, 12); 0 LFO (Sine, Rect, Inv rect, Triangle); 1 Stereo (Mono, Split); 2 Rate (1 to 20); 14 Depth (0 to 512); 15 Offset (3 to 360); 7 Mix resonance (1 to 20) |
+
+- A plain number has 16 steps for each unit, from 8000 (hex). A switch or a choice is 8000 or 8010 for its first place, and 16 more for each next one. A switch can hold more than its places, and then counts as the nearest.
+- Frequencies are 10699 + 15308 × log10(Hz / 20). Levels inside an effect start at −40 dB and have 256 steps for each dB.
+- With Link on, the delay uses the left time for both sides. Tap sets the left time.
 
 - **Levels** are 8000 + 256 × dB, as in the meters. C's own dB numbers for faders and meters don't fit that, its raw ones do.
 - **Times** of the ducker and the delay effect: 17877 + 5957 × log10(ms).
@@ -225,18 +244,19 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 - `7F 04 02 00 00 01` ("I am Qu-Pad") isn't needed for any of this, and can push another client out. Don't send it.
 - The places in the state are A's, on a Qu-SB with 1.97. Another model or firmware can differ, so before anything is shown or sent, the length and every value must be checked for being possible.
 
-**What it could bring here**, best first. The first four are built, the rest isn't.
+**What it brings here.** All of it is built, and only tried with a pretend desk.
 
 | | Verdict |
 |---|---|
 | Stereo links shown | **Built**, only tried with a pretend desk: MIDI can't tell them |
 | Scene names shown | **Built**, only tried with a pretend desk. Loading stays with MIDI |
 | Ducker | **Built**, only tried with a pretend desk. On single inputs only: ST1 to ST3 and linked pairs weren't tried by A, so the page doesn't offer it there. An input whose numbers are outside the limits shows no ducker |
-| Loading effect presets | **Built**, only tried with a pretend desk, on the Effects page, with a question first, because the unit's settings are lost. A unit that holds something else than one of the maker's presets, like one of the user's, shows as "Another effect". The effect's own settings are a larger job, each kind has others |
-| Making and breaking links | Later, with a warning about the copying |
-| Storing, naming and clearing scenes | Last, because of the unknown neighbour |
+| Loading effect presets | **Built**, only tried with a pretend desk, on the Effects page, with a question first, because the unit's settings are lost. A unit that holds something else than one of the maker's presets, like one of the user's, shows as "Another effect". A unit with one of the user's presets shows as its kind, "not one of the maker's presets" |
+| The settings of an effect, and tap tempo | **Built**. Each of the 11 kinds has its own settings. A setting is only sent for the kind that the state last showed in that unit. A kind that isn't in the table shows as "Another effect" with no settings |
+| Making and breaking links | **Built**, on an input's page, with a question first about the copying. Afterwards everything is read again. Only an odd input and the next one |
+| Storing, naming and clearing scenes | **Built**. Before each change the list is read and compared with what the page showed. A new name goes first, with the unknown bytes that the list had for that scene, and is checked in the list. Then the mix is stored. The list can't show if the mix went in, and the page says so. Only 06 and 08 are ever sent |
 
-It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`. The state and the names are read every 1.5 seconds. The desk takes up to 8 of them (**reported**, FW).
+It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`. The state and the names are read every 1.5 seconds. The desk only speaks there when it answers, so a change is still sent up to 3 seconds after its last word. The desk takes up to 8 of them (**reported**, FW).
 
 ## For the first person with a real one
 
@@ -248,3 +268,4 @@ It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`
 6. An input on dSNAKE: does the page name the right socket? Then patch it to another socket at the desk while connected: the page must show the new one before you touch 48 V. Only then try 48 V, with nothing plugged in.
 7. Load a scene from the page and from the desk.
 8. On a spare input, with the speakers off: does its ducker here show what the desk's screen shows? Change the depth here and look at the desk. Then load an effect preset into a unit nobody uses, and compare its name on the desk.
+9. After a backup of the show, in this order, and stop at the first thing that differs: change one setting of that effect here and compare it on the desk's screen. Link two spare inputs here and part them again. Name an empty scene from here, look at the desk's list, then store into it and load it. Delete it again.

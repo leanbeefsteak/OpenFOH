@@ -167,6 +167,12 @@ struct App {
     next_id: AtomicU64,
 }
 
+impl SideLink {
+    /// Heard a moment ago. A desk that is asked for its state as often as that only speaks to answer, so it gets the time between two questions on top.
+    fn alive(&self) -> bool {
+        self.heard.elapsed() <= if self.plan.look <= SIDE_DROPOUT { SIDE_DROPOUT + self.plan.look } else { SIDE_DROPOUT }
+    }
+}
 impl Mixer {
     fn enqueue(&mut self, addr: &str) {
         if self.queue.len() < MAX_QUEUE && self.desk.read(addr).is_some() && !self.pending.contains_key(addr) && self.queued.insert(addr.to_string()) {
@@ -246,7 +252,7 @@ impl Mixer {
     }
     /// Where a move for the second connection goes, if that is alive.
     fn to_side(&mut self) -> Option<To> {
-        let side = self.side.as_mut().filter(|s| s.known && s.heard.elapsed() <= SIDE_DROPOUT)?;
+        let side = self.side.as_mut().filter(|s| s.known && s.alive())?;
         side.moved = true;
         Some(To::Tcp(side.send.clone()))
     }
@@ -314,8 +320,8 @@ impl App {
         m.forget();
         m.read_all = true;
         m.ask_side();
-        if let Some(side) = m.side.as_ref().filter(|s| s.known && s.plan.scenes) {
-            let _ = side.send.send(sqside::SCENES.to_vec()); // the state doesn't have their names
+        if let Some(side) = m.side.as_ref().filter(|s| s.known && !s.plan.scenes.is_empty()) {
+            let _ = side.send.send(side.plan.scenes.to_vec()); // the state doesn't have their names
         }
         self.tell(Out::Text(json!({"reset": true}).to_string()));
     }
@@ -614,7 +620,7 @@ async fn side_stream(app: Arc<App>, id: u64, plan: &'static SidePlan, at: Socket
             tokio::select! {
                 got = messages.recv() => {
                     let Some(bytes) = got else { return drop(link.set_zero_linger()) };
-                    next.push(bytes);
+                    next.extend(side.out(bytes));
                 }
                 got = async { match &udp { Some(u) => u.recv_from(&mut levels).await, None => std::future::pending().await } } => {
                     let Ok((n, from)) = got else {
@@ -933,7 +939,7 @@ async fn edit_scene(app: &App, edit: &Edit) -> String {
     let id = {
         let mut m = app.lock();
         let ready = m.online && !m.loading && !m.is_stuck();
-        let Some(side) = m.side.as_mut().filter(|s| ready && s.plan.scenes && s.known && !s.editing && s.heard.elapsed() <= SIDE_DROPOUT) else { return NOT_READY.into() };
+        let Some(side) = m.side.as_mut().filter(|s| ready && !s.plan.scenes.is_empty() && s.known && !s.editing && s.alive()) else { return NOT_READY.into() };
         side.editing = true;
         side.id
     };
@@ -951,9 +957,17 @@ async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
         Some(now) if now != edit.old => return format!("Scene {n} on the desk isn’t what the page showed, so nothing was done. Look at the list and try again."),
         _ => {}
     }
+    let direct = app.lock().side.as_ref().is_some_and(|s| s.id == id && s.plan.direct.is_some());
+    // Such a desk only counts an empty scene as stored once it has a name, and after storing its list shows nothing new. So the name goes first, as the program that this comes from does it.
+    if direct && let Act::Save(name) = &edit.act && edit.old != *name {
+        let rename = Edit { act: Act::Rename(name.clone()), ..edit.clone() };
+        if !at_cursor(app, id, &rename).await || scene_after(app, id, n).await.as_ref() != Some(name) {
+            return format!("The desk didn’t take that name for scene {n}, so the mix wasn’t stored. Check the scene there.");
+        }
+    }
     // Loading goes by the desk's cursor whatever number it is given (seen on an SQ-6), so saving may too. Without the desk's word nothing is sent.
     if !at_cursor(app, id, edit).await {
-        return format!("The desk didn’t go to scene {n} in its list, so nothing was done.");
+        return if direct { format!("The desk can’t do that with scene {n}, so nothing was done.") } else { format!("The desk didn’t go to scene {n} in its list, so nothing was done.") };
     }
     let unsure = format!("The desk doesn’t say how that went. Check scene {n} on the desk.");
     let Some(now) = scene_after(app, id, n).await else { return unsure };
@@ -972,6 +986,8 @@ async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
                 }
             }
             match edit.old.as_str() {
+                // Named before it was stored, so the list can't tell if the mix went in.
+                "" if direct => format!("Sent. Scene {n} is now “{name}”, but the desk doesn’t say if it stored the mix, so check it there."),
                 "" => format!("Saved scene {n} “{name}”."),
                 old if old == name => format!("Sent. The desk doesn’t say if it replaced scene {n}, so check it there."),
                 // The rename works on its own, so the old mix may now have the new name.
@@ -986,7 +1002,11 @@ async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
 async fn at_cursor(app: &App, id: u64, edit: &Edit) -> bool {
     {
         let mut m = app.lock();
+        let ready = m.online && !m.loading;
         let Some(side) = m.side.as_mut().filter(|s| s.id == id) else { return false };
+        if let Some(direct) = side.plan.direct {
+            return ready && direct(edit).is_some_and(|bytes| side.send.send(bytes).is_ok());
+        }
         side.cursor = None;
         let _ = side.send.send(edit.select());
     }
@@ -1014,7 +1034,8 @@ async fn scene_name(app: &App, id: u64, n: usize) -> Option<String> {
     let addr = sqside::scene(n);
     {
         let mut m = app.lock();
-        m.side.as_ref().filter(|s| s.id == id)?.send.send(sqside::SCENES.to_vec()).ok()?;
+        let side = m.side.as_ref().filter(|s| s.id == id)?;
+        side.send.send(side.plan.scenes.to_vec()).ok()?;
         m.cache.remove(&addr);
     }
     for _ in 0..100 {

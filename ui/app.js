@@ -1541,7 +1541,7 @@ function nameEditor(what, i, longest, rename, remove) {
 function namedScenes(count, load, editable = 0) {
   const none = h('p', { class: 'dim' }, 'Reading the list…'), all = upTo(count);
   return card('Scenes', h('div', { class: 'stored' }, none, ...all.map((i) => {
-    const text = h('b'), { edit, close } = i > editable ? { edit: h('span', {}), close() {} } : nameEditor('scene', i, SCENE_NAME, (old, name) => command({ scene: ['rename', i, old, name] }, `Renaming scene ${i}…`),
+    const text = h('b'), { edit, close } = i > editable ? { edit: h('span', {}), close() {} } : nameEditor('scene', i, S.SNAPSHOTS.long ?? SCENE_NAME, (old, name) => command({ scene: ['rename', i, old, name] }, `Renaming scene ${i}…`),
       async (old) => { if (await sure(`Delete scene ${i} “${old}”? It is gone for good.`)) command({ scene: ['delete', i, old] }, `Deleting scene ${i}…`); });
     const line = h('div', { class: 'row', hidden: true }, h('span', {}, text), edit, h('button', { 'aria-label': `Load scene ${i}`, onclick: () => load(i, null, vals.get(sceneName(i))) }, 'Load'));
     bind(sceneName(i), (v) => {
@@ -1566,7 +1566,7 @@ function loadPage() {
     e.preventDefault();
     await load(+number.value, lists && list.value, names && vals.get(sceneName(+number.value)));
   } }, lists ? field('List', list) : null, field('Number', number), h('button', {}, 'Load scene')), h('p', { class: 'dim' }, note)),
-  edit ? saveWhole('scene', upTo(edit), SCENE_NAME, '', (n, name, old) => ({ scene: ['save', n, old, name] })) : null)));
+  edit ? saveWhole('scene', upTo(edit), S.SNAPSHOTS.long ?? SCENE_NAME, '', (n, name, old) => ({ scene: ['save', n, old, name] })) : null)));
 }
 /** For mixers with a plain list of snapshots of the whole mixer. Slots without a name are taken to be empty, because the X Air has no other sign. */
 /** Which parts of a snapshot are loaded. text() gives them as the mixer wants them, or says why that can't be. */

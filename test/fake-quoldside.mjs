@@ -1,5 +1,5 @@
 // The second connection of a pretend older Qu (TCP 51326), next to fake-quold.mjs. Written from docs/desks/quold.md, "Qu-Pad's connection", not from src/desk/quoldside.rs.
-// It only knows what OpenFOH may ask or set: the ducker of an input and the preset of an effect unit. Anything else is a mistake.
+// It only knows what OpenFOH may ask or set: the ducker of an input, the preset and the settings of an effect unit, linking two inputs, and storing, naming and clearing a scene. Anything else is a mistake.
 import dgram from 'node:dgram';
 import net from 'node:net';
 
@@ -12,9 +12,11 @@ export function fakeQuSide({ host = '127.0.0.1', port = 51326, size = 25888, clo
   const PLACE = { 6: [10, 1], 8: [12, 1], 9: [6, 2], 0x0a: [8, 2], 0x0b: [0, 2], 0x0c: [4, 2], 0x0d: [2, 2], 0x0e: [11, 1] };
   /** The few presets the tests load, by their number in the desk's list. */
   const PRESETS = { 2: 'ADT Classic', 20: 'Delay Vocal', 27: 'Empty Rack', 82: 'Phaser Spatial' }, units = ['Empty Rack', 'Hall 480', 'My own verb', 'ADT Classic'];
+  /** The kind of effect of each preset here and in each unit, and a unit's 24 settings of two bytes each. Loading a preset puts them all back. */
+  const KIND = { 2: 9, 20: 10, 27: 0, 82: 16 }, kinds = [0, 2, 2, 9], fresh = () => Array(24).fill(0x8010), settings = units.map(fresh);
   const frame = (kind, p) => Buffer.from([0x7f, kind, p.length & 255, p.length >> 8, ...p]);
   const me = {
-    closes, linked, scenes, duckers, units, changes: [], wrong: [], connections: 0, asked: 0, beats: 0, levels: 0,
+    closes, linked, scenes, duckers, units, kinds, settings, changes: [], stored: [], wrong: [], connections: 0, asked: 0, beats: 0, levels: 0,
     drop() { for (const c of clients) c.destroy(); },
     stop() { clearInterval(watch); me.drop(); server.close(); udp.close(); },
   };
@@ -22,7 +24,7 @@ export function fakeQuSide({ host = '127.0.0.1', port = 51326, size = 25888, clo
   const state = () => {
     const p = Buffer.alloc(size, 0x55);
     for (let i = 1; i <= 32; i++) { p[192 * i] = +linked.has(i - ((i + 1) % 2)); p.set(duckers[i - 1], 192 * i + 24); }
-    units.forEach((name, n) => { if (11574 + 74 * n + 20 <= size) { p.fill(0, 11574 + 74 * n, 11594 + 74 * n); p.write(name, 11574 + 74 * n, 'latin1'); } });
+    units.forEach((name, n) => { const at = 11574 + 74 * n; if (at + 68 <= size) { p[at - 1] = kinds[n]; p.fill(0, at, at + 20); p.write(name, at, 'latin1'); settings[n].forEach((word, i) => p.writeUInt16LE(word, at + 20 + 2 * i)); } });
     return p;
   };
   /** F7 and 8 bytes: two bytes that say what it is about, the setting, 0, which one, 0, and the value with its low byte first. */
@@ -30,7 +32,11 @@ export function fakeQuSide({ host = '127.0.0.1', port = 51326, size = 25888, clo
     const about = `${a},${b},${zero},${none}`;
     if (about === '68,68,0,0' && PLACE[setting] && which < 32) { const [at, bytes] = PLACE[setting]; duckers[which][at] = low; if (bytes === 2) duckers[which][at + 1] = high; else if (high) return false; }
     else if (about === '71,71,0,0' && setting === 6 && which < 32 && low < 2 && !high) duckers[which][14] = low;
-    else if (about === '17,17,0,0' && setting === 9 && which < 4 && PRESETS[low] && !high) units[which] = PRESETS[low];
+    else if (about === '17,17,0,0' && setting === 9 && which < 4 && PRESETS[low] && !high) { units[which] = PRESETS[low]; kinds[which] = KIND[low]; settings[which] = fresh(); }
+    // One setting of an effect: here the unit comes before the setting, and there is no empty byte between them.
+    else if (`${a},${b},${setting},${zero}` === '26,26,6,0' && which < 4 && none < 24) settings[which][none] = low + 256 * high;
+    // Store the mix in a scene (6) or clear it (8). A scene that was never named can't be stored here, so the name has to come first.
+    else if (about === '15,15,0,0' && which === 0 && low + 256 * high < 100 && (setting === 8 || (setting === 6 && scenes.has(low + 256 * high + 1)))) { if (setting === 8) scenes.delete(low + 256 * high + 1); else me.stored.push(low + 256 * high + 1); }
     else return false;
     return true;
   };
@@ -61,6 +67,12 @@ export function fakeQuSide({ host = '127.0.0.1', port = 51326, size = 25888, clo
         if (kind === 0 && len === 2 && !greeted) { greeted = true; me.levels = p[0] + 256 * p[1]; const own = udp.address().port; c.write(frame(0, [own & 255, own >> 8])); }
         else if (kind === 4 && greeted && p.join() === '2,0') { me.asked++; c.write(Buffer.from([0xf7, 4, 4, 0x0a, 0x7f, 0, 0x7f, 0xf7, 0])); c.write(frame(6, state())); }
         else if (kind === 4 && greeted && p.join() === '15,0') c.write(frame(0x16, list()));
+        // Name a scene with its whole record. The first 8 bytes have to be the ones that the list gave for it, and the name ends in zeros.
+        else if (kind === 0x17 && greeted && len === 40 && p.slice(0, 8).join() === list().slice(2 + 40 * (p[0] + 256 * p[1]), 10 + 40 * (p[0] + 256 * p[1])).join() && /^[ -~]{1,14}\0+$/.test(String.fromCharCode(...p.slice(8)))) {
+          scenes.set(p[0] + 256 * p[1] + 1, String.fromCharCode(...p.slice(8)).replace(/\0+$/, '')); me.changes.push([kind, ...p.slice(0, 8)]);
+        }
+        // Link an odd input with the next one, or part them. Both counted from 0, then on or off, three zeros and four FF.
+        else if (kind === 9 && greeted && len === 10 && p[0] % 2 === 0 && p[0] < 32 && p[1] === p[0] + 1 && p[2] < 2 && p.slice(3).join() === '0,0,0,255,255,255,255') { linked[p[2] ? 'add' : 'delete'](p[0] + 1); me.changes.push([kind, ...p]); }
         else me.wrong.push([kind, ...p]);
       }
     });

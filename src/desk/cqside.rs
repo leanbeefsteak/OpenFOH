@@ -15,7 +15,8 @@ pub static PLAN: SidePlan = SidePlan {
     // The mixer takes one app here. CQ-MixPad on a phone that sleeps for a moment must get its place back before we take it.
     again: Duration::from_secs(60),
     stated: |a| a != ANALYSER,
-    scenes: false,
+    scenes: &[],
+    direct: None,
     full: NOBODY,
     strange: "This mixer keeps its settings in an order that OpenFOH doesn’t know, probably because of its firmware. Names, preamps, EQ, dynamics, meters and everything else but the mix stay empty. The mix works.",
     silent: NOBODY,

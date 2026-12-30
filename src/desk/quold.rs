@@ -272,7 +272,7 @@ impl Desk for Quold {
     }
     /// Not links, but the same holds: another preamp, or levels that a group only has in mix mode. So everything is read again.
     fn is_link(&self, addr: &str) -> bool {
-        ["/config/usb", "/config/rack", "/config/amp", "/config/mode"].iter().any(|end| addr.ends_with(end))
+        ["/config/usb", "/config/rack", "/config/amp", "/config/mode"].iter().any(|end| addr.ends_with(end)) || addr.starts_with("/config/chlink/")
     }
     fn longest_name(&self) -> usize {
         8

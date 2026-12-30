@@ -24,7 +24,7 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
     server.on('exit', () => fail(new Error('OpenFOH did not start. Is another one running?')));
     server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
   });
-  const page = { v: {}, status: {}, stamp: 0, resets: 0 }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+  const page = { v: {}, status: {}, stamp: 0, resets: 0, said: [] }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
   const send = (o) => ws.send(JSON.stringify(o));
   ws.onmessage = ({ data }) => {
     if (typeof data !== 'string') return;
@@ -32,6 +32,7 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
     if (m.t !== undefined) page.stamp = m.t;
     if (m.status) page.status = m.status;
     if (m.reset) page.resets++;
+    if (m.say) page.said.push(m.say);
     if (m.reset || m.status?.online) { page.v = {}; send({ get: WATCH }); }
     Object.assign(page.v, m.v);
   };
@@ -50,7 +51,7 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
     side.linked.add(1); side.linked.delete(3); side.scenes.delete(2); side.scenes.set(1, 'Opening');
     await until(() => links().join() === '1,1,0,0' && names().join() === 'Opening,,No name', () => `${links()} ${names()}`, 5000);
     await sleep(8000); // longer than the desk waits for a sign of life
-    assert.deepEqual([side.connections, side.wrong, page.resets], [1, [], resets]);
+    assert.deepEqual([side.connections, side.wrong, page.resets], [1, [], resets + 1]); // a link made at the desk copies one input over the other, so everything is read again
     assert.ok(side.beats >= 8 && side.asked < 14, `${side.beats} ${side.asked}`);
   });
   await t.test('the ducker and the effect presets show, and can be set', async () => {
@@ -72,17 +73,67 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => near(thr, 0.5), 'the ducker again', 6000);
     assert.deepEqual([side.wrong, desk.strays], [[], []]);
   });
+  await t.test('the settings of an effect follow the kind that is loaded', async () => {
+    // Unit 3 got a delay above. 5 is its left time, 6 its link and 8 its feedback. Unit 2 is a classic reverb, where 5 is the slope of the highs.
+    const [time, link, feedback, slope, wrong] = ['/fx/3/par/10/05', '/fx/3/par/10/06', '/fx/3/par/10/08', '/fx/2/par/2/05', '/fx/3/par/2/05'], { length } = side.changes;
+    send({ get: [time, link, feedback, slope, wrong] });
+    await until(() => [time, link, feedback, slope].every((a) => page.v[a] !== undefined), 'the settings', 6000);
+    assert.deepEqual([page.v[link], page.v[feedback], page.v[slope], page.v[wrong]], [1, 0, 0, undefined]); // 8010 is on for a switch, and the low end of these two knobs
+    send({ set: [[time, 1], [link, 0], [feedback, 0.5], [slope, 1], [wrong, 0.5]], t: page.stamp });
+    await until(() => side.changes.length >= length + 4, 'four changes');
+    // The longest time is 8EBF, a switch that is off 8000, half of 8010 to 8140 is 80A8, and the reverb's slope ends at 80A0. A setting of a kind that isn't loaded is never sent.
+    assert.deepEqual(side.changes.slice(length), [[26, 26, 6, 0, 2, 5, 0xbf, 0x8e], [26, 26, 6, 0, 2, 6, 0x00, 0x80], [26, 26, 6, 0, 2, 8, 0xa8, 0x80], [26, 26, 6, 0, 1, 5, 0xa0, 0x80]]);
+    // Another effect in the unit: the delay's settings go, the new one's come.
+    side.units[2] = 'Phaser Spatial'; side.kinds[2] = 16; side.settings[2][13] = 0x8030;
+    send({ get: ['/fx/3/par/16/13'] });
+    await until(() => page.v['/fx/3/par/16/13'] === 2 && page.v[UNITS[2]] === 82, () => `${page.v['/fx/3/par/16/13']} ${page.v[UNITS[2]]}`, 6000);
+    send({ set: [[time, 0.5]], t: page.stamp });
+    await sleep(1000);
+    assert.deepEqual([side.changes.length, side.wrong], [length + 4, []]);
+  });
   await t.test('what the desk may not understand is never sent', async () => {
     const { length } = side.changes;
     send({ set: [[UNITS[0], 83], [UNITS[0], 84], [UNITS[0], -1], [DUCK[3], 75], [DUCK[3], 85], [DUCK[0], 2], ['/ch/33/duck/on', 1], ['/st/01/duck/on', 1], ['/fx/5/type', 1]], t: page.stamp });
     await sleep(2500);
     assert.deepEqual([side.changes.slice(length), side.wrong, page.v[UNITS[0]], page.v[DUCK[3]]], [[], [], 82, 47]);
   });
-  await t.test('links and scenes can’t be changed', async () => {
+  await t.test('two inputs can be linked and parted', async () => {
+    const [first, second] = ['/config/chlink/1-2', '/config/chlink/3-4'], { length } = side.changes;
+    send({ get: [first, second, '/config/chlink/2-3'] });
+    await until(() => page.v[first] === 1 && page.v[second] === 0, 'the switches', 6000);
+    await sleep(1600); // a change long after the page asked: the desk only speaks when it answers, every second and a half
+    send({ set: [[second, 1], ['/config/chlink/2-3', 1]], t: page.stamp });
+    await until(() => links().join() === '1,1,2,2' && page.v[second] === 1, () => links().join(), 8000);
+    send({ set: [[second, 0]], t: page.stamp });
+    await until(() => links().join() === '1,1,0,0' && page.v[second] === 0, () => links().join(), 8000);
+    assert.deepEqual([side.changes.slice(length), side.wrong], [[[9, 2, 3, 1, 0, 0, 0, 255, 255, 255, 255], [9, 2, 3, 0, 0, 0, 0, 255, 255, 255, 255]], []]);
+  });
+  await t.test('a scene can be stored, named and cleared', async () => {
+    const done = async (...scene) => { const n = page.said.length; send({ scene, t: page.stamp }); await until(() => page.said.length > n, `an answer to ${scene}`, 8000); return page.said.at(-1); };
+    const { length } = side.changes, five = '/-snap/05/name', head = (n, stored) => [0x17, n - 1, 0, stored, 0x55, 0x55, 0x55, 0x55, 0x55];
+    send({ get: [five] });
+    // An empty scene gets its name first, with the bytes that the list had for it, and only then the mix.
+    assert.match(await done('save', 5, '', 'Song one'), /^Sent\. Scene 5 is now “Song one”/);
+    assert.deepEqual([side.changes.slice(length), side.stored, side.scenes.get(5)], [[head(5, 0), [15, 15, 6, 0, 0, 0, 4, 0]], [5], 'Song one']);
+    await until(() => page.v[five] === 'Song one', 'the new name on the page', 6000);
+    // Over the same name only the mix goes.
+    assert.match(await done('save', 5, 'Song one', 'Song one'), /^Sent\./);
+    assert.deepEqual([side.changes.slice(length + 2), side.stored], [[[15, 15, 6, 0, 0, 0, 4, 0]], [5, 5]]);
+    assert.equal(await done('rename', 5, 'Song one', 'Song two'), 'Scene 5 is now “Song two”.');
+    assert.deepEqual([side.changes.slice(length + 3), side.scenes.get(5)], [[head(5, 1)], 'Song two']);
+    assert.equal(await done('delete', 5, 'Song two'), 'Deleted scene 5.');
+    assert.deepEqual([side.changes.slice(length + 4), side.scenes.has(5)], [[[15, 15, 8, 0, 0, 0, 4, 0]], false]);
+    // Not what the page showed, a name that is too long for this desk, and a scene that it doesn't have: nothing goes out.
+    assert.match(await done('delete', 1, 'Closing'), /isn’t what the page showed/);
+    assert.match(await done('save', 6, '', 'Fifteen letters'), /didn’t take that name/);
+    assert.match(await done('rename', 1, 'Opening', 'Fifteen letters'), /can’t do that/);
+    assert.match(await done('save', 101, '', 'x'), /./);
+    assert.deepEqual([side.changes.length, side.wrong, side.scenes.get(1), side.scenes.has(6)], [length + 5, [], 'Opening', false]);
+  });
+  await t.test('the pair’s number and a scene’s name can’t be set like a fader', async () => {
     send({ set: [[LINKS[0], 0], [SCENES[0], 'x']], t: page.stamp });
-    send({ scene: ['save', 5, '', 'x'] }); send({ scene: ['delete', 1, 'Opening'] });
     await sleep(2500);
-    assert.deepEqual([side.wrong, desk.heard, desk.strays, links()], [[], [], [], [1, 1, 0, 0]]);
+    assert.deepEqual([side.wrong, desk.heard, desk.strays, links(), side.scenes.get(1)], [[], [], [], [1, 1, 0, 0], 'Opening']);
   });
   await t.test('after a scene everything is read again', async () => {
     side.linked.clear();

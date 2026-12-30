@@ -1,11 +1,17 @@
 //! The second connection of an older Allen & Heath Qu, on TCP port 51326, the one that Qu-Pad uses. Only what MIDI can't do goes there: which inputs are linked and the names of the scenes are read, and the ducker of an input and the preset of an effect unit are read and set. Nothing else is ever sent.
 //! Allen & Heath publishes nothing about it. The facts were measured on a Qu-SB by frnno967/qu-sb-remote: see docs/desks/quold.md, "Qu-Pad's connection". The pretend desk is test/fake-quoldside.mjs.
 
-use super::{SidePlan, Val, sqside::Said};
+use super::{
+    SidePlan, Val,
+    sqside::{Act, Edit, Said},
+};
 use std::time::Duration;
 
 /// The whole state (02) and the list of scenes (0F). It changes nothing.
 const ASK: [u8; 12] = [0x7f, 4, 2, 0, 2, 0, 0x7f, 4, 2, 0, 0x0f, 0];
+/// The second half of that: only the scenes.
+const LIST: [u8; 6] = [0x7f, 4, 2, 0, 0x0f, 0];
+const SCENE_NAME: usize = 14;
 pub static PLAN: SidePlan = SidePlan {
     new: |port| Box::new(Side { port, ..Side::default() }),
     ask: &ASK,
@@ -14,7 +20,8 @@ pub static PLAN: SidePlan = SidePlan {
     // The desk takes several apps, so there is no place to leave free for long.
     again: Duration::from_secs(10),
     stated: |a| !a.starts_with("/-snap/"),
-    scenes: false,
+    scenes: &LIST,
+    direct: Some(edit),
     full: SILENT,
     strange: "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its model or firmware. So linked inputs, the ducker, effect presets and the names of scenes aren’t there. Everything else works.",
     silent: SILENT,
@@ -44,6 +51,43 @@ const PRESETS: [&str; 83] = [
     "Slap Verb", "SymphonicVox", "SymphonyStrngs", "Gate Echo", "Gate RevPan", "Gate Short", "Gated Big Pan", "Gated Drum Big", "Gated Drums Sml", "Gated Kick", "Gated Rev", "Gated Snare", "Gated Vocal", "Phaser Classic",
     "Phaser Manual", "Phaser Spatial",
 ];
+
+/// One setting of an effect: its number in the message and in the unit's record, the lowest and highest value, and how many choices it has if it is a switch (16 apart).
+type Control = (u8, u16, u16, u8);
+/// By the kind of effect, which is the byte before the unit's name: 2 to 5 are the reverbs (classic, hall, EMT, room), then flanger, chorus, ADT, delay, symphonic chorus, gated reverb and phaser.
+/// What each one is called and counts in is in ui/quold.js. Here a knob is only a place between its two ends.
+const EFFECTS: [(u8, &[Control]); 11] = [
+    (2, &[(2, 0x8000, 0x8AA0, 0), (3, 0x745E, 0xA2E9, 0), (4, 0xA162, 0xDD2E, 0), (5, 0x8010, 0x80A0, 0), (0, 0x29AA, 0x7797, 0), (1, 0xA162, 0xDD2E, 0), (6, 0x8000, 0x8140, 0), (7, 0x8010, 0x80A0, 0), (8, 0x8010, 0x8140, 0), (9, 0x8000, 0x8140, 0), (10, 0x8140, 0x8AA0, 0), (11, 0x5800, 0x8000, 0), (12, 0x8140, 0x8AA0, 0), (13, 0x5800, 0x8000, 0), (14, 0x8000, 0x8140, 0), (15, 0x8000, 0x8140, 0), (16, 0x8010, 0x8140, 0), (17, 0x8010, 0x8140, 0), (18, 0x7F60, 0x8050, 0), (19, 0x29CB, 0x8F63, 0), (20, 0x7F60, 0x8050, 0), (21, 0x7D62, 0xD5B5, 0), (22, 0x5800, 0x8000, 0), (23, 0x5800, 0x8000, 0)]),
+    (3, &[(2, 0x8000, 0x8AA0, 0), (3, 0x745E, 0xA2E9, 0), (4, 0xA162, 0xDD2E, 0), (5, 0x8010, 0x80A0, 0), (0, 0x29AA, 0x7797, 0), (1, 0xA162, 0xDD2E, 0), (6, 0x8000, 0x8140, 0), (7, 0x8010, 0x80A0, 0), (9, 0x8000, 0x8140, 0), (10, 0x8140, 0x8AA0, 0), (11, 0x5800, 0x8000, 0), (12, 0x8140, 0x8AA0, 0), (13, 0x5800, 0x8000, 0), (14, 0x8000, 0x8140, 0), (15, 0x8000, 0x8140, 0), (16, 0x8010, 0x8140, 0), (17, 0x8010, 0x8140, 0), (18, 0x7F60, 0x8050, 0), (19, 0x29CB, 0x8F63, 0), (20, 0x7F60, 0x8050, 0), (21, 0x7D62, 0xD5B5, 0), (22, 0x5800, 0x8000, 0), (23, 0x5800, 0x8000, 0)]),
+    (4, &[(2, 0x8000, 0x8AA0, 0), (3, 0x8260, 0x9AD6, 0), (4, 0xA162, 0xDD2E, 0), (5, 0x8010, 0x80A0, 0), (0, 0x29AA, 0x7797, 0), (1, 0xA162, 0xDD2E, 0), (8, 0x8000, 0x8280, 0), (10, 0x8140, 0x8AA0, 0), (11, 0x5800, 0x8000, 0), (12, 0x8140, 0x8AA0, 0), (13, 0x5800, 0x8000, 0), (14, 0x8000, 0x8140, 0), (15, 0x8000, 0x8140, 0), (16, 0x8010, 0x8140, 0), (17, 0x8010, 0x8140, 0), (18, 0x7F60, 0x8050, 0), (19, 0x29CB, 0x8F63, 0), (20, 0x7F60, 0x8050, 0), (21, 0x7D62, 0xD5B5, 0), (22, 0x5800, 0x8000, 0), (23, 0x5800, 0x8000, 0)]),
+    (5, &[(2, 0x8000, 0x8AA0, 0), (3, 0x745E, 0xA2E9, 0), (4, 0xA162, 0xDD2E, 0), (5, 0x8010, 0x80A0, 0), (0, 0x29AA, 0x7797, 0), (1, 0xA162, 0xDD2E, 0), (6, 0x8000, 0x8140, 0), (7, 0x8010, 0x80A0, 0), (9, 0x8000, 0x8140, 0), (10, 0x8140, 0x8AA0, 0), (11, 0x5800, 0x8000, 0), (12, 0x8140, 0x8AA0, 0), (13, 0x5800, 0x8000, 0), (14, 0x8000, 0x8140, 0), (15, 0x8000, 0x8140, 0), (16, 0x8010, 0x8140, 0), (17, 0x8010, 0x8140, 0), (18, 0x7F60, 0x8050, 0), (19, 0x29CB, 0x8F63, 0), (20, 0x7F60, 0x8050, 0), (21, 0x7D62, 0xD5B5, 0), (22, 0x5800, 0x8000, 0), (23, 0x5800, 0x8000, 0)]),
+    (7, &[(0, 0x8000, 0, 5), (1, 0x8000, 0, 2), (2, 0x8010, 0x8140, 0), (12, 0, 256, 0), (3, 0x8010, 0x8140, 0), (4, 0x8000, 0, 2), (5, 0x8010, 0x8140, 0), (11, 0x8010, 0, 3)]),
+    (8, &[(0, 0x8000, 0, 2), (1, 0x8000, 0, 2), (2, 0x8010, 0x8140, 0), (3, 0x8010, 0x8140, 0), (4, 0x8000, 0, 2), (5, 0x8000, 0, 2), (8, 0x8010, 0x8140, 0), (9, 0x8000, 0x9400, 0)]),
+    (9, &[(6, 0x8000, 0, 2), (5, 0x8010, 0x8140, 0), (3, 0x8010, 0x8140, 0), (4, 0x8000, 0, 2), (7, 0x8010, 0x8140, 0), (8, 0x8000, 0x9400, 0)]),
+    (10, &[(5, 0x5616, 0x8EBF, 0), (7, 0x5616, 0x8EBF, 0), (6, 0x8000, 0, 2), (8, 0x8010, 0x8140, 0), (9, 0x8010, 0x8140, 0), (4, 0x8000, 0, 2), (0, 0x29CB, 0xC562, 0), (1, 0x7797, 0xDD2E, 0), (2, 0x8F63, 0xDD2E, 0), (3, 0x8010, 0x80A0, 0)]),
+    (12, &[(2, 0x8010, 0x8140, 0), (3, 0x8010, 0x8140, 0)]),
+    (14, &[(1, 0x8000, 0, 3), (5, 0x8000, 0, 3), (0, 0x8000, 0x8AA0, 0), (2, 0x8000, 0x9F40, 0), (3, 0x8000, 0x9F40, 0), (4, 0x8000, 0x9F40, 0), (6, 0x8000, 0x80A0, 0), (7, 0x29AA, 0xBDE9, 0), (8, 0x7797, 0xDD2E, 0)]),
+    (16, &[(13, 0x8010, 0, 6), (12, 0x8010, 0, 6), (0, 0x8000, 0, 4), (1, 0x8000, 0, 2), (2, 0x8010, 0x8140, 0), (14, 0x8000, 0xA000, 0), (15, 0x8030, 0x9680, 0), (7, 0x8010, 0x8140, 0)]),
+];
+/// A knob or switch that the desk has outside its limits is shown at the nearest end, as the program this comes from does: a switch can hold more than its two places.
+fn control_read((_, low, high, choices): Control, word: u16) -> Val {
+    let over = f32::from(word) - f32::from(low);
+    if choices > 0 { Val::Int((over / 16.).round().clamp(0., f32::from(choices - 1)) as i32) } else { Val::Float((over / f32::from(high - low)).clamp(0., 1.)) }
+}
+fn control_write((_, low, high, choices): Control, v: &Val) -> Option<u16> {
+    match v {
+        Val::Int(n) if (0..i32::from(choices)).contains(n) => Some(low + 16 * *n as u16),
+        Val::Float(n) if choices == 0 && (0. ..=1.).contains(n) => Some(low + (n * f32::from(high - low)).round() as u16),
+        _ => None,
+    }
+}
+/// "/fx/3/par/10/05" gives unit 3 and setting 5 of a delay.
+fn control(addr: &str) -> Option<(usize, u8, Control)> {
+    let mut parts = addr.strip_prefix("/fx/")?.split('/');
+    let (n, "par", kind, slot, None) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()) else { return None };
+    let (n, kind, slot) = (n.parse::<usize>().ok().filter(|i| (1..=UNITS).contains(i) && n.len() == 1)?, kind.parse::<u8>().ok().filter(|k| k.to_string() == kind)?, slot.parse::<u8>().ok().filter(|s| format!("{s:02}") == slot)?);
+    Some((n, kind, *EFFECTS.iter().find(|(k, _)| *k == kind)?.1.iter().find(|c| c.0 == slot)?))
+}
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -97,6 +141,12 @@ fn ducker(addr: &str) -> Option<(usize, &'static (&'static str, usize, [u8; 2], 
     let i = n.parse::<usize>().ok().filter(|i| (1..=INPUTS).contains(i) && format!("{i:02}") == n)?;
     Some((i, DUCKER.iter().find(|d| d.0 == name)?))
 }
+/// "/config/chlink/3-4" gives 2, the first of the two inputs counted from 0. Only an odd input and the next one can be a pair.
+fn pair(addr: &str) -> Option<u8> {
+    let (a, b) = addr.strip_prefix("/config/chlink/")?.split_once('-')?;
+    let n = a.parse::<usize>().ok().filter(|n| n % 2 == 1 && *n < INPUTS && format!("{n}-{}", n + 1) == format!("{a}-{b}"))?;
+    Some(n as u8 - 1)
+}
 /// "/fx/3/type" gives unit 3.
 fn unit(addr: &str) -> Option<usize> {
     let n = addr.strip_prefix("/fx/")?.strip_suffix("/type")?;
@@ -107,12 +157,38 @@ pub fn has(addr: &str) -> bool {
     (1..=INPUTS).contains(&number("/ch/", "/config/linked")) || (1..=SCENES).contains(&number("/-snap/", "/name")) || writable(addr)
 }
 pub fn writable(addr: &str) -> bool {
-    ducker(addr).is_some() || unit(addr).is_some()
+    ducker(addr).is_some() || unit(addr).is_some() || control(addr).is_some() || pair(addr).is_some()
+}
+/// Stores the mix in a scene, clears a scene or names one. The desk answers none of them, so the list is read to see how it went.
+/// Next to the numbers for storing and clearing is one that sets the whole mix back, so no other number may ever be sent here.
+fn edit(e: &Edit) -> Option<Vec<u8>> {
+    let n = u16::try_from(e.scene.checked_sub(1)?).ok().filter(|n| usize::from(*n) < SCENES)?.to_le_bytes();
+    let command = |what| vec![0xf7, 0x0f, 0x0f, what, 0, 0, 0, n[0], n[1]];
+    Some(match &e.act {
+        Act::Save(_) => command(0x06),
+        Act::Delete => command(0x08),
+        // The record: its number, six bytes that `Side::out` fills in, and the name.
+        Act::Rename(name) if name.len() <= SCENE_NAME => {
+            let mut m = [&[0x7f, 0x17, SCENE as u8, 0, n[0], n[1], 0, 0, 0, 0, 0, 0][..], name.as_bytes()].concat();
+            m.resize(4 + SCENE, 0);
+            m
+        }
+        Act::Rename(_) => return None,
+    })
 }
 /// Every message is F7 and 8 bytes, and gets no answer: the state tells how it went.
 pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
     if let (Some(n), Val::Int(preset @ 0..=82)) = (unit(addr), v) {
         return vec![vec![0xf7, 0x11, 0x11, 0x09, 0, n as u8 - 1, 0, *preset as u8, 0]];
+    }
+    if let Some(first) = pair(addr) {
+        // Not an F7 message like the rest: one with a length, as the desk's own are.
+        let Val::Int(on @ 0..=1) = v else { return vec![] };
+        return vec![vec![0x7f, 0x09, 10, 0, first, first + 1, *on as u8, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]];
+    }
+    if let Some((n, _, c)) = control(addr) {
+        // Only what the state last said is there can be set, so this is the kind of effect that the unit had a moment ago.
+        return control_write(c, v).map(|word| vec![0xf7, 0x1a, 0x1a, 0x06, 0, n as u8 - 1, c.0, word as u8, (word >> 8) as u8]).into_iter().collect();
     }
     let Some((value, (i, (_, _, start, _)))) = ducker(addr).and_then(|d| Some((d.1.3.write(v)?, d))) else { return vec![] };
     let [low, high] = value.to_le_bytes();
@@ -125,6 +201,8 @@ struct Side {
     port: u16,
     theirs: u16,
     rest: Vec<u8>,
+    /// The scenes as the desk last listed them.
+    list: Vec<u8>,
 }
 impl super::Side for Side {
     fn open(&self) -> Vec<u8> {
@@ -132,6 +210,14 @@ impl super::Side for Side {
     }
     fn alive(&mut self) -> (Vec<u8>, Option<(u16, Vec<u8>)>) {
         (vec![], Some((self.theirs, vec![0x7f, 0x25, 0, 0])))
+    }
+    /// A scene is named with its whole record, and that starts with bytes that nobody knows. So they go back as the desk last told them.
+    fn out(&self, mut bytes: Vec<u8>) -> Option<Vec<u8>> {
+        if bytes.starts_with(&[0x7f, 0x17]) {
+            let n = usize::from(u16::from_le_bytes([*bytes.get(4)?, *bytes.get(5)?]));
+            bytes.get_mut(4..12)?.copy_from_slice(self.list.chunks(SCENE).nth(n)?.get(..8)?);
+        }
+        Some(bytes)
     }
     fn meters(&self, _packet: &[u8], _on: &dyn Fn(&str) -> bool) -> Vec<Said> {
         vec![] // MIDI has them too
@@ -159,7 +245,11 @@ impl super::Side for Side {
                     said.push(Said::Reply(ASK.to_vec()));
                 }
                 (0x06, _) => said.push(Said::State(state(p))),
-                (0x16, [1, 0, list @ ..]) => said.extend(names(list)),
+                (0x16, [1, 0, list @ ..]) => {
+                    let names = names(list);
+                    self.list = if names.is_some() { list.to_vec() } else { vec![] };
+                    said.extend(names);
+                }
                 _ => {}
             }
             b = &b[head + len..];
@@ -170,6 +260,8 @@ impl super::Side for Side {
 }
 fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
     let mut all = links(p)?;
+    let switches: Vec<_> = all.chunks(2).enumerate().map(|(i, two)| (format!("/config/chlink/{}-{}", 2 * i + 1, 2 * i + 2), Val::Int(i32::from(two[0].1 != Val::Int(0))))).collect();
+    all.extend(switches);
     for (i, r) in p.chunks(RECORD).skip(1).take(INPUTS).enumerate() {
         // All of an input's ducker or nothing: one impossible value means that the others can't be trusted either.
         let own: Option<Vec<_>> = DUCKER.iter().map(|(name, at, _, kind)| Some((format!("/ch/{:02}/duck/{name}", i + 1), kind.read(&r[*at..])?))).collect();
@@ -178,9 +270,14 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
     for n in 0..UNITS {
         let name = &p[UNIT_AT + UNIT * n..][..20];
         let name = &name[..name.iter().position(|c| *c == 0).unwrap_or(20)];
-        // One more than the list has: something that isn't one of the maker's, like a preset of the user's.
-        let preset = PRESETS.iter().position(|p| p.as_bytes() == name).unwrap_or(PRESETS.len());
+        let kind = EFFECTS.iter().position(|(k, _)| *k == p[UNIT_AT + UNIT * n - 1]);
+        // After the list: something that isn't one of the maker's, like a preset of the user's. First one for each kind of effect, then one for a kind we don't know.
+        let preset = PRESETS.iter().position(|p| p.as_bytes() == name).unwrap_or(PRESETS.len() + kind.unwrap_or(EFFECTS.len()));
         all.push((format!("/fx/{}/type", n + 1), Val::Int(preset as i32)));
+        for c in kind.map_or(&[][..], |k| EFFECTS[k].1) {
+            let at = UNIT_AT + UNIT * n + 20 + 2 * usize::from(c.0);
+            all.push((format!("/fx/{}/par/{}/{:02}", n + 1, EFFECTS[kind.unwrap()].0, c.0), control_read(*c, u16::from_le_bytes([p[at], p[at + 1]]))));
+        }
     }
     Some(all)
 }
@@ -230,6 +327,25 @@ mod tests {
     }
 
     #[test]
+    fn a_scene_is_stored_cleared_and_named() {
+        let of = |scene, act| edit(&Edit { scene, old: String::new(), act });
+        assert_eq!(of(1, Act::Save("x".into())), Some(vec![0xf7, 0x0f, 0x0f, 0x06, 0, 0, 0, 0, 0]));
+        assert_eq!(of(100, Act::Delete), Some(vec![0xf7, 0x0f, 0x0f, 0x08, 0, 0, 0, 99, 0]));
+        assert_eq!([of(0, Act::Delete), of(101, Act::Delete), of(3, Act::Rename("Fifteen letters".into()))], [None, None, None]);
+        let name = of(3, Act::Rename("Fourteen chars".into())).unwrap();
+        assert_eq!((name.len(), &name[..12], &name[12..26], &name[26..]), (44, &[0x7f, 0x17, 40, 0, 2, 0, 0, 0, 0, 0, 0, 0][..], &b"Fourteen chars"[..], &[0u8; 18][..]));
+        // The bytes that nobody knows come from the list, and without a list the name isn't sent. Everything else goes out as it is.
+        let mut s = Side::default();
+        assert_eq!((s.out(name.clone()), s.out(vec![0xf7, 1, 2])), (None, Some(vec![0xf7, 1, 2])));
+        let mut list = scenes(&[(3, "Old")]);
+        list[2 + 2 * SCENE + 3..][..5].copy_from_slice(&[9, 8, 7, 6, 5]);
+        s.decode(&long(0x16, &list)).unwrap();
+        assert_eq!(s.out(name).unwrap()[4..12], [2, 0, 1, 9, 8, 7, 6, 5]);
+        // A list that isn't one is forgotten, not kept from before.
+        s.decode(&long(0x16, &[1, 0, 1])).unwrap();
+        assert_eq!(s.out(of(3, Act::Rename("x".into())).unwrap()), None);
+    }
+    #[test]
     fn opens_and_reads_in_any_pieces() {
         let side = || Side { port: 0x1234, ..Side::default() };
         assert_eq!(side().open(), [0x7f, 0, 2, 0, 0x34, 0x12]);
@@ -250,6 +366,11 @@ mod tests {
         // Input 3 as the desk starts it: 275 ms, 800 ms, 200 ms, −36 dB, 20 dB, in, listening to Mix 1, its place taken from the insert.
         p[RECORD * 3 + 24..][..15].copy_from_slice(&[0x98, 0x7e, 0x63, 0x89, 0x60, 0x7b, 0x00, 0x5c, 0x00, 0x94, 1, 47, 0, 0, 1]);
         p[UNIT_AT + UNIT * 3..][..12].copy_from_slice(b"Delay Vocal\0");
+        p[UNIT_AT + UNIT * 3 - 1] = 10;
+        // A left time, link on, a feedback of 20, and a scatter that the desk has at 3 where we know 0 and 1.
+        for (slot, word) in [(5, 0x8499u16), (6, 0x8010), (8, 0x8140), (4, 0x8030)] {
+            p[UNIT_AT + UNIT * 3 + 20 + 2 * slot..][..2].copy_from_slice(&word.to_le_bytes());
+        }
         p[UNIT_AT + UNIT..][..4].copy_from_slice(b"Mine");
         let said = Side::default().decode(&long(6, &p)).unwrap();
         let [Said::State(Some(all))] = &said[..] else { panic!() };
@@ -258,17 +379,30 @@ mod tests {
         assert_eq!([of("/ch/03/duck/on"), of("/ch/03/duck/slot"), of("/ch/03/duck/gang"), of("/ch/03/duck/src")], [1, 1, 0, 47].map(|n| Some(Val::Int(n))));
         assert!(near("/ch/03/duck/thr", 0.4) && near("/ch/03/duck/depth", 1. / 3.) && near("/ch/03/duck/attack", (275f32 / 20.).ln() / 30f32.ln()) && near("/ch/03/duck/hold", (200f32 / 40.).ln() / 250f32.ln()) && near("/ch/03/duck/release", (800f32 / 250.).ln() / 20f32.ln()));
         // An input whose numbers the desk can't mean has no ducker here, and a preset that isn't the maker's is the one after the last.
-        assert_eq!([of("/ch/04/duck/on"), of("/fx/4/type"), of("/fx/2/type"), of("/fx/1/type"), of("/fx/5/type")], [None, Some(Val::Int(20)), Some(Val::Int(83)), Some(Val::Int(83)), None]);
+        assert_eq!([of("/ch/04/duck/on"), of("/fx/4/type"), of("/fx/2/type"), of("/fx/1/type"), of("/fx/5/type")], [None, Some(Val::Int(20)), Some(Val::Int(94)), Some(Val::Int(94)), None]);
+        assert_eq!([of("/fx/4/par/10/06"), of("/fx/4/par/10/04"), of("/fx/4/par/10/08"), of("/fx/4/par/9/06"), of("/fx/1/par/10/06")], [Some(Val::Int(1)), Some(Val::Int(1)), Some(Val::Float(1.)), None, None]);
+        assert!(near("/fx/4/par/10/05", (0x8499 - 0x5616) as f32 / (0x8EBF - 0x5616) as f32) && all.iter().all(|(a, _)| has(a)));
+        // A switch for each pair, next to the pair's number on each input. The state above links nothing.
+        assert_eq!([of("/config/chlink/1-2"), of("/config/chlink/31-32"), of("/config/chlink/33-34")], [Some(Val::Int(0)), Some(Val::Int(0)), None]);
+        assert_eq!(write("/config/chlink/3-4", &Val::Int(1)), [[0x7f, 0x09, 10, 0, 2, 3, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]]);
+        assert_eq!(write("/config/chlink/31-32", &Val::Int(0)), [[0x7f, 0x09, 10, 0, 30, 31, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]]);
+        for a in ["/config/chlink/2-3", "/config/chlink/3-5", "/config/chlink/03-04", "/config/chlink/33-34", "/config/chlink/3-4/x", "/config/chlink/3", "/config/buslink/1-2"] {
+            assert!(!has(a) && write(a, &Val::Int(1)).is_empty(), "{a}");
+        }
+        assert!(write("/config/chlink/3-4", &Val::Int(2)).is_empty() && write("/config/chlink/3-4", &Val::Float(1.)).is_empty());
 
         // What is sent gives the same bytes back.
         for (a, v, bytes) in [("/ch/03/duck/thr", Val::Float(0.4), [0x44, 0x44, 0x09, 0, 2, 0, 0x00, 0x5c]), ("/ch/03/duck/attack", Val::Float((275f32 / 20.).ln() / 30f32.ln()), [0x44, 0x44, 0x0b, 0, 2, 0, 0x98, 0x7e]),
             ("/ch/32/duck/src", Val::Int(84), [0x44, 0x44, 0x0e, 0, 31, 0, 84, 0]), ("/ch/01/duck/slot", Val::Int(1), [0x47, 0x47, 0x06, 0, 0, 0, 1, 0]), ("/ch/01/duck/gang", Val::Int(1), [0x44, 0x44, 0x08, 0, 0, 0, 1, 0]),
-            ("/ch/01/duck/depth", Val::Float(1.), [0x44, 0x44, 0x0a, 0, 0, 0, 0x00, 0xbc]), ("/fx/4/type", Val::Int(20), [0x11, 0x11, 0x09, 0, 3, 0, 20, 0]), ("/fx/1/type", Val::Int(82), [0x11, 0x11, 0x09, 0, 0, 0, 82, 0])] {
+            ("/ch/01/duck/depth", Val::Float(1.), [0x44, 0x44, 0x0a, 0, 0, 0, 0x00, 0xbc]), ("/fx/4/type", Val::Int(20), [0x11, 0x11, 0x09, 0, 3, 0, 20, 0]), ("/fx/1/type", Val::Int(82), [0x11, 0x11, 0x09, 0, 0, 0, 82, 0]),
+            ("/fx/4/par/10/05", Val::Float(1.), [0x1a, 0x1a, 0x06, 0, 3, 5, 0xbf, 0x8e]), ("/fx/1/par/10/06", Val::Int(1), [0x1a, 0x1a, 0x06, 0, 0, 6, 0x10, 0x80]),
+            ("/fx/2/par/16/13", Val::Int(5), [0x1a, 0x1a, 0x06, 0, 1, 13, 0x60, 0x80]), ("/fx/2/par/7/12", Val::Float(0.5), [0x1a, 0x1a, 0x06, 0, 1, 12, 0x80, 0x00])] {
             assert_eq!(write(a, &v), [[&[0xf7][..], &bytes].concat()], "{a}");
         }
         for (a, v) in [("/fx/1/type", Val::Int(83)), ("/fx/1/type", Val::Int(-1)), ("/fx/5/type", Val::Int(1)), ("/fx/01/type", Val::Int(1)), ("/fx/1/type", Val::Float(0.5)), ("/ch/01/duck/src", Val::Int(75)), ("/ch/01/duck/src", Val::Int(85)),
             ("/ch/01/duck/on", Val::Int(2)), ("/ch/01/duck/thr", Val::Float(1.01)), ("/ch/01/duck/thr", Val::Float(f32::NAN)), ("/ch/01/duck/thr", Val::Int(1)), ("/ch/33/duck/on", Val::Int(1)), ("/st/01/duck/on", Val::Int(1)),
-            ("/ch/01/duck/other", Val::Int(1)), ("/ch/01/config/linked", Val::Int(1)), ("/-snap/01/name", Val::Text("x".into()))] {
+            ("/ch/01/duck/other", Val::Int(1)), ("/fx/1/par/10/06", Val::Int(2)), ("/fx/1/par/10/06", Val::Float(0.5)), ("/fx/1/par/10/05", Val::Int(1)), ("/fx/1/par/10/05", Val::Float(1.5)), ("/fx/1/par/10/10", Val::Int(0)),
+            ("/fx/1/par/6/00", Val::Int(0)), ("/fx/1/par/010/05", Val::Float(0.5)), ("/fx/1/par/10/5", Val::Float(0.5)), ("/fx/5/par/10/05", Val::Float(0.5)), ("/fx/1/par/10/05/x", Val::Float(0.5)), ("/ch/01/config/linked", Val::Int(1)), ("/-snap/01/name", Val::Text("x".into()))] {
             assert!(write(a, &v).is_empty(), "{a} {v:?}");
         }
     }
