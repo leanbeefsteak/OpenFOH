@@ -1,5 +1,6 @@
 // cargo build --release, then: node --test test/tiny-bridge.test.mjs
 // Starts OpenFOH against a made-up mixer on TCP that can't be asked for one setting, and checks that every page follows.
+import dgram from 'node:dgram';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -52,6 +53,18 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
   const page = await open(), other = await open();
   const connected = (p = page) => until(() => p.status.online && p.v[NAME] !== undefined, 'connected');
 
+  await t.test('an Allen & Heath desk that answers a search is listed with its family', async () => {
+    const say = async (host, text) => {
+      const desk = dgram.createSocket('udp4');
+      t.after(() => desk.close());
+      await new Promise((done, fail) => { desk.once('error', fail); desk.bind(51320, host, done); });
+      desk.send(text, page.status.udp, '127.0.0.1');
+    };
+    await until(() => page.status.udp, 'the port');
+    await say('127.0.0.41', 'Something'); await say('127.0.0.42', 'SQ-5');
+    await until(() => page.status.found.length, 'the desk');
+    assert.deepEqual(page.status.found, [{ ip: '127.0.0.42', name: '', model: 'SQ-5', family: 'sq' }]);
+  });
   await t.test('it is only reached when its family is picked', async () => {
     page.send({ connect: IP });
     await sleep(700);

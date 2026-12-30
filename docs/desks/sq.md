@@ -27,7 +27,7 @@ Each fact is **confirmed** (in a document of the maker), **reported** (by people
 ## Connection
 
 - MIDI messages over TCP, port 51325, at the desk's address. **Confirmed** (M 1.1).
-- The desk can't be searched for. Nothing in M says how. **Guess** that there is no way.
+- Nothing in M says how to search for the desk. There is a way: it answers a broadcast of the text `SQ Find` on UDP port 51320 with its name, such as `SQ-5`. **Reported** by [Remora](https://github.com/JosuaDoering/remora) from a real one. The CQ and the older Qu do the same with words of their own: see [quold.md](quold.md#connection).
 - It tells no name, model or firmware version. **Confirmed** as far as M lists everything.
 - Two MIDI channels are in use: the desk's own (1 to 16, set under Utility, General, MIDI) and the next one up for its MIDI fader strips. After 16 comes 1. **Confirmed** (M 1.2). The strips use notes and controllers 0 to 31 (M 2.1), so controller 6 there is a fader and not part of a setting.
 - MIDI control of the mix came with firmware V1.4.0. **Confirmed** (R). M is for V1.5.0 or later. Whether V1.4 already knew "get" is **unknown**.

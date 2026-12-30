@@ -90,7 +90,7 @@ Left out on the X Air: the mixer's own network and Wi-Fi settings.
 
 ### All other desks
 
-These can't be searched for, so type the desk's IP address.
+Search the network finds an SQ, a CQ and the older Qu, if they answer the way others saw. For every other desk, or if yours isn't found, type its IP address.
 
 - **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Every gate, EQ and compressor model has its controls, but the maker's document has slips there, so some may stay empty. A scene loads by its place in the show that is open on the desk. The meters use a second connection, to port 2222. The USB recorder and player and the SD cards are under Monitor; open a playlist at the desk first. The spectrum shows what the desk's own analyser listens to, and never moves it. Loading a scene counts from 1, which isn't certain: try it with a spare show first. It is the only one of these with nearly all effects and full routing.
 - **dLive**: needs firmware 2.0 or later, and the address of the MixRack, not of the surface. It has no pan here. Buses that aren't set up on the desk stay grey.

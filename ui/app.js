@@ -1659,7 +1659,7 @@ function foundList(skip, none, change) {
   const box = h('div', { class: 'found' });
   onStatus.push(() => {
     const list = (status.found ?? []).filter((m) => !skip(m.ip));
-    box.replaceChildren(...(list.length ? list.map((m) => h('button', { onclick: () => join(m.ip, change(m)) }, h('strong', {}, `${m.model} ${m.name}`), h('br'), m.ip)) : [h('p', { class: 'dim' }, none)]));
+    box.replaceChildren(...(list.length ? list.map((m) => h('button', { onclick: () => join(m.ip, change(m)) }, h('strong', {}, `${m.model} ${m.name}`.trim()), h('br'), m.ip)) : [h('p', { class: 'dim' }, none)]));
   });
   return box;
 }
@@ -1684,7 +1684,7 @@ function addPage({ brand, model }) {
     card(`${brand} ${model}`, consoleArt(kind), field('Name', name), h('p', { class: 'dim' }, `You can leave the name empty. ${about}`),
       steps ? h('h3', {}, 'First, at the desk') : null, steps ? h('ol', {}, ...steps.map((x) => h('li', {}, x))) : null,
       h('p', {}, 'Untested: this was built without a real one to try it on. Try it with the speakers off before you rely on it.')),
-    card('Connect', ...(search ? [h('h3', {}, 'On this network'), foundList(() => false, 'Nothing found yet.', (m) => ({ name: name.value.trim() || m.name, model: m.model })), h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search again')] : []),
+    card('Connect', ...(search ? [h('h3', {}, 'On this network'), foundList(() => false, 'Nothing found yet.', (m) => ({ name: name.value.trim() || m.name, model: m.model, family: m.family })), h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search again')] : []),
       h('h3', { class: 'or' }, search ? 'Or type the address' : 'Type the address'), h('form', { onsubmit: (e) => { e.preventDefault(); join(ip.value.trim(), { family, ...(name.value.trim() && { name: name.value.trim() }) }); } }, ip, h('button', {}, 'Connect')),
       h('p', { class: 'dim' }, `${address} Connecting only reads the mixer’s settings. Nothing changes until you move a control.`)),
     card('Offline', h('p', {}, `Practise or plan without a mixer.${practice.length > 1 ? ' Which model?' : ''}`), offlinePicks(practice), h('p', { class: 'dim' }, 'Works on this screen only, and each model keeps its own mix in this browser. Scenes need a mixer.')))));
@@ -1716,7 +1716,7 @@ function connectPage() {
   const page = view.adding ? addPage(view.adding) : h('div', { class: 'page' }, h('div', { class: 'cards' },
     list(h('button', { class: 'add', 'data-at': 'add', onclick: () => go({ adding: {} }) }, '+ Add a mixer or work offline'), note,
       h('div', { class: 'stored mixers' }, ...own.map(mixerRow)),
-      h('h3', {}, own.length ? 'Others on this network' : 'On this network'), foundList((ip) => ownMixers().some((m) => m.ip === ip), 'Nothing found yet.', (m) => ({ name: m.name, model: m.model })),
+      h('h3', {}, own.length ? 'Others on this network' : 'On this network'), foundList((ip) => ownMixers().some((m) => m.ip === ip), 'Nothing found yet.', (m) => ({ name: m.name, model: m.model, family: m.family })),
       h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search the network')),
     offline ? card(`Offline ${offline}`, h('p', {}, 'You are practising without a mixer. Nothing is sent to one, and meters stay still.'), h('button', { onclick: () => goOffline('') }, 'Leave offline mode'),
       h('button', { style: 'margin-left:.4rem', onclick: async () => { if (await sure(`Clear your offline ${offline} mix and start again?`)) { vals.clear(); save(); go({ page: 'Mix' }); } } }, 'Clear offline mix')) : null,

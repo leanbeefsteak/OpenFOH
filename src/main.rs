@@ -105,7 +105,8 @@ struct Mixer {
     stranger: String,
     /// The way to a TCP desk.
     link: Option<mpsc::UnboundedSender<Vec<u8>>>,
-    found: BTreeMap<Ipv4Addr, (String, String)>,
+    /// Name, model and family.
+    found: BTreeMap<Ipv4Addr, (String, String, &'static str)>,
     resync_at: Option<Instant>,
     /// Some mixers send a scene's values by themselves, so an empty cache doesn't stop moves made on the old ones. This does, until everything is read again.
     loading: bool,
@@ -255,7 +256,7 @@ impl Mixer {
     }
     fn status(&self, app: &App) -> String {
         let found: Vec<_> =
-            self.found.iter().map(|(ip, (n, m))| json!({"ip": ip.to_string(), "name": n, "model": m})).collect();
+            self.found.iter().map(|(ip, (n, m, f))| json!({"ip": ip.to_string(), "name": n, "model": m, "family": f})).collect();
         let reach = self.ip.and_then(local_ip_towards).or_else(|| local_ip_towards(Ipv4Addr::new(192, 168, 0, 1)));
         json!({"status": {
             "online": self.online,
@@ -288,6 +289,12 @@ impl App {
                 To::Udp(at) => drop(self.socket.send_to(&bytes, *at).await),
                 To::Tcp(link) => drop(link.send(bytes)),
             }
+        }
+    }
+    /// Lists a mixer that answered a search.
+    fn add_found(&self, m: &mut Mixer, ip: Ipv4Addr, who: (String, String, &'static str)) {
+        if (m.found.len() < MAX_FOUND || m.found.contains_key(&ip)) && m.found.insert(ip, who.clone()) != Some(who) {
+            self.tell_status(m);
         }
     }
     fn tell_status(&self, m: &Mixer) {
@@ -333,15 +340,23 @@ async fn receive(app: Arc<App>) {
         };
         let (from, port) = (*from.ip(), Port::Udp(from.port()));
         let mut m = app.lock();
+        if port == Port::Udp(desk::FINDER) {
+            if let Some(who) = desk::found(&buf[..n]) {
+                app.add_found(&mut m, from, who);
+            }
+            continue;
+        }
         let mine = m.ip == Some(from);
         let own = mine && (port == m.desk.port() || m.desk.any_source());
         if mine && m.online && !own {
             continue;
         }
+        let mut family = m.desk.family();
         let events = if own {
             m.desk.decode(&buf[..n])
         } else {
             let Some(mut d) = desk::all().find(|d| d.port() == port) else { continue };
+            family = d.family();
             let events = d.decode(&buf[..n]);
             if mine && m.link.is_none() && events.as_deref().is_some_and(knows_itself) {
                 m.desk = d; // the port that answers says which family this is
@@ -351,14 +366,10 @@ async fn receive(app: Arc<App>) {
         let Some(events) = events else { continue };
         for e in &events {
             if let Event::Who { name, model } = e {
-                let who = (name.clone(), model.clone());
-                let new = (m.found.len() < MAX_FOUND || m.found.contains_key(&from)) && m.found.insert(from, who.clone()).as_ref() != Some(&who);
                 if mine && (own || port == m.desk.port()) {
-                    (m.name, m.model) = who;
+                    (m.name, m.model) = (name.clone(), model.clone());
                 }
-                if new {
-                    app.tell_status(&m);
-                }
+                app.add_found(&mut m, from, (name.clone(), model.clone(), family));
             }
         }
         if mine && (own || port == m.desk.port()) {
@@ -1151,6 +1162,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
         // shortcut: only searches the network Windows treats as the main one; a VPN can hide a mixer, so typing the IP
         // always works. List every network adapter if that proves annoying.
         probe_all(app, Ipv4Addr::BROADCAST).await;
+        app.send(&To::Udp(SocketAddrV4::new(Ipv4Addr::BROADCAST, desk::FINDER)), desk::FINDS.map(|w| w.into()).to_vec()).await;
     }
     if v["resync"] == true {
         // While a scene loads or a link settles everything is read again anyway, and not before that is done.
@@ -1171,7 +1183,7 @@ async fn connect(app: &Arc<App>, ip: Ipv4Addr, family: Option<&str>) {
         m.session += 1;
         m.link = None; // ends the old connection
         m.close_side();
-        (m.name, m.model) = m.found.get(&ip).cloned().unwrap_or_default();
+        (m.name, m.model, _) = m.found.get(&ip).cloned().unwrap_or_default();
         if app.local && !ip.is_loopback() {
             m.ip = None;
             m.note = "OpenFOH was started for this computer only, so it can’t reach a mixer. Start it without --local.";
