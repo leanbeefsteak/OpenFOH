@@ -85,3 +85,12 @@ test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline
     assert.ok(S.ALL.every((s) => !S.hasName(s) && !S.eqBands(s) && !S.gateFor(s).length && !S.compFor(s).length && !S.filterFor(s).length && !S.inputOf(s) && !S.geqFor(s).length && !S.insertFor(s).length && !S.groupsOf(s).dca && !S.meterOf(s) && !(S.targetsOf(s) ?? []).some((t) => S.sendOf(s, t).tap)) && !S.SOLOS && !S.RACKS && !S.MONITOR.length && !S.TALKBACK.length && !S.SNAPSHOTS?.names && S.ALL.every((s) => !S.hasColour(s)), family);
   }
 });
+
+test('the SQ’s factory effects are in the categories that SQ MixPad shows them in', () => {
+  S.use('sq', 'SQ');
+  const [at, names, shelfOf] = S.loadOf(3), count = {};
+  names.forEach((_, i) => { count[shelfOf(i)] = (count[shelfOf(i)] ?? 0) + 1; });
+  assert.deepEqual([at, names.length], ['/fx/3/load', 110]);
+  assert.deepEqual(count, { 'Empty Rack': 1, Modulators: 16, Reverbs: 46, 'Sub Harmonics': 2, 'Gated Verb': 10, Delays: 14, 'Dynamic EQ': 6, 'De-Esser': 4, 'Multi Band Comp 3': 5, 'Multi Band Comp 4': 6 });
+  assert.deepEqual(['Hall 480', 'Echo Wall', 'Phaser Spatial', 'Multi3Flat', 'Multi4Flat'].map((n) => shelfOf(names.indexOf(n))), ['Reverbs', 'Delays', 'Modulators', 'Multi Band Comp 3', 'Multi Band Comp 4']);
+});

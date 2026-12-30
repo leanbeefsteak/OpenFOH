@@ -1052,10 +1052,10 @@ function doubt(s) {
   if (!doubted) { doubted = true; sure(`${text} Go on?`).then((yes) => { if (!yes) { doubted = false; go({ page: 'Mix', strip: null }); } }); }
   return h('p', { class: 'dim' }, `Unproven. ${text}`);
 }
-/** The same for an entry of the desk's own library, where loading one is unproven. Grouped by the first word of the names. */
-function chooseEntry(n, [at, names]) {
+/** The same for an entry of the desk's own library, where loading one is unproven. In the categories that the maker's own app has. */
+function chooseEntry(n, [at, names, shelfOf]) {
   const groups = new Map(), list = h('div', { class: 'choices' });
-  names.forEach((name, i) => { const k = name.split(' ')[0]; groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
+  names.forEach((name, i) => { const k = shelfOf(i); groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
   const cats = [...groups.keys()].map((k) => h('button', { onclick: () => open(k) }, k));
   const open = (kind) => {
     cats.forEach((b) => press(b, b.textContent === kind));
@@ -1065,8 +1065,8 @@ function chooseEntry(n, [at, names]) {
     } }, name)));
     list.scrollTop = 0;
   };
-  const box = h('dialog', { class: 'chooser', 'aria-label': `Factory preset for rack ${n}`, onclose: () => box.remove() },
-    h('div', { class: 'top-line' }, h('b', {}, `Rack ${n} · unproven`), h('button', { 'aria-label': 'Close', onclick: () => box.close() }, '✕')), h('h2', {}, 'Group'), h('h2', {}, 'Factory preset'), h('div', { class: 'choices' }, ...cats), list);
+  const box = h('dialog', { class: 'chooser', 'aria-label': `Effect for rack ${n}`, onclose: () => box.remove() },
+    h('div', { class: 'top-line' }, h('b', {}, `Rack ${n} · unproven`), h('button', { 'aria-label': 'Close', onclick: () => box.close() }, '✕')), h('h2', {}, 'Category'), h('h2', {}, 'Effect'), h('div', { class: 'choices' }, ...cats), list);
   open(cats[0].textContent);
   document.body.append(box);
   box.showModal();
@@ -1075,7 +1075,7 @@ function loader(n) {
   const load = !offline && status.unproven && S.loadOf(n);
   if (!load) return null;
   bind(load[0], () => {}); // the server only takes a move for what was asked for
-  return h('button', { class: 'change', title: 'Load a factory preset (unproven)', 'aria-label': `Load a factory preset into rack ${n}, unproven`, onclick: () => chooseEntry(n, load) }, icon('change'));
+  return h('button', { class: 'change', title: 'Change effect (unproven)', 'aria-label': `Change the effect in rack ${n}, unproven`, onclick: () => chooseEntry(n, load) }, icon('change'));
 }
 const changer = (n) => (Object.keys(S.KINDS).length ? h('button', { class: 'change', title: 'Change effect', 'aria-label': `Change the effect in rack ${n}`, onclick: () => chooseEffect(n) }, icon('change')) : null);
 /** Calls draw with the effect in a slot, and again when it changes. */
