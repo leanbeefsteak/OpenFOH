@@ -292,7 +292,7 @@ impl super::Side for Side {
         self.rest = b.to_vec();
         Some(said)
     }
-    fn meters(&self, packet: &[u8], _on: &dyn Fn(&str) -> bool) -> Vec<Said> {
+    fn meters(&mut self, packet: &[u8], _on: &dyn Fn(&str) -> bool) -> Vec<Said> {
         let [0x7f, kind, a, b, c, d, p @ ..] = packet else { return vec![] };
         if u32::from_le_bytes([*a, *b, *c, *d]) as usize != p.len() {
             return vec![];

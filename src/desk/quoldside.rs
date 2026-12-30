@@ -5,7 +5,7 @@ use super::{
     SidePlan, Val,
     sqside::{Act, Edit, Said},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The whole state (02) and the list of scenes (0F). It changes nothing.
 const ASK: [u8; 12] = [0x7f, 4, 2, 0, 2, 0, 0x7f, 4, 2, 0, 0x0f, 0];
@@ -141,6 +141,174 @@ fn ducker(addr: &str) -> Option<(usize, &'static (&'static str, usize, [u8; 2], 
     let i = n.parse::<usize>().ok().filter(|i| (1..=INPUTS).contains(i) && format!("{i:02}") == n)?;
     Some((i, DUCKER.iter().find(|d| d.0 == name)?))
 }
+// ---- The USB recorder, "Qu-Drive" ----
+
+/// What `write` gives for the recorder starts with this and is never sent: `Side::out` makes the real message from it, or none.
+const MARK: u8 = 0;
+const DRIVE: &str = "/-stat/qudrive/";
+/// The stereo and the multitrack recorder: their name here, their number in a message, and how long their counter may stand still while they record. A slow stick made them wait 1.3 and 5.8 seconds.
+const RECORDERS: [(&str, u8, Duration); 2] = [("st", 0x1b, Duration::from_secs(3)), ("mt", 0x13, Duration::from_secs(9))];
+const ARM: u8 = 4;
+const START: u8 = 3;
+const STOP: u8 = 2;
+/// As the page has them.
+const STOPPED: i32 = 0;
+const RECORDING: i32 = 3;
+const STARTING: i32 = 4;
+const STOPPING: i32 = 5;
+const NO_START: &str = "Recording didn’t start. Is a USB stick in the desk?";
+
+/// The counters of one packet, in samples at 48 kHz. `rec` is per recorder.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Counters {
+    rec: [u32; 2],
+    multi_length: u32,
+    multi_place: u32,
+    multi_number: u16,
+    stereo_place: u32,
+    stereo_rate: u32,
+}
+enum Phase {
+    /// Armed and waiting for the desk to be ready. For the multitrack that shows in a new track, `seen`.
+    Arming { number: u16, seen: bool },
+    Starting { count: u32, place: u32 },
+    Stopping,
+}
+#[derive(Default)]
+struct Drive {
+    /// We said that we are a Qu-Pad. Only once: a desk with no room hangs up for it.
+    asked: bool,
+    seen: Option<Instant>,
+    now: Counters,
+    /// When each recorder's counter last went up.
+    moved: [Option<Instant>; 2],
+    doing: Option<(usize, Phase, Instant)>,
+    note: &'static str,
+}
+impl Drive {
+    fn on(&self) -> bool {
+        self.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+    }
+    fn records(&self, k: usize) -> bool {
+        self.moved[k].is_some_and(|t| t.elapsed() < RECORDERS[k].2)
+    }
+    fn command(k: usize, what: u8) -> Vec<u8> {
+        vec![0xf7, 0x46, 0x46, RECORDERS[k].1, 0, what, 0, 0, 0]
+    }
+    /// 7F 27, a length, and the counters at their places.
+    fn count(&mut self, packet: &[u8]) {
+        let [0x7f, 0x27, _, _, p @ ..] = packet else { return };
+        if p.len() < 65 {
+            return;
+        }
+        let long = |at: usize| u32::from_le_bytes([p[at], p[at + 1], p[at + 2], p[at + 3]]);
+        let now = Counters { rec: [long(57), long(20)], multi_length: long(0), multi_place: long(4), multi_number: u16::from_le_bytes([p[32], p[33]]), stereo_place: long(38), stereo_rate: long(61) };
+        for k in 0..2 {
+            if self.seen.is_some() && now.rec[k] > self.now.rec[k] {
+                self.moved[k] = Some(Instant::now());
+            }
+        }
+        if self.seen.is_some() && now.multi_length != self.now.multi_length {
+            self.moved[1] = None; // the recording is saved
+        }
+        (self.now, self.seen) = (now, Some(Instant::now()));
+    }
+    /// What the page asked for: 2 with 1 is "follow the recorder", 0 or 1 with a state is a recorder.
+    fn order(&mut self, what: u8, to: u8) -> Option<Vec<u8>> {
+        let k = usize::from(what);
+        match (what, i32::from(to)) {
+            (2, 1) if !self.asked => {
+                self.asked = true;
+                Some(vec![0x7f, 0x04, 2, 0, 0, 1])
+            }
+            // Never while something records or plays, or is paused: the place of a player only goes back to 0 when it is stopped.
+            (0..=1, RECORDING) if self.on() && self.doing.is_none() && !self.records(0) && !self.records(1) && self.now.stereo_place == 0 && self.now.multi_place == 0 => {
+                self.note = "";
+                self.doing = Some((k, Phase::Arming { number: self.now.multi_number, seen: false }, Instant::now()));
+                Some(Self::command(k, ARM))
+            }
+            (0..=1, STOPPED) if self.records(k) || matches!(self.doing, Some((doing, Phase::Arming { .. } | Phase::Starting { .. }, _)) if doing == k) => {
+                self.note = "";
+                self.doing = Some((k, Phase::Stopping, Instant::now()));
+                Some(Self::command(k, STOP))
+            }
+            _ => None,
+        }
+    }
+    /// Once a second: the next message of a start that is under way, if it is time for one. The desk doesn't say when it is armed, so the counters have to.
+    fn step(&mut self) -> Vec<u8> {
+        let Some(k) = self.doing.as_ref().map(|d| d.0) else { return vec![] };
+        let (on, records) = (self.on(), self.records(k));
+        let Some((_, phase, since)) = &mut self.doing else { return vec![] };
+        let (waited, now) = (since.elapsed(), self.now);
+        let secs = |s: f32| waited >= Duration::from_secs_f32(s);
+        // Without counters nobody knows what the recorder does. Stopped is the safe end of a start.
+        if !on {
+            let stopping = matches!(phase, Phase::Stopping);
+            self.doing = None;
+            if stopping {
+                return vec![];
+            }
+            self.note = NO_START;
+            return Self::command(k, STOP);
+        }
+        let go = match phase {
+            // A stick that was just put in took 2.1 seconds to get ready.
+            Phase::Arming { .. } if k == 0 => (secs(2.2) && now.stereo_rate != 0).then_some(true).or(secs(8.2).then_some(false)),
+            // The multitrack's start also means play, so it must be armed for sure: then there is one more track. Only the first on a stick shows nothing, and there nothing can play.
+            Phase::Arming { seen: true, .. } => Some(true),
+            Phase::Arming { number, seen } => {
+                *seen = now.multi_number > *number;
+                (!*seen && secs(8.)).then_some(now.multi_length == 0)
+            }
+            Phase::Starting { place, .. } if k == 1 && now.multi_place > *place => Some(false), // it plays
+            Phase::Starting { count, .. } if now.rec[k] > *count => {
+                self.doing = None;
+                return vec![];
+            }
+            Phase::Starting { .. } => secs(8.).then_some(false),
+            Phase::Stopping => {
+                // Saving a long multitrack recording took 8 seconds.
+                if secs(1.) && !records || secs(30.) {
+                    self.note = if records { "The desk is still recording. Try Stop again." } else { "" };
+                    self.doing = None;
+                }
+                return vec![];
+            }
+        };
+        match go {
+            Some(true) if matches!(phase, Phase::Arming { .. }) => {
+                self.doing = Some((k, Phase::Starting { count: now.rec[k], place: now.multi_place }, Instant::now()));
+                Self::command(k, START)
+            }
+            // Not left armed, playing or starting late.
+            Some(_) => {
+                (self.doing, self.note) = (None, NO_START);
+                Self::command(k, STOP)
+            }
+            None => vec![],
+        }
+    }
+    fn values(&self) -> Vec<(String, Val)> {
+        let mut all = vec![(format!("{DRIVE}on"), Val::Int(self.on().into())), (format!("{DRIVE}note"), Val::Text(self.note.into()))];
+        for (k, (name, ..)) in RECORDERS.iter().enumerate() {
+            let state = match &self.doing {
+                Some((doing, Phase::Stopping, _)) if *doing == k => STOPPING,
+                Some((doing, ..)) if *doing == k => STARTING,
+                _ if self.on() && self.records(k) => RECORDING,
+                _ => STOPPED,
+            };
+            all.extend([(format!("{DRIVE}{name}/state"), Val::Int(state)), (format!("{DRIVE}{name}/time"), Val::Int((self.now.rec[k] / 48_000) as i32))]);
+        }
+        all
+    }
+}
+/// "/-stat/qudrive/on" gives 2, and a recorder's state its place in RECORDERS.
+fn recorder(addr: &str) -> Option<u8> {
+    let rest = addr.strip_prefix(DRIVE)?;
+    if rest == "on" { Some(2) } else { RECORDERS.iter().position(|(name, ..)| rest.strip_suffix("/state") == Some(name)).map(|k| k as u8) }
+}
+
 /// "/config/chlink/3-4" gives 2, the first of the two inputs counted from 0. Only an odd input and the next one can be a pair.
 fn pair(addr: &str) -> Option<u8> {
     let (a, b) = addr.strip_prefix("/config/chlink/")?.split_once('-')?;
@@ -154,10 +322,10 @@ fn unit(addr: &str) -> Option<usize> {
 }
 pub fn has(addr: &str) -> bool {
     let number = |start, end| addr.strip_prefix(start).and_then(|a| a.strip_suffix(end)).and_then(|n| n.parse::<usize>().ok().filter(|i| format!("{i:02}") == n)).unwrap_or(0);
-    (1..=INPUTS).contains(&number("/ch/", "/config/linked")) || (1..=SCENES).contains(&number("/-snap/", "/name")) || writable(addr)
+    (1..=INPUTS).contains(&number("/ch/", "/config/linked")) || (1..=SCENES).contains(&number("/-snap/", "/name")) || writable(addr) || addr.strip_prefix(DRIVE).is_some_and(|rest| ["note", "st/time", "mt/time"].contains(&rest))
 }
 pub fn writable(addr: &str) -> bool {
-    ducker(addr).is_some() || unit(addr).is_some() || control(addr).is_some() || pair(addr).is_some()
+    ducker(addr).is_some() || unit(addr).is_some() || control(addr).is_some() || pair(addr).is_some() || recorder(addr).is_some()
 }
 /// Stores the mix in a scene, clears a scene or names one. The desk answers none of them, so the list is read to see how it went.
 /// Next to the numbers for storing and clearing is one that sets the whole mix back, so no other number may ever be sent here.
@@ -181,6 +349,14 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
     if let (Some(n), Val::Int(preset @ 0..=82)) = (unit(addr), v) {
         return vec![vec![0xf7, 0x11, 0x11, 0x09, 0, n as u8 - 1, 0, *preset as u8, 0]];
     }
+    if let Some(what) = recorder(addr) {
+        // Following can't be switched off again, and a recorder is only told to record or to stop.
+        let fits = |n: &i32| if what == 2 { *n == 1 } else { [STOPPED, RECORDING].contains(n) };
+        return match v {
+            Val::Int(n) if fits(n) => vec![vec![MARK, what, *n as u8]],
+            _ => vec![],
+        };
+    }
     if let Some(first) = pair(addr) {
         // Not an F7 message like the rest: one with a length, as the desk's own are.
         let Val::Int(on @ 0..=1) = v else { return vec![] };
@@ -203,24 +379,31 @@ struct Side {
     rest: Vec<u8>,
     /// The scenes as the desk last listed them.
     list: Vec<u8>,
+    drive: Drive,
 }
 impl super::Side for Side {
     fn open(&self) -> Vec<u8> {
         [&[0x7f, 0, 2, 0][..], &self.port.to_le_bytes()].concat()
     }
     fn alive(&mut self) -> (Vec<u8>, Option<(u16, Vec<u8>)>) {
-        (vec![], Some((self.theirs, vec![0x7f, 0x25, 0, 0])))
+        (self.drive.step(), Some((self.theirs, vec![0x7f, 0x25, 0, 0])))
     }
     /// A scene is named with its whole record, and that starts with bytes that nobody knows. So they go back as the desk last told them.
-    fn out(&self, mut bytes: Vec<u8>) -> Option<Vec<u8>> {
+    fn out(&mut self, mut bytes: Vec<u8>) -> Option<Vec<u8>> {
+        if let [MARK, what, to] = bytes[..] {
+            return self.drive.order(what, to);
+        }
         if bytes.starts_with(&[0x7f, 0x17]) {
             let n = usize::from(u16::from_le_bytes([*bytes.get(4)?, *bytes.get(5)?]));
             bytes.get_mut(4..12)?.copy_from_slice(self.list.chunks(SCENE).nth(n)?.get(..8)?);
         }
         Some(bytes)
     }
-    fn meters(&self, _packet: &[u8], _on: &dyn Fn(&str) -> bool) -> Vec<Said> {
-        vec![] // MIDI has them too
+    /// MIDI has the levels too. Here only the recorder's counters are read, which come the same way once the desk takes us for a Qu-Pad.
+    fn meters(&mut self, packet: &[u8], _on: &dyn Fn(&str) -> bool) -> Vec<Said> {
+        let before = self.drive.values();
+        self.drive.count(packet);
+        Some(self.drive.values()).filter(|now| *now != before).map(Said::Values).into_iter().collect()
     }
     /// 7F, a type, the length in two bytes and the content. Or F7 and 8 bytes.
     fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>> {
@@ -244,7 +427,7 @@ impl super::Side for Side {
                     self.theirs = u16::from_le_bytes([*low, *high]);
                     said.push(Said::Reply(ASK.to_vec()));
                 }
-                (0x06, _) => said.push(Said::State(state(p))),
+                (0x06, _) => said.push(Said::State(state(p).map(|all| [all, self.drive.values()].concat()))),
                 (0x16, [1, 0, list @ ..]) => {
                     let names = names(list);
                     self.list = if names.is_some() { list.to_vec() } else { vec![] };
@@ -326,6 +509,49 @@ mod tests {
         p
     }
 
+    #[test]
+    fn the_recorder_is_only_touched_when_it_is_safe() {
+        let packet = |c: Counters| {
+            let mut p = vec![0x7f, 0x27, 65, 0];
+            p.resize(69, 0);
+            for (at, v) in [(0, c.multi_length), (4, c.multi_place), (20, c.rec[1]), (32, u32::from(c.multi_number)), (38, c.stereo_place), (57, c.rec[0]), (61, c.stereo_rate)] {
+                p[4 + at..][..if at == 32 { 2 } else { 4 }].copy_from_slice(&v.to_le_bytes()[..if at == 32 { 2 } else { 4 }]);
+            }
+            p
+        };
+        let of = |d: &Drive, a: &str| d.values().into_iter().find(|(x, _)| x == a).map(|(_, v)| v);
+        let (st, mt) = ("/-stat/qudrive/st/state", "/-stat/qudrive/mt/state");
+        assert_eq!([write("/-stat/qudrive/on", &Val::Int(1)), write(st, &Val::Int(3)), write(mt, &Val::Int(0))], [[[MARK, 2, 1]], [[MARK, 0, 3]], [[MARK, 1, 0]]]);
+        for (a, v) in [("/-stat/qudrive/on", Val::Int(0)), (st, Val::Int(4)), (st, Val::Int(1)), (st, Val::Float(1.)), ("/-stat/qudrive/st/time", Val::Int(3)), ("/-stat/qudrive/note", Val::Int(3)), ("/-stat/qudrive/xx/state", Val::Int(3))] {
+            assert!(write(a, &v).is_empty(), "{a}");
+        }
+        let mut d = Drive::default();
+        assert!(d.values().iter().all(|(a, _)| has(a)) && d.values().len() == 6);
+        // Nothing is known of the recorder yet, so nothing starts. Saying who we are goes out once.
+        assert_eq!([d.order(0, 3), d.order(2, 1), d.order(2, 1)], [None, Some(vec![0x7f, 4, 2, 0, 0, 1]), None]);
+        d.count(&packet(Counters { stereo_place: 5, ..Counters::default() }));
+        assert_eq!((of(&d, "/-stat/qudrive/on"), d.order(0, 3), d.order(1, 3)), (Some(Val::Int(1)), None, None)); // the player is somewhere in a file
+        d.count(&[&[0x7f, 0x26][..], &packet(Counters::default())[2..]].concat());
+        d.count(&packet(Counters::default())[..68]);
+        assert_eq!(d.order(0, 0), None); // nothing to stop
+        d.count(&packet(Counters::default()));
+        assert_eq!((d.order(0, 3), of(&d, st), d.order(1, 3), d.step()), (Some(vec![0xf7, 0x46, 0x46, 0x1b, 0, 4, 0, 0, 0]), Some(Val::Int(4)), None, vec![])); // armed, and not long enough ago to start
+        // Given up before it started: stopped, so that it isn't left armed.
+        assert_eq!((d.order(0, 0), of(&d, st)), (Some(vec![0xf7, 0x46, 0x46, 0x1b, 0, 2, 0, 0, 0]), Some(Val::Int(5))));
+        // The multitrack: armed, then a new track shows, and one step later it starts.
+        d.doing = None;
+        assert_eq!(d.order(1, 3), Some(vec![0xf7, 0x46, 0x46, 0x13, 0, 4, 0, 0, 0]));
+        assert!(d.step().is_empty());
+        d.count(&packet(Counters { multi_number: 1, ..Counters::default() }));
+        assert_eq!([d.step(), d.step()], [vec![], vec![0xf7, 0x46, 0x46, 0x13, 0, 3, 0, 0, 0]]);
+        // If it plays instead, it is stopped at once.
+        d.count(&packet(Counters { multi_number: 1, multi_place: 9600, ..Counters::default() }));
+        assert_eq!((d.step(), of(&d, mt), of(&d, "/-stat/qudrive/note")), (vec![0xf7, 0x46, 0x46, 0x13, 0, 2, 0, 0, 0], Some(Val::Int(0)), Some(Val::Text(NO_START.into()))));
+        // A counter that goes up is a recording, whoever started it, and can be stopped.
+        d.count(&packet(Counters { rec: [0, 96_000], ..Counters::default() }));
+        assert_eq!((of(&d, mt), of(&d, "/-stat/qudrive/mt/time"), of(&d, st), d.order(0, 3)), (Some(Val::Int(3)), Some(Val::Int(2)), Some(Val::Int(0)), None));
+        assert_eq!(d.order(1, 0), Some(vec![0xf7, 0x46, 0x46, 0x13, 0, 2, 0, 0, 0]));
+    }
     #[test]
     fn a_scene_is_stored_cleared_and_named() {
         let of = |scene, act| edit(&Edit { scene, old: String::new(), act });

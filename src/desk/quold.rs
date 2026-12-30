@@ -108,6 +108,8 @@ struct Tables {
     /// In the order of the page's solo switches and meters: ALL in ui/quold.js.
     strips: Vec<Strip>,
     meters: usize,
+    /// Where the analyser's 31 bands for the left side start in the meters, counted from 1. The right side follows.
+    spectrum: usize,
 }
 
 pub struct Quold {
@@ -511,9 +513,13 @@ fn meters(t: &Tables, packed: &[u8]) -> Vec<Event> {
     let at = |i: usize| if i == 0 { None } else { Some((u16::from_le_bytes([bytes[i * 2 - 2], bytes[i * 2 - 1]]) ^ 0x8000) as i16) };
     let most = |two: [usize; 2]| two.into_iter().filter_map(at).max_by_key(|v| v.unsigned_abs()).unwrap_or(0);
     let set = |n: u8, values: Vec<i16>| Event::Meters([n, 1, 0, 0].into_iter().chain(values.into_iter().flat_map(i16::to_le_bytes)).collect());
+    // The analyser: a third of an octave to a band, from 20 Hz to 20 kHz, and the louder side of the two. The page wants 100 points along the same axis.
+    let band = |j: usize| f32::from(at(t.spectrum + j.min(30)).max(at(t.spectrum + 31 + j.min(30))).unwrap_or(i16::MIN));
+    let point = |i: usize| { let (j, part) = (i * 3 / 10, (i * 3 % 10) as f32 / 10.); (band(j) + (band(j + 1) - band(j)) * part) as i16 };
     vec![
         set(1, t.strips.iter().flat_map(|s| s.level.map(|i| at(i).unwrap_or(i16::MIN))).collect()),
         set(2, t.strips.iter().flat_map(|s| [most(s.gate), most(s.comp)]).collect()),
+        set(4, (0..100).map(point).collect()),
     ]
 }
 
@@ -640,6 +646,7 @@ fn tables(m: &Model) -> Tables {
         names: strips.iter().map(|s| (s.ch, s.base.clone())).collect(),
         strips,
         meters: fx(4),
+        spectrum: monitor + 17, // the last 62 of the monitor's 78
     }
 }
 
@@ -887,10 +894,15 @@ mod tests {
         // −3.5 dB (7C80, low byte first) on input 1 after the preamp. Everything else is 0000, which is −128 dB.
         let mut data = hex("40 00 7C 00 00 00 00 00");
         data.resize((790 * 2usize).div_ceil(7) + 790 * 2, 0);
+        data[656 * 2 / 7 * 8 + 1 + (656 * 2 + 1) % 7] = 0x7c; // −4 dB in the analyser's first band on the left: number 656 from 0, as measured on a Qu-SB
         let mut d = answered(3);
         let mut tell = |data: &[u8]| d.decode(&[&hex("F0 00 00 1A 50 11 01 00 02 13")[..], data, &[0xf7]].concat()).unwrap();
         let events = tell(&data);
-        let [Event::Meters(levels), Event::Meters(reduction)] = &events[..] else { panic!("{events:?}") };
+        let [Event::Meters(levels), Event::Meters(reduction), Event::Meters(spectrum)] = &events[..] else { panic!("{events:?}") };
+        // 100 points for 31 bands: the first is the band itself, the fourth is past the second band, where nothing is.
+        let point = |i: usize| i16::from_le_bytes([spectrum[4 + 2 * i], spectrum[5 + 2 * i]]);
+        assert_eq!((&spectrum[..4], spectrum.len(), point(0), point(4), point(99)), (&[4, 1, 0, 0][..], 204, -1024, i16::MIN, i16::MIN));
+        assert!(point(1) < point(0) && point(1) > point(2) && point(2) > point(3));
         assert_eq!((&levels[..4], i16::from_le_bytes([levels[4], levels[5]])), (&[1, 1, 0, 0][..], -896));
         assert!(levels[6..].chunks(2).all(|c| c == [0, 0x80]));
         assert_eq!((reduction[0], levels.len(), reduction.len()), (2, 4 + 4 * 61, 4 + 4 * 61));

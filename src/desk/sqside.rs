@@ -639,7 +639,7 @@ impl super::Side for Side {
     fn alive(&mut self) -> (Vec<u8>, Option<(u16, Vec<u8>)>) {
         (ALIVE.to_vec(), None)
     }
-    fn meters(&self, packet: &[u8], on: &dyn Fn(&str) -> bool) -> Vec<Said> {
+    fn meters(&mut self, packet: &[u8], on: &dyn Fn(&str) -> bool) -> Vec<Said> {
         meters(packet, on)
     }
     fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>> {

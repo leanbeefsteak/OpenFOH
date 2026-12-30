@@ -172,7 +172,7 @@ What is shown and what isn't:
 - **Unknown:** how often they come, and whether one request is enough. We ask again every 2 seconds.
 - **Gain reduction** is negative: in C's recording the gates of the silent inputs say −19.9 dB, and the compressors +0.1 dB. We show either sign as reduction.
 - **The spectrum** is in the same message: 31 bands from 20 Hz to 20 kHz, left and then right, in the last 62 values of the monitor block. Counted from 0 they start at 656 and 687 on a Qu-32, Qu-Pac and Qu-SB (**measured** on the Qu-SB, A), and by the document's order at 456 and 487 on a Qu-16 and 696 and 727 on a Qu-24. The desk has one analyser. It hears what PAFL hears: main LR while nothing is soloed, otherwise the soloed strip, and always after the EQ (**measured**, A).
-  **Not shown yet.** The page's EQ screen offers "Before EQ" and "After EQ" and moves the mixer's analyser to the strip that is open. Here there is no "before", and moving it means soloing the strip, which changes what the operator hears. It needs a form that only shows, says what is heard at the moment, and touches nothing.
+  **Shown**, behind the EQ curve, as a form that only shows: the page says what the analyser hears at the moment (LR, or the strips that are soloed, after their EQ) and never moves it, because moving it would mean soloing. The two sides are shown as one, the louder of them. The 31 bands are spread over the page's 100 points.
 
 ## Left out
 
@@ -180,14 +180,13 @@ What is shown and what isn't:
 |---|---|
 | Remote shutdown (5F) | Never sent. It switches the desk off, and only a person at the desk can switch it on again |
 | Tap tempo and link of a delay effect over MIDI (48, 49) | MIDI doesn't say which effect is loaded, and in a reverb the same numbers may be something else. Qu-Pad's connection does say it, so the delay's time, tap and link go there |
-| Spectrum (31 bands) | Known, but the page can't show it truthfully yet, see Meters |
-| The USB recorder | Qu-Pad's connection has it, but only for a client that says "I am Qu-Pad", and that can push another app off the desk. Not built |
+| Playing back from the USB stick, its file names, and what each multitrack track records | Qu-Pad's connection has them (A). Only recording is built |
 | Colours, output patching, talkback, monitor levels | Not in the document, and nobody has found them |
 | MIDI fader strips, MMC | For recording software, not for the mix |
 
 ## Qu-Pad's connection
 
-**Measured by A on a Qu-SB. OpenFOH reads four things there: which inputs are linked, the scenes, the ducker of each input and what is in each effect unit, with its settings. It can change all four, with the messages in this table and no others. No real desk has been tried with OpenFOH itself.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
+**Measured by A on a Qu-SB. OpenFOH reads four things there: which inputs are linked, the scenes, the ducker of each input and what is in each effect unit, with its settings. It can change all four, and follows and starts the USB recorder, with the messages in this table and no others. No real desk has been tried with OpenFOH itself.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
 
 Two kinds of messages: `7F`, a type, the length in two bytes and the content; or `F7` and 8 bytes.
 
@@ -200,6 +199,9 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 | Scene names | `7F 04 02 00 0F 00`, and `7F 16` comes back: `01 00`, then 100 records of 40 bytes: number from 0 (2 bytes), 1 if stored, 5 unknown bytes, name | measured, A |
 | Name a scene | `7F 17 28 00` and such a record. An empty scene then counts as stored, without a mix in it | measured, A |
 | Store or clear a scene | `F7 0F 0F <06 or 08> 00 00 00 <scene>`. No answer | measured, A |
+| "I am Qu-Pad" | `7F 04 02 00 00 01`. The desk answers `7F 01` and sends the recorder's counters to our UDP port from then on, or hangs up | measured, A |
+| The recorder's counters | UDP, `7F 27`, a length, then at least 65 bytes, in samples at 48 kHz, low byte first. Multitrack: length of the recording that is open at 0, place of the player at 4, recorded so far at 20, number of the newest track at 32 (2 bytes). Stereo: place of the player at 38, recorded so far at 57, sample rate at 61, which is 0 until it is armed | measured, A |
+| Record | `F7 46 46 <1B stereo, 13 multitrack> 00 <4 arm, 3 start, 2 stop> 00 00 00`. No answer. For the multitrack 3 is also play and pause | measured, A |
 | Ducker | Read: bytes 24 to 38 (decimal) of an input's 192: attack at 24, release 26, hold 28, threshold 30, depth 32 (two bytes each), in 34, source 35, gang 36. Set: `F7 44 44 <setting> 00 <input> 00 <value>`: 06 in, 08 gang, 09 threshold, 0A depth, 0B attack, 0C hold, 0D release, 0E source | measured on inputs, A |
 | Its limits | Threshold −72 to +18 dB, depth 0 to 60 dB, attack 20 to 600 ms, hold 40 ms to 10 s, release 250 ms to 5 s. It starts at −36 dB, 20 dB, 275, 200 and 800 ms | measured, A |
 | Its source | 0 none, 1 to 32 the inputs, 33 to 38 ST1 L to ST3 R, 39 to 46 the FX returns, 47 to 56 mix 1 to 10, 57 and 58 LR before the fader, 59 and 60 LR, 61 L+R before the fader, 62 L+R, 63 to 70 the groups, 71 to 74 the matrices, 83 and 84 PAFL. 75 to 82 were never seen, so OpenFOH doesn't send them. Those between the ones A saw on the screen are filled in by their order | measured in part, A |
@@ -241,7 +243,7 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 - **Storing** over a scene can't be undone, and the list looks the same before and after.
 - **Changes by others** to the ducker and the scene names aren't told. A reads the state every 2 seconds and the names every 20.
 - OpenFOH only believes a state of exactly 25,888 bytes, in which the first byte of all 32 inputs is 0 or 1 and the same for both of a pair. Otherwise it hangs up, says so on the page, and shows no links and no names. It looks again after 10 seconds.
-- `7F 04 02 00 00 01` ("I am Qu-Pad") isn't needed for any of this, and can push another client out. Don't send it.
+- `7F 04 02 00 00 01` ("I am Qu-Pad") isn't needed for anything but the recorder. The desk takes few such clients and hangs up on one too many (A), so it can push another app out. OpenFOH sends it once, and only after the user has read that and said yes.
 - The places in the state are A's, on a Qu-SB with 1.97. Another model or firmware can differ, so before anything is shown or sent, the length and every value must be checked for being possible.
 
 **What it brings here.** All of it is built, and only tried with a pretend desk.
@@ -255,6 +257,7 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 | The settings of an effect, and tap tempo | **Built**. Each of the 11 kinds has its own settings. A setting is only sent for the kind that the state last showed in that unit. A kind that isn't in the table shows as "Another effect" with no settings |
 | Making and breaking links | **Built**, on an input's page, with a question first about the copying. Afterwards everything is read again. Only an odd input and the next one |
 | Storing, naming and clearing scenes | **Built**. Before each change the list is read and compared with what the page showed. A new name goes first, with the unknown bytes that the list had for that scene, and is checked in the list. Then the mix is stored. The list can't show if the mix went in, and the page says so. Only 06 and 08 are ever sent |
+| The USB recorder | **Built**, recording only, on the Monitor page. It is armed first. The stereo one is started once 2.2 seconds have passed and its sample rate shows. The multitrack is only started once a new track has shown that it is armed, or the stick is empty, because the same message would otherwise play the last recording. If the recording counter doesn't go up within 8 seconds, or the player moves, it is stopped again. A recorder counts as recording while its counter went up in the last 3 seconds (stereo) or 9 (multitrack), whoever started it. Nothing is started while the other one records or a player isn't at its start. The steps come once a second, so a start is up to a second slower than A's |
 
 It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`. The state and the names are read every 1.5 seconds. The desk only speaks there when it answers, so a change is still sent up to 3 seconds after its last word. The desk takes up to 8 of them (**reported**, FW).
 
@@ -269,3 +272,5 @@ It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`
 7. Load a scene from the page and from the desk.
 8. On a spare input, with the speakers off: does its ducker here show what the desk's screen shows? Change the depth here and look at the desk. Then load an effect preset into a unit nobody uses, and compare its name on the desk.
 9. After a backup of the show, in this order, and stop at the first thing that differs: change one setting of that effect here and compare it on the desk's screen. Link two spare inputs here and part them again. Name an empty scene from here, look at the desk's list, then store into it and load it. Delete it again.
+10. With a stick you can lose, and no tablet with Qu-Pad that matters: follow the recorder on the Monitor page. Does the desk stay connected, and does Qu-Pad? Record a few seconds in stereo, stop, and look at the desk. Then the same with the multitrack, with the speakers off, in case it plays instead.
+11. Solo an input and open the EQ of any strip: does the spectrum here follow the desk's own?

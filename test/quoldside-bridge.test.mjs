@@ -130,6 +130,48 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
     assert.match(await done('save', 101, '', 'x'), /./);
     assert.deepEqual([side.changes.length, side.wrong, side.scenes.get(1), side.scenes.has(6)], [length + 5, [], 'Opening', false]);
   });
+  await t.test('the USB recorder is followed, started and stopped', async () => {
+    const D = '/-stat/qudrive', [on, st, mt, time, note] = [`${D}/on`, `${D}/st/state`, `${D}/mt/state`, `${D}/st/time`, `${D}/note`], { length } = side.changes, { drive } = side;
+    // A page shows what it set until the server says otherwise.
+    const set = (...pairs) => { send({ set: pairs, t: page.stamp }); for (const [a, v] of pairs) page.v[a] = v; }, sent = () => side.changes.slice(length), rec = (which, what) => [70, 70, which, 0, what, 0, 0, 0];
+    send({ get: [on, st, mt, time, note] });
+    await until(() => page.v[on] === 0 && page.v[st] === 0 && page.v[mt] === 0, 'the recorder, not followed', 6000);
+    // Before the desk tells about it, nothing is sent for it.
+    set([st, 3]);
+    await until(() => page.v[st] === 0, 'not started', 6000);
+    assert.deepEqual([drive.known, sent()], [0, []]);
+    set([on, 1]);
+    await until(() => drive.known === 1, 'who we are', 6000);
+    set([on, 1], [on, 0]); // said once only, and never taken back
+    await until(() => page.v[on] === 1, 'still followed', 6000);
+    // Stereo: armed, and started once the desk is ready. Then its time runs.
+    set([st, 3]);
+    await until(() => page.v[st] === 4, 'starting', 4000);
+    await until(() => page.v[st] === 3 && page.v[time] >= 1, () => `${page.v[st]} ${page.v[time]}`, 12000);
+    assert.deepEqual([sent(), drive.st.on, drive.known], [[rec(0x1b, 4), rec(0x1b, 3)], true, 1]);
+    // While one records, the other is left alone.
+    set([mt, 3]);
+    await until(() => page.v[mt] === 0, 'the other one left alone', 6000);
+    assert.equal(sent().length, 2);
+    set([st, 0]);
+    await until(() => page.v[st] === 5, 'stopping', 4000);
+    await until(() => page.v[st] === 0, 'stopped', 10000);
+    assert.deepEqual([sent().slice(2), drive.st.on], [[rec(0x1b, 2)], false]);
+    // Multitrack: only started after a new track showed that it is armed.
+    set([mt, 3]);
+    await until(() => page.v[mt] === 4, 'starting', 4000);
+    await until(() => page.v[mt] === 3, () => `${page.v[mt]}`, 12000);
+    set([mt, 0]);
+    await until(() => page.v[mt] === 5, 'stopping', 4000);
+    await until(() => page.v[mt] === 0, 'stopped', 16000);
+    assert.deepEqual([sent().slice(3), drive.mt.number, drive.mt.length > 0], [[rec(0x13, 4), rec(0x13, 3), rec(0x13, 2)], 1, true]);
+    // Without a stick it never arms. Start would then play the last recording, so it isn't sent, and the page says why.
+    drive.stick = false;
+    set([mt, 3]);
+    await until(() => page.v[mt] === 4, 'starting', 4000);
+    await until(() => page.v[note] !== '' && page.v[mt] === 0, 'a word about it', 14000);
+    assert.deepEqual([sent().slice(6), drive.mt.plays, side.wrong, page.v[note]], [[rec(0x13, 4), rec(0x13, 2)], false, [], 'Recording didn’t start. Is a USB stick in the desk?']);
+  });
   await t.test('the pair’s number and a scene’s name can’t be set like a fader', async () => {
     send({ set: [[LINKS[0], 0], [SCENES[0], 'x']], t: page.stamp });
     await sleep(2500);

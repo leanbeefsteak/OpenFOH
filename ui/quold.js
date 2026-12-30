@@ -75,6 +75,15 @@ const controlsOf = (kind) => (SETTINGS[kind] ?? []).map(([, name, scale, ...rest
 /** The kind of effect behind a code: a preset's, or the one of "something else of this kind". */
 const KINDOF = { ...Object.fromEntries(PRESETNAMES.map((_, i) => [`q${i}`, parseInt(PRESETKIND[i], 17)])), ...Object.fromEntries(Object.keys(KINDNAMES).map((k) => [`u${k}`, +k])) };
 // In the order of quoldside.rs: the presets, then what isn't one of them by its kind (a preset of the user's), then what we don't know at all.
+// ---- The USB recorder ----
+const DRIVE = '/-stat/qudrive';
+const drive = (k, title, note, settings = []) => ({ id: k, title, play: false, state: `${DRIVE}/${k}/state`, states: ['Stopped', '', '', 'Recording', 'Starting…', 'Stopping…'], rec: 3, ready: [`${DRIVE}/on`],
+  none: 'Not following the recorder yet', time: `${DRIVE}/${k}/time`, perSecond: 1, details: [`${DRIVE}/note`], note, settings });
+const RECORDERS = [
+  drive('st', 'USB stereo recorder', 'Records to the stick in the desk. Playing it back isn’t here. Not tried on a real desk yet.', [[`${DRIVE}/on`, 'Follow the recorder', toggle('Following', 'Off'),
+    { confirmOn: 'The desk only tells an app about its recorder if the app says that it is Qu-Pad. It takes few of those: it may close this connection for a moment, or push a tablet with Qu-Pad out. Go on?' }]]),
+  drive('mt', 'USB multitrack recorder', 'Starting takes a few seconds, because the desk has to make a new track first. If it doesn’t, nothing is started, so that it can’t play the last recording into the room.'),
+];
 const EFFECTS = { ...Object.fromEntries(Object.entries(KINDOF).map(([code, kind]) => [code, [code[0] === 'q' ? PRESETNAMES[code.slice(1)] : `${KINDNAMES[kind]}, not one of the maker’s presets`, controlsOf(kind), glyphOf(kind)]])), other: ['Another effect', [], ''] };
 const CODES = Object.keys(EFFECTS), fxPar = (n, code, i) => `/fx/${n}/par/${KINDOF[code]}/${nn(SETTINGS[KINDOF[code]][i][0])}`;
 const KINDS = Object.fromEntries(['Reverb', 'Gated reverb', 'Delay', 'Modulation', 'Empty'].map((k) => [k, PRESETNAMES.map((_, i) => i).filter((i) => kindOfPreset(i) === k).map((i) => `q${i}`).join(' ')]));
@@ -101,7 +110,9 @@ function tablesFor(model) {
   const input = (s) => ['ch', 'st'].includes(s.type), output = (s) => OUTS.includes(s), returned = (s) => s.type === 'fxrtn', toMain = (s) => input(s) || returned(s) || s.type === 'grp';
 
   return {
-    NAMES: 8, SOLOS: ALL.length, MUTES: 4, REDUCTIONS: 2, RACKS: 4, EFFECTS, KINDS, effectsFor: () => CODES, parOf: fxPar, CH, FXR, BUS, FXS, MTX, DCA, MAIN, ALL, TARGETS,
+    NAMES: 8, SOLOS: ALL.length, MUTES: 4, REDUCTIONS: 2, SPECTRUM: 4, RTATAPS: ['On'],
+    // The desk has one analyser, and it hears what its headphones hear. So it is only shown, with a word on what that is: choosing would mean soloing.
+    rtaAt: () => ALL.map((s) => [`/-stat/solosw/${nn(s.solo)}`]), rtaName: (...on) => { const names = ALL.filter((_, i) => on[i]).map((s) => s.short); return names.length ? `what is soloed (${names.join(', ')}), after its EQ` : 'LR, because nothing is soloed'; }, RACKS: 4, RECORDERS, EFFECTS, KINDS, effectsFor: () => CODES, parOf: fxPar, CH, FXR, BUS, FXS, MTX, DCA, MAIN, ALL, TARGETS,
     LAYERS: { ...(size > 24 ? { 'Ch 1–16': CH.slice(0, 16), 'Ch 17–32': CH.slice(16) } : { [`Ch 1–${size}`]: CH }), 'ST/FX': [...ST, ...FXR], 'Mix/FX send': [...BUS, ...FXS], ...(groups ? { 'Grp/Mtx': [...GRP, ...MTX] } : {}), Main: [MAIN], DCA },
     LEVELS: [['Channels', CH], ['Stereo inputs', ST], ['FX returns', FXR], ['Mixes', BUS], ['Groups', GRP], ['FX sends', FXS], ['Matrices', MTX], ['Main', [MAIN]]].filter(([, l]) => l.length),
     meterOf: (s) => (s.type === 'dca' ? undefined : s.type === 'ch' || (s.type === 'bus' && s.n < 5) ? [1, s.solo * 2 - 2] : [1, s.solo * 2 - 2, s.solo * 2 - 1]),

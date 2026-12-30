@@ -1755,7 +1755,7 @@ function icon(name) {
 }
 const pageName = (p) => (p === 'Scenes' && S.SNAPSHOTS?.count ? 'Snapshots' : p);
 /** Pages this mixer has something for. */
-const hasPage = (p) => !!({ Meters: S.LEVELS.length, Effects: S.RACKS, Scenes: S.SHOWFILE || !!S.SNAPSHOTS, Routing: S.ROUTING.length, Monitor: S.MONITOR.length || S.SOLO.length || S.TALKS }[p] ?? true);
+const hasPage = (p) => !!({ Meters: S.LEVELS.length, Effects: S.RACKS, Scenes: S.SHOWFILE || !!S.SNAPSHOTS, Routing: S.ROUTING.length, Monitor: S.MONITOR.length || S.SOLO.length || S.TALKS || S.RECORDERS.length }[p] ?? true);
 const tool = (name, label, onclick, props) => h('button', { 'aria-label': label, title: label, onclick, ...props }, icon(name), PAGES[name] ? h('span', {}, label) : null);
 /** What the header says, and where Back leads. */
 function place() {
@@ -1767,7 +1767,7 @@ function place() {
   if (view.page === 'Mix' && view.layering) return ['Your layers', 'Choose and order channels', { layering: null }];
   if (view.page === 'Mix') return ['Mixer', view.bus ? `Sends to ${S.TARGETS.find((t) => S.sendNo(t) === view.bus).short.replace('Bus', 'bus')}` : S.MAIN.type === 'main' ? 'LR mix' : 'Faders'];
   if (view.page === 'Effects' && view.fx) return [`Rack ${view.fx}`, '–', { fx: 0 }];
-  return [pageName(view.page), { Meters: 'All levels', Effects: 'All slots', Scenes: S.SNAPSHOTS ? 'The whole mixer' : view.show, Routing: view.route, Monitor: S.TALKS ? 'Listening and talkback' : 'Listening', Connect: 'Mixer and phones' }[view.page], { page: 'Mix', strip: null }];
+  return [pageName(view.page), { Meters: 'All levels', Effects: 'All slots', Scenes: S.SNAPSHOTS ? 'The whole mixer' : view.show, Routing: view.route, Monitor: S.TALKS ? 'Listening and talkback' : S.MONITOR.length || S.SOLO.length ? 'Listening' : 'Recorders', Connect: 'Mixer and phones' }[view.page], { page: 'Mix', strip: null }];
 }
 function header() {
   const [title, sub, back] = place(), s = view.page === 'Mix' && view.strip;

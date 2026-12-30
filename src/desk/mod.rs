@@ -207,13 +207,13 @@ pub trait Side: Send {
     /// Reads what comes in, which can be cut anywhere, and answers the opening. None: this can't be the desk's language.
     fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>>;
     /// A message of ours on its way out, for what only this connection knows. None: it can't be sent now.
-    fn out(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+    fn out(&mut self, bytes: Vec<u8>) -> Option<Vec<u8>> {
         Some(bytes)
     }
     /// Sent every second once it is open. The second part goes to that UDP port of the desk.
     fn alive(&mut self) -> (Vec<u8>, Option<(u16, Vec<u8>)>);
     /// One UDP packet of the meters. `on` says if a switch is on.
-    fn meters(&self, packet: &[u8], on: &dyn Fn(&str) -> bool) -> Vec<Said>;
+    fn meters(&mut self, packet: &[u8], on: &dyn Fn(&str) -> bool) -> Vec<Said>;
 }
 
 #[derive(Debug, PartialEq)]
