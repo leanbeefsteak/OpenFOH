@@ -2,7 +2,7 @@
 
 What the desk offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from documents only. **Nobody has tried it on a real desk.**
 
-Each fact is **confirmed** (in a document of the maker) or a **guess** (ours).
+Each fact is **confirmed** (in a document of the maker), **FW** (we read it in the maker's firmware and never tried it) or a **guess** (ours).
 
 ## Sources
 
@@ -11,7 +11,6 @@ Each fact is **confirmed** (in a document of the maker) or a **guess** (ours).
 | **D** | Allen & Heath, dLive MIDI Over TCP/IP Protocol, firmware V2.0, 9 pages, from a saved PDF | In full, every table on the page itself. All numbers here come from it |
 | **D19** | The same for firmware V1.9 | Compared with D in its text only |
 | **A** | Allen & Heath, Avantis TCP/IP Protocol, a sister desk with nearly the same messages | Only the parts on names and on how many strips it has |
-
 | **FW** | MixRack firmware 2.12: our own reading, on 2026-12-30, of the texts and tables inside the maker's published firmware. Only facts are written down here, and no firmware or code. A setting that is in there can still be refused by a real desk | Only what is marked with it |
 
 Everything below without another mark is **confirmed** by D.
