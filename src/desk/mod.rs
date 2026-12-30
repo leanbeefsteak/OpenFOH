@@ -11,6 +11,7 @@ mod dlive;
 mod osc;
 mod qu;
 mod quold;
+mod quoldside;
 mod sq;
 pub mod sqside;
 mod tiny;
@@ -181,6 +182,8 @@ pub trait Desk: Send {
 pub struct SidePlan {
     /// For one connection. The port is where the desk should send the meters by UDP, or 0 for nowhere.
     pub new: fn(port: u16) -> Box<dyn Side>,
+    /// Asks for the whole state, and changes nothing.
+    pub ask: &'static [u8],
     /// How often the whole state is read again, for what the desk changes without a word.
     pub look: Duration,
     /// So long we wait after a failure.

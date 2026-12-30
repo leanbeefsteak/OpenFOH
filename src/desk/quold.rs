@@ -2,7 +2,7 @@
 //! Where each fact comes from, and what is still a guess, is in docs/desks/quold.md. The pretend mixer is test/fake-quold.mjs.
 //! The desk can't be asked for one setting. It sends all of them when asked for its state, and every change after that.
 
-use super::{Desk, Event, Order, Port, Then, Val, along, db_to_level, level_to_db};
+use super::{Desk, Event, Order, Port, SidePlan, Then, Val, along, db_to_level, level_to_db, quoldside};
 use serde_json::Value;
 use std::{
     cell::{Cell, RefCell},
@@ -237,8 +237,14 @@ impl Desk for Quold {
         }
         Some(events)
     }
+    fn side(&self) -> Option<&'static SidePlan> {
+        Some(&quoldside::PLAN)
+    }
+    fn on_side(&self, addr: &str) -> bool {
+        quoldside::has(addr)
+    }
     fn readable(&self, addr: &str) -> bool {
-        self.named(addr).is_some() || self.tables().is_some_and(|t| t.settings.contains_key(addr)) || self.told_only(addr) || rack_socket(addr).is_some() || self.input(addr).is_some_and(|(ch, what)| ch < 0x40 && what == "preamp/pad")
+        self.on_side(addr) || self.named(addr).is_some() || self.tables().is_some_and(|t| t.settings.contains_key(addr)) || self.told_only(addr) || rack_socket(addr).is_some() || self.input(addr).is_some_and(|(ch, what)| ch < 0x40 && what == "preamp/pad")
     }
     /// A preamp can only be changed while an input plays it.
     fn writable(&self, addr: &str) -> bool {

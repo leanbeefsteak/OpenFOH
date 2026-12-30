@@ -188,7 +188,7 @@ What is shown and what isn't:
 
 ## Qu-Pad's connection
 
-**Measured by A on a Qu-SB, and nothing of it is used by OpenFOH.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
+**Measured by A on a Qu-SB. OpenFOH only reads two things there: which inputs are linked, and the names of the scenes. It never changes anything over it.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
 
 Two kinds of messages: `7F`, a type, the length in two bytes and the content; or `F7` and 8 bytes.
 
@@ -198,7 +198,7 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 | Stay connected | `7F 25 00 00` to the desk's UDP port every second. Without it the desk hangs up after about 6 seconds. It sends its levels to our UDP port by itself | measured, A |
 | Whole state | `7F 04 02 00 02 00`, and `7F 06` with 25,888 bytes comes back. Inputs 1 to 32 have 192 bytes each from C0 on | measured, A |
 | Stereo link | Read: byte 0 of an input's 192 is 1. Set: `7F 09 0A 00 <a> <b> <on> 00 00 00 FF FF FF FF`, with a even and b the next one | measured, A |
-| Scene names | `7F 04 02 00 0F 00`, and `7F 16` with 100 records of 40 bytes comes back: number, 1 if stored, 5 unknown bytes, name | measured, A |
+| Scene names | `7F 04 02 00 0F 00`, and `7F 16` comes back: `01 00`, then 100 records of 40 bytes: number from 0 (2 bytes), 1 if stored, 5 unknown bytes, name | measured, A |
 | Name a scene | `7F 17 28 00` and such a record. An empty scene then counts as stored, without a mix in it | measured, A |
 | Store or clear a scene | `F7 0F 0F <06 or 08> 00 00 00 <scene>`. No answer | measured, A |
 | Ducker | Read: bytes 24 to 38 (decimal) of an input's 192. Set: `F7 44 44 <setting> 00 <input> 00 <value>`: 06 in, 08 gang, 09 threshold, 0A depth, 0B attack, 0C hold, 0D release, 0E source | measured on inputs, A |
@@ -219,21 +219,22 @@ Two kinds of messages: `7F`, a type, the length in two bytes and the content; or
 - **Loading an effect preset** throws away the settings of that unit. Switching the ducker to gang resets its times and levels.
 - **Storing** over a scene can't be undone, and the list looks the same before and after.
 - **Changes by others** to the ducker and the scene names aren't told. A reads the state every 2 seconds and the names every 20.
+- OpenFOH only believes a state of exactly 25,888 bytes, in which the first byte of all 32 inputs is 0 or 1 and the same for both of a pair. Otherwise it hangs up, says so on the page, and shows no links and no names. It looks again after 60 seconds.
 - `7F 04 02 00 00 01` ("I am Qu-Pad") isn't needed for any of this, and can push another client out. Don't send it.
 - The places in the state are A's, on a Qu-SB with 1.97. Another model or firmware can differ, so before anything is shown or sent, the length and every value must be checked for being possible.
 
-**What it could bring here**, best first. None of it is built.
+**What it could bring here**, best first. The first two are built, the rest isn't.
 
 | | Verdict |
 |---|---|
-| Stereo links shown | Worth it: only reading, and MIDI can't tell them. First step, together with the names |
-| Scene names shown | Worth it: only reading. Loading stays with MIDI |
+| Stereo links shown | **Built**, only tried with a pretend desk: MIDI can't tell them |
+| Scene names shown | **Built**, only tried with a pretend desk. Loading stays with MIDI |
 | Ducker | Possible, with everything measured. On inputs only: ST1 to ST3 and linked pairs weren't tried |
 | Loading effect presets | Possible, with a question first, because the unit's settings are lost. The effect's own settings are a larger job, each kind has others |
 | Making and breaking links | Later, with a warning about the copying |
 | Storing, naming and clearing scenes | Last, because of the unknown neighbour |
 
-It would be a second connection beside MIDI, as for the SQ. The desk takes up to 8 of them (**reported**, FW).
+It is a second connection beside MIDI, as for the SQ, in `src/desk/quoldside.rs`. The state and the names are read about every 2 seconds, as A does. The desk takes up to 8 of them (**reported**, FW).
 
 ## For the first person with a real one
 

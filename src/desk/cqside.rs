@@ -10,6 +10,7 @@ use std::{collections::HashMap, sync::LazyLock, time::Duration};
 
 pub static PLAN: SidePlan = SidePlan {
     new: |port| Box::new(Side { port, ..Side::default() }),
+    ask: &ASK,
     look: Duration::from_secs(30),
     // The mixer takes one app here. CQ-MixPad on a phone that sleeps for a moment must get its place back before we take it.
     again: Duration::from_secs(60),

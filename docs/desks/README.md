@@ -12,7 +12,7 @@ Every file lists its sources and says how sure each fact is: **confirmed** (the 
 | Behringer X Air, Midas M Air | [xair.md](xair.md) | OSC | [fake-xair](../../test/fake-xair.mjs) | 60% |
 | Allen & Heath SQ, SQ+ | [sq.md](sq.md) | MIDI over TCP, and the undocumented connection of SQ-MixPad | [fake-sq](../../test/fake-sq.mjs), [fake-sqside](../../test/fake-sqside.mjs) | 35% |
 | Allen & Heath Qu-5, 6, 7 | [qu.md](qu.md) | MIDI over TCP | [fake-qu](../../test/fake-qu.mjs) | 20% |
-| Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP | [fake-quold](../../test/fake-quold.mjs) | 30% |
+| Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP, and the undocumented connection of Qu-Pad | [fake-quold](../../test/fake-quold.mjs), [fake-quoldside](../../test/fake-quoldside.mjs) | 30% |
 | Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP, and the undocumented connection of CQ-MixPad | [fake-cq](../../test/fake-cq.mjs), [fake-cqside](../../test/fake-cqside.mjs) | 30% |
 | Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
 | Behringer WING | [wing.md](wing.md) | OSC | [fake-wing](../../test/fake-wing.mjs) | 45% |

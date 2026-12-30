@@ -18,6 +18,7 @@ pub const NAME: usize = 6;
 
 pub static PLAN: SidePlan = SidePlan {
     new: |port| Box::new(Side { port, ..Side::default() }),
+    ask: &ASK,
     look: Duration::from_secs(5),
     again: Duration::from_secs(10),
     stated: |a| !matches!(ALL.get(a), Some(What::Solo(_) | What::Scene)),

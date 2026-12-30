@@ -56,7 +56,7 @@ function tablesFor(model) {
     LEVELS: [['Channels', CH], ['Stereo inputs', ST], ['FX returns', FXR], ['Mixes', BUS], ['Groups', GRP], ['FX sends', FXS], ['Matrices', MTX], ['Main', [MAIN]]].filter(([, l]) => l.length),
     meterOf: (s) => (s.type === 'dca' ? undefined : s.type === 'ch' || (s.type === 'bus' && s.n < 5) ? [1, s.solo * 2 - 2] : [1, s.solo * 2 - 2, s.solo * 2 - 1]),
     gateMeterOf: (s) => (input(s) ? [2, s.solo * 2 - 2] : null), compMeterOf: (s) => (input(s) || output(s) ? [2, s.solo * 2 - 1] : undefined),
-    hasName: () => true, hasPan: toMain,
+    hasName: () => true, linkedAt: (s) => (s.type === 'ch' ? `${s.base}/config/linked` : null), hasPan: toMain,
 
     inputOf: (s) => ({ ch: MONOINPUT, st: STEREOINPUT })[s.type],
     /** quold.rs works out which preamp it is: 1 to 32 here, 41 to 80 in the dSNAKE rack, −2 USB, −3 a stereo input's own sockets, −1 none or not certain. */
@@ -82,12 +82,12 @@ function tablesFor(model) {
       { title: 'To main LR', rows: [...CH, ...ST, ...FXR, ...GRP].map((s) => [`${s.base}/mix/st`, s.short, toggle()]) },
       ...OUTS.map((s) => ({ title: `GEQ ${s.short}`, note: `This graphic EQ of ${s.short} works after its four-band EQ.`, rows: [[`${s.base}/geq/on`, 'Graphic EQ', toggle()], ...THIRDS.slice(2, 30).map((f) => [`${s.base}/geq/${f}`, f, GEQGAIN])] })),
     ],
-    SNAPSHOTS: { load: { min: 1, max: 100, step: 1 }, silent: true, note: 'The desk doesn’t tell the names of its scenes.' },
+    SNAPSHOTS: { load: { min: 1, max: 100, step: 1 }, silent: true, names: 100, note: 'The names come over the desk’s second connection. Without them, load by number.' },
 
     /** Inputs down, everything after them at 0 dB and flat, each input on its own socket. */
     start(a) {
       const [, kind, id, part, sub] = a.split('/'), last = a.split('/').at(-1), source = ['ch', 'st', 'fxrtn', 'grp'].includes(kind);
-      if (kind === 'config' || kind === '-stat') return 0;
+      if (kind === 'config' || kind === '-stat' || sub === 'linked') return 0;
       if (part === 'eq' && sub !== 'on') return { f: EQ.f.from([100, 500, 2500, 10000][sub - 1]), g: 0.5, q: WIDTH.from(1.4), type: 0 }[last];
       if (part === 'geq') return last === 'on' ? 0 : 0.5;
       if (part === 'delay' || part === 'insert') return 0;

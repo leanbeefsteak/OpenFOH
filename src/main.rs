@@ -254,7 +254,7 @@ impl Mixer {
             side.asked += 1;
             side.asked_at = Instant::now();
             side.moved = false;
-            let _ = side.send.send(sqside::ASK.to_vec());
+            let _ = side.send.send(side.plan.ask.to_vec());
         }
     }
     fn close_side(&mut self) {
