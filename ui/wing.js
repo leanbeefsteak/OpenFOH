@@ -289,7 +289,7 @@ function tablesFor(full) {
     },
     mainsOf: (s) => (input(s) || s.type === 'bus' ? MAINS.map((to) => ({ to, level: `main/${to.n}/level`, on: `main/${to.n}/on`, lamp: `M${to.n}` })) : null),
 
-    LEVELS: [['Channels', CH], ['Auxes', AUX], ['Buses', BUS], ['Mains', MAINS], ['Matrices', MTX]], REDUCTIONS: 2, SPECTRUM: 4,
+    LEVELS: [['Channels', CH], ['Auxes', AUX], ['Buses', BUS], ['Mains', MAINS], ['Matrices', MTX]], REDUCTIONS: 2, SPECTRUM: 4, RTATAPS: ['On'],
     // Without a value to set, the page only looks. How the desk counts its strips after channel 40 is a guess.
     rtaAt: () => [['/-stat/rta/source'], ['/-stat/rta/pos']],
     rtaName: (n, tap) => { const s = [...CH, ...AUX, ...BUS, ...MAINS, ...MTX][n - 1]; return `${!s ? 'another source' : n > 40 ? `strip ${n}, probably ${s.short}` : s.short} (${TAPS[tap] ?? '?'})`; },

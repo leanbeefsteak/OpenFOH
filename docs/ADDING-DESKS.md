@@ -14,7 +14,7 @@ One Rust program serves a web page and bridges it to one mixer.
 | X Air, M Air (UDP 10024) | `src/desk/xair.rs` | `ui/xair.js` |
 | Allen & Heath SQ, SQ+ (TCP 51325, and 51326 for the SQ) | `src/desk/sq.rs`, `src/desk/sqside.rs` | `ui/sq.js` |
 | Allen & Heath Qu-5, 6, 7 (TCP 51325) | `src/desk/qu.rs`, uses `sq.rs` | `ui/qu.js` |
-| Allen & Heath CQ (TCP 51325) | `src/desk/cq.rs`, uses `sq.rs` | `ui/cq.js` |
+| Allen & Heath CQ (TCP 51325 and 51326) | `src/desk/cq.rs`, `src/desk/cqside.rs`, uses `sq.rs` | `ui/cq.js` |
 | Allen & Heath Qu-16, 24, 32, Pac, SB (TCP 51325) | `src/desk/quold.rs` | `ui/quold.js` |
 | Allen & Heath dLive (TCP 51325) | `src/desk/dlive.rs` | `ui/dlive.js` |
 | DiGiCo SD, Quantum (UDP 7001) | `src/desk/digico.rs` | `ui/digico.js` |

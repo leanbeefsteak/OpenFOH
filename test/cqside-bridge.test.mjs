@@ -1,0 +1,218 @@
+// cargo build --release, then: node --test test/cqside-bridge.test.mjs
+// Starts OpenFOH against pretend CQs that also have CQ-MixPad's connection, and checks what comes and goes there, and that the mix goes on when that connection is refused, lost or strange.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as S from '../ui/schema.js';
+import { fakeCq } from './fake-cq.mjs';
+import { db, fakeCqSide, hz, ms } from './fake-cqside.mjs';
+import { sleep, until } from './wait.mjs';
+
+const PORT = 8066, [IP, SMALL, ...BAD] = [100, 101, 102, 103, 104, 105, 106].map((n) => `127.0.0.${n}`), LR = 0x38;
+const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', GAIN = '/headamp/001/gain', EQ = '/ch/01/eq/2/g', GATE = '/ch/02/gate/on', DCAS = '/bus/01/grp/dca', RTA = '/-stat/rta/source';
+const SIDE = [NAME, GAIN, EQ, GATE, DCAS], WATCH = [FADER, ON, ...SIDE];
+const near = (a, b, by = 0.001) => a === b || Math.abs(a - b) < by;
+/** Everything on the page that comes over this connection, for the strips that a model has. */
+const wanted = (strips) => strips.flatMap((s) => [
+  ...[S.hasName(s) && 'config/name', S.linkedAt(s) && 'config/linked', ...(S.inputOf(s) ? ['config/source'] : []), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : [])].filter(Boolean),
+  ...[...(S.inputOf(s) ? [S.trimOf(), ...S.inputOf(s).pre] : []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.extrasFor(s).flatMap(([, list]) => list)].map(([a]) => a),
+  ...(S.eqBands(s) ? ['eq/on', ...[1, 2, 3, 4].flatMap((b) => S.eqBand(s, b).map(([p]) => `eq/${b}/${p}`))] : []),
+].map((a) => (a.startsWith('/') ? a : `${s.base}/${a}`)).concat(S.inputOf(s) ? ['gain', 'phantom'].map((p) => `${S.ampPath(s.n)}/${p}`) : []));
+
+test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
+  S.use('cq', 'CQ');
+  const desk = fakeCq({ host: IP }), side = fakeCqSide({ host: IP });
+  const small = fakeCq({ host: SMALL, without: ['Ip11', 'Ip12', 'Ip13', 'Ip14', 'Ip15', 'Ip16', 'ST2', 'FX3', 'FX4'] }), smallSide = fakeCqSide({ host: SMALL });
+  const kinds = [{ full: true }, { closes: true }, { silent: true }, { strange: 19816 }, { cut: 31311 }], bad = kinds.map((k, i) => [fakeCq({ host: BAD[i] }), fakeCqSide({ host: BAD[i], ...k })]);
+  const all = [desk, side, small, smallSide, ...bad.flat()];
+  side.rename(0, 'Kick'); side.amp(0, 30, 1); side.put(0, 'band 2 gain', db(7.5)); side.state[384 + 0x30 * 280 + 264] = 0b0101; side.state[68] = 0b1; side.state[76] = 0b10_0000;
+  side.put(1, 'source', 2); side.put(2, 'trim', 0); // far out of range
+  await Promise.all(all.map((d) => d.ready));
+  const server = spawn(fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url)), ['--no-open', '--local', '--port', `${PORT}`]);
+  t.after(() => { server.kill(); for (const d of all) d.stop(); });
+  await new Promise((ready, fail) => {
+    server.on('error', fail);
+    server.on('exit', () => fail(new Error('OpenFOH did not start. Is another one running?')));
+    server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
+  });
+  const open = async () => {
+    const p = { v: {}, status: {}, stamp: 0, watch: WATCH, meters: {} }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = ({ data }) => {
+      if (typeof data !== 'string') { p.meters[new Uint8Array(data)[0]] = S.levels(data); return; }
+      const m = JSON.parse(data);
+      if (m.t !== undefined) p.stamp = m.t;
+      if (m.status) p.status = m.status;
+      if (m.reset || m.status?.online) { p.v = {}; p.send({ get: p.watch }); }
+      Object.assign(p.v, m.v);
+    };
+    p.send = (o) => ws.send(JSON.stringify(o));
+    p.press = (a, v) => { p.send({ set: [[a, v]], t: p.stamp }); p.v[a] = v; };
+    await new Promise((done) => { ws.onopen = done; });
+    t.after(() => ws.close());
+    return p;
+  };
+  const page = await open(), other = await open(), pages = [page, other], has = (list) => pages.every((p) => p.status.online && list.every((a) => p.v[a] !== undefined));
+  const pick = async (ip) => { page.send({ connect: ip, family: 'cq' }); await until(() => page.status.online && page.status.ip === ip, `connected to ${ip}`, 8000); };
+  const everything = wanted(S.ALL);
+
+  await t.test('it opens by itself, step by step, and changes nothing', async () => {
+    await pick(IP);
+    await until(() => has(WATCH), 'every value', 8000);
+    assert.deepEqual(SIDE.map((a) => page.v[a]), ['Kick', 0.5, 0.75, 0, 5]);
+    assert.deepEqual(side.opened.slice(1), [[1], [0x0c, 2, 0], [3]]);
+    assert.ok(side.opened[0][1] + side.opened[0][2] > 0, 'a port for the meters');
+    assert.deepEqual([side.heard, side.wrong, side.connections, desk.heard, page.status.note], [[], [], 1, [], '']);
+  });
+  await t.test('the mixer tells every setting on the page, and what is out of range stays empty', async () => {
+    page.watch = other.watch = [...WATCH, ...everything, RTA];
+    page.send({ get: everything });
+    await until(() => everything.every((a) => page.v[a] !== undefined || a === '/ch/03/preamp/trim'), () => `missing: ${everything.filter((a) => page.v[a] === undefined).slice(0, 5)}`, 8000);
+    await sleep(300);
+    assert.equal(page.v['/ch/03/preamp/trim'], undefined);
+    page.press('/ch/03/preamp/trim', 0.5); // nobody knows where it was
+    const shown = (a, list) => S.show(list.find(([x]) => x === a)[2], page.v[`/ch/04/${a}`]), ch = S.CH[3];
+    assert.deepEqual([shown('preamp/hpf', S.filterFor(ch)), ...['thr', 'range', 'hold'].map((p) => shown(`gate/${p}`, S.gateFor(ch))), ...['thr', 'mgain', 'attack', 'release'].map((p) => shown(`dyn/${p}`, S.compFor(ch)))],
+      ['100 Hz', '−30.0 dB', '20.0 dB', '150 ms', '−6.0 dB', '0.0 dB', '4.60 ms', '184 ms']);
+    assert.equal(S.compFor(ch).find(([a]) => a === 'dyn/ratio')[2].names[page.v['/ch/04/dyn/ratio']], '3:1');
+    assert.equal(S.show(S.EQ.q, page.v['/ch/04/eq/1/q']), '0.50 oct');
+    assert.deepEqual(['/headamp/001/phantom', '/headamp/002/phantom', '/ch/01/config/linked', '/ch/02/config/linked', '/ch/03/config/linked', '/bus/02/config/linked', '/bus/03/config/linked', '/bus/04/config/linked', '/ch/01/config/source', '/ch/02/config/source'].map((a) => page.v[a]), [1, 0, 1, 1, 0, 0, 10, 10, 1, 2]);
+    await sleep(200);
+    assert.deepEqual([side.heard, side.wrong, page.v[RTA]], [[], [], undefined]);
+  });
+  await t.test('moves reach the right setting of the right strip, and the other page', async () => {
+    const want = { [NAME]: ['Snare', 0, 'name', 'Snare'], [GAIN]: [0.25, 0, 'gain', db(15)], [EQ]: [0.25, 0, 'band 2 gain', db(-7.5)], [GATE]: [1, 1, 'gate on', 1], '/ch/16/preamp/trim': [1, 15, 'trim', db(24)], '/ch/16/preamp/invert': [1, 15, 'polarity', 1],
+      '/ch/05/preamp/hpon': [1, 4, 'low cut on', 1], '/ch/05/preamp/hpf': [1, 4, 'low cut freq', hz(2000)], '/auxin/03/gate/range': [1, 0x1c, 'gate depth', db(60)], '/auxin/04/gate/attack': [0, 0x1e, 'gate attack', ms(0.05)], '/ch/05/gate/release': [0, 4, 'gate release', ms(10)],
+      '/auxin/02/eq/4/type': [2, 0x1a, 'band 4 type', 10], '/ch/05/eq/1/type': [1, 4, 'band 1 type', 6], '/ch/05/eq/on': [0, 4, 'eq on', 0], '/bus/06/eq/4/f': [0, 0x35, 'out band 4 freq', hz(20)], '/main/st/eq/3/q': [1, LR, 'out band 3 width', 25],
+      '/bus/02/dyn/on': [1, 0x31, 'comp on', 1], '/main/st/dyn/ratio': [40, LR, 'comp ratio', 40], '/ch/07/dyn/attack': [0, 6, 'comp attack', ms(0.3)], '/bus/03/dyn/release': [1, 0x32, 'comp release', ms(2000)], '/main/st/dyn/mgain': [1, LR, 'comp gain', db(18)], '/main/st/dyn/thr': [0, LR, 'comp threshold', db(-46)],
+      '/main/st/limiter/on': [1, LR, 'limiter on', 1], '/main/st/limiter/thr': [0, LR, 'limiter threshold', db(-23.8)], '/main/st/limiter/speed': [1, LR, 'limiter speed', 1], '/auxin/01/config/name': ['Piano', 0x18, 'name', 'Piano'], '/bus/06/config/name': ['Wedge6', 0x35, 'name', 'Wedge6'] };
+    const list = Object.entries(want);
+    for (const [a, [v]] of list) page.press(a, v);
+    await until(() => side.heard.length >= list.length, () => `every move: ${JSON.stringify(side.wrong)}`);
+    for (const [a, [, strip, what, value]] of list) assert.ok(side.heard.some(([s, w, v]) => s === strip && w === what && (v === value || (value > 255 && Math.abs(v - value) < 2))), `${a}: ${JSON.stringify(side.heard)}`);
+    await until(() => list.every(([a, [v]]) => near(other.v[a], v)), 'the other page');
+    await sleep(900); // read back
+    assert.ok(list.every(([a, [v]]) => near(page.v[a], v)), JSON.stringify(list.filter(([a, [v]]) => !near(page.v[a], v)).map(([a]) => [a, page.v[a]])));
+    assert.deepEqual([side.wrong, side.heard.length, desk.heard], [[], list.length, []]);
+  });
+  await t.test('of the groups only the one that was pressed is sent', async () => {
+    side.heard.length = 0;
+    page.press(DCAS, 0b0111); page.press('/ch/02/grp/mute', 0b1000);
+    await until(() => side.heard.length === 2, 'both');
+    await sleep(700);
+    assert.deepEqual([side.heard, page.v[DCAS], other.v[DCAS]], [[[0x30, 'dca 2', 1], [1, 'mute group 4', 1]], 7, 7]);
+  });
+  await t.test('what is only a doubt can’t be changed, nor can links', async () => {
+    side.heard.length = 0;
+    for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/ch/01/dyn/knee', '/ch/01/config/linked', '/ch/01/config/source', '/bus/01/config/linked']) {
+      assert.notEqual(page.v[a], undefined, a);
+      page.press(a, +!page.v[a]);
+    }
+    page.press(RTA, 0); page.press('/ch/01/config/color', 1);
+    await sleep(400);
+    assert.deepEqual([side.heard, side.wrong, desk.heard], [[], [], []]);
+    page.send({ get: WATCH });
+  });
+  await t.test('a change at the mixer shows, and its faders and mutes count only over MIDI', async () => {
+    side.change(4, 'comp knee', 1); side.change(0, 'band 2 gain', db(3)); side.change(0x31, 'out eq on', 1);
+    side.tell([0x7f, 7, 14, 0, 0, 0, 0x23, 0, 0x0a, 0, 1, 0, 0, ...Buffer.from('Hat\0\0\0\0')]);
+    side.tell([0xf7, 0x15, 6, 0x0e, 0, 0x10, 0, 0x80]); side.tell([0xf7, 0x15, 6, 0x0c, 0, 0, 1, 0]); // input 1 to 0 dB, and muted
+    await until(() => pages.every((p) => p.v['/ch/05/dyn/knee'] === 1 && near(p.v[EQ], 0.6) && p.v['/bus/02/eq/on'] === 1 && p.v['/ch/02/config/name'] === 'Hat'), 'the changes');
+    assert.deepEqual([page.v[FADER], page.v[ON]], [0, 1]);
+    desk.change('level Ip1 LR', 0);
+    await until(() => pages.every((p) => near(p.v[FADER], 0.75)), 'over MIDI');
+    page.press(ON, 0);
+    await until(() => desk.heard.length === 1, 'the mute');
+    assert.deepEqual([desk.heard[0].slice(0, 1), side.wrong, side.heard], [['mute Ip1'], [], []]);
+  });
+  await t.test('meters, the spectrum in its place, and the signs of life', async () => {
+    side.levels = { 0: -10, 15: 18, 0x35: -20, [LR]: [-3, -4] };
+    const bands = new Array(31).fill(-100);
+    bands[17] = -6; // 1 kHz
+    side.rta = bands;
+    await until(() => page.meters[4] && page.meters[1]?.[0] > 0.01, 'levels', 8000);
+    const level = (s) => { const [id, ...at] = S.meterOf(s); return at.map((i) => Math.round(20 * Math.log10(page.meters[id][i]))); };
+    assert.deepEqual([S.CH[0], S.CH[15], S.BUS[5], S.MAIN].map(level), [[-28], [0], [-38], [-21, -22]]);
+    const loud = page.meters[S.SPECTRUM].map((v, i) => [v, i]).filter(([v]) => v > -30).map(([, i]) => i);
+    assert.equal(page.meters[S.SPECTRUM].length, 100);
+    assert.ok(loud.length === 3 && loud.every((i) => Math.abs(S.EQ.f.to(i / 99) / 1000 - 1) < 0.15), `${loud}`);
+    const { hello, version, udp } = side.beats;
+    await sleep(4000);
+    assert.ok(side.beats.hello - hello >= 1 && side.beats.version - version >= 3 && side.beats.udp - udp >= 1, JSON.stringify(side.beats));
+  });
+  await t.test('the analyser can be pointed at a strip once the mixer has told its source', async () => {
+    side.heard.length = 0;
+    side.tell([0xf7, 0x15, 0x2f, 0x0f, 0, LR, 1, 0]);
+    await until(() => page.v[RTA] === LR, 'its source');
+    const [[a, v]] = S.rtaAt(S.CH[2]);
+    page.press(a, v);
+    await until(() => side.heard.length, 'the choice');
+    await sleep(500);
+    assert.deepEqual([side.heard, side.wrong, other.v[RTA]], [[[2, 'analyser']], [], 2]);
+  });
+  await t.test('after a scene, loaded at the mixer or here, everything is read again', async () => {
+    side.put(0, 'band 2 gain', db(-15)); side.put(1, 'gate on', 0); // what the scene changes, and doesn't report
+    desk.scene(7, {});
+    await until(() => pages.every((p) => near(p.v[EQ], 0) && p.v[GATE] === 0), 'the scene at the mixer');
+    side.put(0, 'band 2 gain', db(15)); side.put(1, 'gate on', 1);
+    page.send({ snap: ['load', 9], t: page.stamp });
+    await until(() => pages.every((p) => near(p.v[EQ], 1) && p.v[GATE] === 1), 'the scene from here');
+    assert.deepEqual([desk.scenes, side.wrong, page.status.note], [[8], [], '']);
+  });
+  await t.test('when the connection is lost its values go, the mix works on, and it isn’t snatched back', async () => {
+    const [connections, asked] = [side.connections, side.asked];
+    side.drop();
+    await until(() => pages.every((p) => p.status.note), 'the note');
+    await until(() => has([FADER, ON]), 'the mix');
+    assert.ok(page.status.note.includes('CQ-MixPad'));
+    assert.ok(everything.every((a) => page.v[a] === undefined));
+    page.press(EQ, 0.5);
+    page.press(FADER, 0.5);
+    await until(() => desk.heard.some(([what]) => what === 'level Ip1 LR'), 'the fader');
+    await sleep(11000); // longer than an SQ would wait
+    assert.deepEqual([side.connections, side.asked, side.wrong], [connections, asked, []]);
+  });
+  await t.test('strips that a smaller model lacks stay empty, though the state has them', async () => {
+    page.watch = other.watch = WATCH;
+    smallSide.rename(12, 'Ghost');
+    await pick(SMALL);
+    await until(() => has(WATCH), 'every value', 8000);
+    const lacks = (a) => /^\/(ch\/|headamp\/0)1[1-6]\//.test(a) || a.startsWith('/auxin/02/');
+    page.send({ get: everything });
+    await until(() => everything.every((a) => lacks(a) || page.v[a] !== undefined), () => `missing: ${everything.filter((a) => !lacks(a) && page.v[a] === undefined).slice(0, 5)}`, 12000);
+    await sleep(1500);
+    const none = everything.filter(lacks);
+    assert.ok(none.length > 200 && none.includes('/headamp/011/gain'));
+    assert.deepEqual(none.filter((a) => page.v[a] !== undefined), []);
+    for (const a of ['/ch/13/config/name', '/headamp/011/gain', '/auxin/02/gate/on']) page.press(a, 1);
+    await sleep(300);
+    assert.deepEqual([smallSide.heard, smallSide.wrong, page.status.note], [[], [], '']);
+  });
+  for (const [i, kind] of kinds.entries()) await t.test(`${Object.keys(kind)[0]}: the mix works, the page says why, and nothing else is sent`, async () => {
+    const [mix, second] = bad[i], odd = 'strange' in kind || 'cut' in kind;
+    await pick(BAD[i]);
+    await until(() => page.status.note, 'the note', 12000);
+    assert.match(page.status.note, odd ? /order that OpenFOH doesn’t know/ : /one app at a time/);
+    await until(() => has([FADER, ON]), 'the mix');
+    assert.ok(SIDE.every((a) => page.v[a] === undefined));
+    for (const a of SIDE) page.press(a, 1);
+    page.press(FADER, 0.75);
+    await until(() => mix.heard.length, 'the fader');
+    await sleep(1500);
+    assert.deepEqual([mix.heard.map(([what]) => what), second.heard, second.wrong, second.connections], [['level Ip1 LR'], [], [], 1]);
+    assert.deepEqual(second.opened.map(([k]) => k), 'full' in kind ? [0, 1, 0x0c] : odd ? [0, 1, 0x0c, 3] : []);
+  });
+  await t.test('it tries again after a minute, and then everything appears', async () => {
+    const [mix, second] = bad[1], from = Date.now();
+    await pick('127.0.0.99').catch(() => {}); // nobody there, so that it starts anew
+    second.connections = 0;
+    await pick(BAD[1]);
+    await until(() => second.connections === 1, 'the first try');
+    second.closes = false;
+    const first = Date.now();
+    await until(() => has(WATCH), 'every value', 70000);
+    assert.ok(Date.now() - first > 55000 && first > from, `${Date.now() - first} ms`);
+    assert.deepEqual([second.connections, page.status.note, second.wrong, mix.clients.size], [2, '', [], 1]);
+  });
+});

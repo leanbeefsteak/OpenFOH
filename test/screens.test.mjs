@@ -329,12 +329,21 @@ test('a preset is only offered a free place, and a copied cue keeps what it hold
   assert.deepEqual(said('set').flat().sort(), [['/-show/showfile/cue/001/midipara1', 42], ['/-show/showfile/cue/001/miditype', 1], ['/-show/showfile/cue/001/scene', 4]]);
 });
 
-for (const [family, model] of [['sq', 'SQ-5'], ['yamaha', 'DM7'], ['yamaha', 'DM3'], ['yamaha', 'CL5']]) test(`${model}: shows which inputs are linked, and gives nothing to press`, () => {
+for (const [family, model] of [['sq', 'SQ-5'], ['yamaha', 'DM7'], ['yamaha', 'DM3'], ['yamaha', 'CL5'], ['cq', 'CQ']]) test(`${model}: shows which inputs are linked, and gives nothing to press`, () => {
   connected(family, model, () => ({ page: 'Mix', strip: S.CH[0], stage: 'Config' }));
   const panel = () => page.main.querySelectorAll('.panel').find((p) => p.textContent.startsWith('Linked inputs'));
   page.tell({ v: Object.fromEntries(S.CH.map((c, i) => [S.linkedAt(c), i < 2 ? 3 : i === 2 ? 1 : 0])) });
   assert.match(panel().textContent, /Linked with Ch 2\. /);
   assert.equal(panel().querySelectorAll('button').length, 0);
+});
+
+test('CQ: what only the desk can change is shown, and stays off', () => {
+  connected('cq', 'CQ', () => ({ page: 'Mix', strip: S.CH[0], stage: 'Compressor' }));
+  const [knee, on] = ['Knee', 'Compressor'].map((label) => page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === label));
+  page.tell({ v: { '/ch/01/dyn/knee': 1, '/ch/01/dyn/on': 1 } });
+  assert.deepEqual([knee.textContent, knee.disabled, on.disabled], ['Soft', true, false]);
+  knee.onclick?.();
+  assert.equal(page.socket().sent.filter((m) => `${m}`.includes('"set"')).length, 0);
 });
 
 test('a scene is copied to a number that was read, and replacing one asks first', async () => {

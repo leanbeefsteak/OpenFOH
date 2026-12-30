@@ -3,7 +3,7 @@
 //! Two settings of the desk change what the bytes mean, and it can't be asked for either: the MIDI channel and the "NRPN Fader Law".
 //! The channel is the one it answers on. The law shows in the levels themselves: see `level`.
 
-use super::{Desk, Event, Order, Port, Then, Val, along, cq, db_to_level, level_to_db, qu, sqside};
+use super::{Desk, Event, Order, Port, SidePlan, Then, Val, along, cq, cqside, db_to_level, level_to_db, qu, sqside};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -121,7 +121,7 @@ impl Desk for Sq {
     }
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
         if self.on_side(addr) {
-            return sqside::write(addr, v);
+            return if self.model == Model::Cq { cqside::write(addr, v, v) } else { sqside::write(addr, v) };
         }
         let (Some(channel), Some(n)) = (self.channel, self.number(addr)) else { return vec![] };
         let value = match v {
@@ -163,17 +163,31 @@ impl Desk for Sq {
         Some(events)
     }
     fn writable(&self, addr: &str) -> bool {
-        self.number(addr).is_some() || self.on_side(addr) && !sqside::fixed(addr)
+        self.number(addr).is_some() || self.on_side(addr) && !(if self.model == Model::Cq { cqside::fixed } else { sqside::fixed })(addr)
     }
     fn readable(&self, addr: &str) -> bool {
         self.number(addr).is_some() || self.on_side(addr)
     }
     /// Only seen on an SQ-5. An SQ+ has a newer program, and nobody has looked at it.
-    fn has_side(&self) -> bool {
-        self.model == Model::Sq
+    fn side(&self) -> Option<&'static SidePlan> {
+        match self.model {
+            Model::Sq => Some(&sqside::PLAN),
+            Model::Cq => Some(&cqside::PLAN),
+            _ => None,
+        }
     }
     fn on_side(&self, addr: &str) -> bool {
-        self.has_side() && sqside::has(addr)
+        match self.model {
+            Model::Sq => sqside::has(addr),
+            Model::Cq => cqside::has(addr),
+            _ => false,
+        }
+    }
+    fn told_by(&self, addr: &str) -> Option<String> {
+        if self.model == Model::Cq { cqside::told_by(addr) } else { None }
+    }
+    fn change(&self, addr: &str, old: &Val, new: &Val) -> Vec<Vec<u8>> {
+        if self.model == Model::Cq && self.on_side(addr) { cqside::write(addr, old, new) } else { self.write(addr, new) }
     }
     /// {"snap": ["load", 156]}: a bank change and then a program change. An empty scene does nothing.
     fn order(&self, v: &Value) -> Option<Order> {
@@ -188,7 +202,7 @@ impl Desk for Sq {
         (changed.starts_with("/config/mute/") || changed.starts_with("/dca/") && changed.ends_with("/on")) && other.ends_with("/mix/on")
     }
     fn longest_name(&self) -> usize {
-        sqside::NAME // only for the SQ: the others don't tell or take names
+        sqside::NAME // for the SQ and CQ: the others don't tell or take names
     }
     /// About 1700 bytes a second each way. How much the desk can take isn't documented.
     fn reads_per_tick(&self) -> usize {
@@ -474,9 +488,11 @@ mod tests {
         // The second connection's messages must never go out on this one, so nothing is on both.
         assert!(d.on_side("/ch/01/eq/on") && d.read("/ch/01/eq/on").is_none() && !numbers(Model::Sq).0.keys().any(|a| d.on_side(a)));
         assert!(d.readable("/dca/1/config/name") && d.readable("/-snap/01/name") && d.on_side("/fx/1/type")); // to look at only
-        for other in [Sq { model: Model::Plus, ..Sq::default() }, Sq::qu(), Sq::cq()] {
-            assert!(!other.has_side() && !other.writable("/ch/01/eq/on") && other.write("/ch/01/eq/on", &Val::Int(1)).is_empty());
+        for other in [Sq { model: Model::Plus, ..Sq::default() }, Sq::qu()] {
+            assert!(other.side().is_none() && !other.writable("/ch/01/eq/on") && other.write("/ch/01/eq/on", &Val::Int(1)).is_empty());
         }
+        let cq = Sq::cq();
+        assert!(cq.on_side("/ch/16/eq/on") && cq.writable("/ch/16/eq/on") && cq.readable("/bus/01/eq/on") && !cq.writable("/bus/01/eq/on") && !cq.on_side("/ch/17/eq/on") && !numbers(Model::Cq).0.keys().any(|a| cq.on_side(a)));
     }
 
     #[test]

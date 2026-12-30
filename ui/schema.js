@@ -47,6 +47,8 @@ export let LAYERS, LEVELS;
 export let hasName, hasColour, hasPan;
 /** The colours to choose from. labelFixed: this strip's name and colour can only be changed at the desk. */
 export let COLOURNAMES, labelFixed;
+/** By address: a setting that is shown but can only be changed at the desk. */
+export let fixedAt;
 
 /** Where a strip's level sits in the mixer's meter sets: [set, index, index of the right side]. The other two are gain reduction. */
 export let meterOf, gateMeterOf, compMeterOf;
@@ -58,6 +60,8 @@ export let SPECTRUM, REDUCTIONS;
 export let MONITORMETER;
 /** What to write where to point the analyser at a strip (strip, after EQ): the first address says which strip it listens to. And that strip's name. */
 export let rtaAt, rtaName;
+/** Where the analyser can listen, as the page calls it. */
+export let RTATAPS;
 
 /** The switch that links this strip with its neighbour as a stereo pair. */
 export let linkOf;
@@ -122,9 +126,9 @@ export let start;
 const no = () => false, none = () => undefined, empty = () => [];
 /** What a mixer is taken to have when its tables don't say: nothing. */
 const NOTHING = {
-  AUX: [], FXR: [], BUS: [], FXS: [], MTX: [], DCA: [], MONO: undefined, SOLOS: 0, MUTES: 0, RACKS: 0, TALKS: '', LEVELS: [], hasName: no, hasColour: no, hasPan: no, labelFixed: no,
+  AUX: [], FXR: [], BUS: [], FXS: [], MTX: [], DCA: [], MONO: undefined, SOLOS: 0, MUTES: 0, RACKS: 0, TALKS: '', LEVELS: [], hasName: no, hasColour: no, hasPan: no, labelFixed: no, fixedAt: no,
   COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White'],
-  meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, MONITORMETER: undefined, CUEB: 0, muteNameAt: none, LINKPARTS: [], rtaAt: empty, rtaName: () => 'another source', linkOf: none,
+  meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, MONITORMETER: undefined, CUEB: 0, muteNameAt: none, LINKPARTS: [], rtaAt: empty, RTATAPS: ['Before EQ', 'After EQ'], rtaName: () => 'another source', linkOf: none,
   inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, hasPad: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
   filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, EQBYPASS: false, EQSWITCH: true,
   TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
@@ -139,8 +143,8 @@ export function use(family, model = '') {
   now = tables;
   FAMILY = family;
   ({
-    CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed,
-    meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, MONITORMETER, CUEB, muteNameAt, LINKPARTS, rtaAt, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
+    CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed, fixedAt,
+    meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, MONITORMETER, CUEB, muteNameAt, LINKPARTS, rtaAt, RTATAPS, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
     filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
     pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
   } = { ...NOTHING, ...tables });
@@ -235,7 +239,7 @@ const VERSIONS = 'Rack, Compact, Producer, Core and the other versions work too.
 /** [brand, [model, drawing, works, models for offline mode, more]]. "Untested": never tried on a real mixer. The rest are places kept for later.
  *  more: { family, about, steps: what to set up at the desk first, address: where to find it, search: false if it can only be typed in }. */
 export const BRANDS = [
-  ['Allen & Heath', [['dLive', 'dlive', 'Untested', ['dLive'], { family: 'dlive', about: 'For S and C Class surfaces with a DM or CDM MixRack, firmware 2.0 or later. OpenFOH finds the desk’s MIDI channel by itself. The desk’s open connection has no meters, pan or dynamics.', address: 'It must be the address of the MixRack, not of the surface.', search: false }], ['Avantis', 'avantis'], ['SQ', 'sq', 'Untested', ['SQ'], { ...SQ(''), about: 'For the SQ-5, SQ-6 and SQ-7 with firmware 1.5 or later. The mix goes by the maker’s own protocol. Everything else, from preamps to graphic EQ, goes by what others and we found out about the desk’s own apps, and takes one of the few MixPad connections that the desk allows. 18 kinds of effects can be adjusted, and none loaded. There are no direct outs.' }], ['SQ+', 'sqplus', 'Untested', ['SQ+'], SQ('For the SQ5+, SQ6+ and SQ7+. The RackUltra effects can’t be controlled from here.')], ['Qu', 'qu', 'Untested', ['Qu'], { ...SQ('For the Qu-5, Qu-6 and Qu-7 with firmware 1.1 or later, not the older Qu-16, Qu-24 and Qu-32. A group is muted on the Mix strip with its number.'), family: 'qu', search: false }], ['Qu (old)', 'quold', 'Untested', ['Qu-16', 'Qu-24', 'Qu-32', 'Qu-Pac', 'Qu-SB'], { family: 'quold', about: 'For the Qu-16, Qu-24, Qu-32, Qu-Pac and Qu-SB with firmware 1.9 or later. The mixer allows only one network MIDI connection at a time, so close A&H MIDI Control and other programs that use it first.', address: 'The mixer shows it in its network settings.' }], ['CQ', 'cq', 'Untested', ['CQ'], { ...SQ('For the CQ-12T, CQ-18T and CQ-20B with firmware 1.2 or later. What your model doesn’t have should stay grey. The mixer takes only one connection of this kind, so close Allen & Heath’s MIDI Control first.'), family: 'cq', address: 'It is in the mixer’s network settings.' }], ['GLD', 'gld'], ['iLive', 'ilive']]],
+  ['Allen & Heath', [['dLive', 'dlive', 'Untested', ['dLive'], { family: 'dlive', about: 'For S and C Class surfaces with a DM or CDM MixRack, firmware 2.0 or later. OpenFOH finds the desk’s MIDI channel by itself. The desk’s open connection has no meters, pan or dynamics.', address: 'It must be the address of the MixRack, not of the surface.', search: false }], ['Avantis', 'avantis'], ['SQ', 'sq', 'Untested', ['SQ'], { ...SQ(''), about: 'For the SQ-5, SQ-6 and SQ-7 with firmware 1.5 or later. The mix goes by the maker’s own protocol. Everything else, from preamps to graphic EQ, goes by what others and we found out about the desk’s own apps, and takes one of the few MixPad connections that the desk allows. 18 kinds of effects can be adjusted, and none loaded. There are no direct outs.' }], ['SQ+', 'sqplus', 'Untested', ['SQ+'], SQ('For the SQ5+, SQ6+ and SQ7+. The RackUltra effects can’t be controlled from here.')], ['Qu', 'qu', 'Untested', ['Qu'], { ...SQ('For the Qu-5, Qu-6 and Qu-7 with firmware 1.1 or later, not the older Qu-16, Qu-24 and Qu-32. A group is muted on the Mix strip with its number.'), family: 'qu', search: false }], ['Qu (old)', 'quold', 'Untested', ['Qu-16', 'Qu-24', 'Qu-32', 'Qu-Pac', 'Qu-SB'], { family: 'quold', about: 'For the Qu-16, Qu-24, Qu-32, Qu-Pac and Qu-SB with firmware 1.9 or later. The mixer allows only one network MIDI connection at a time, so close A&H MIDI Control and other programs that use it first.', address: 'The mixer shows it in its network settings.' }], ['CQ', 'cq', 'Untested', ['CQ'], { ...SQ('For the CQ-12T, CQ-18T and CQ-20B with firmware 1.2 or later. What your model doesn’t have should stay grey. The mixer takes only one connection of this kind, so close Allen & Heath’s MIDI Control first. Everything but the mix, from names and preamps to EQ and meters, goes by what others found out about CQ-MixPad, and takes the only place for that app. So CQ-MixPad can’t be used at the same time.'), family: 'cq', address: 'It is in the mixer’s network settings.' }], ['GLD', 'gld'], ['iLive', 'ilive']]],
   ['Behringer', [['X32', 'x32', 'Untested', ['X32'], X32(VERSIONS)], ['WING', 'wing', 'Untested', ['WING', 'WING Compact', 'WING Rack'], { family: 'wing', about: 'For the WING, WING Compact and WING Rack. Remote changes must be allowed on the desk: Setup, Remote, OSC.', address: 'On the desk: Setup, Network. A WING can’t be searched for yet.', search: false }], ['X Air', 'xair', 'Untested', ['XR18', 'XR16', 'XR12'], XAIR('For the XR12, XR16, XR18 and X18.')]]],
   ['DiGiCo', [['Quantum', 'quantum', 'Untested', ['Quantum 338'], DIGICO('ipad_q3', 'For the Quantum desks.')], ['SD', 'sd', 'Untested', ['SD9'], DIGICO('iPadv2sd8-9-11-12', 'For the SD8, SD9, SD11 and SD12. Which file the SD5, SD7 and SD10 need isn’t known. Not for the S21 and S31.')]]],
   ['Midas', [['M32', 'm32', 'Untested', ['M32'], X32(VERSIONS)], ['M Air', 'mair', 'Untested', ['MR18', 'MR12'], XAIR('For the MR12 and MR18.')], ['HD', 'hd']]],

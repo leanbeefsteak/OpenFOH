@@ -17,7 +17,7 @@ test('the spectrum is what the desk’s analyser listens to, and the page says s
   assert.ok(!page.subs.has(SRC)); // off until asked for
   page.socket().sent.length = 0;
   eq('On');
-  assert.equal(page.main.querySelector('.whose').textContent, '');
+  assert.equal(page.main.querySelector('.whose').textContent, 'The mixer hasn’t said yet what its analyser shows.');
   page.tell({ v: { [SRC]: 7, [TAP]: 4 } });
   assert.match(page.main.querySelector('.whose').textContent, new RegExp(`listens to ${S.CH[6].short} \\(POSTEQ\\), whichever`));
   page.tell({ v: { [SRC]: 60 } });

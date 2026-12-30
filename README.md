@@ -69,11 +69,12 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **65%** | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
 | Yamaha DM5, DM7 | **45%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
 | Yamaha DM3 | **45%** | Yes | Yes | On mixes and matrices | No | By input socket | By input socket | No | Yes | Yes |
+| Allen & Heath CQ | **45%** | Yes | No | Yes | Yes | Yes | Only shown | No | Inputs, outputs, main | Yes |
 | Yamaha CL, QL | **40%** | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
 | Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
 | Allen & Heath dLive | **25%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
 | DiGiCo SD, Quantum | **20%** | Yes | Yes | No | No | No | No | No | No | No |
-| Allen & Heath SQ+, Qu-5, 6, 7 and CQ | **20%** | No | No | No | No | No | No | No | No | Yes |
+| Allen & Heath SQ+, Qu-5, 6, 7 | **20%** | No | No | No | No | No | No | No | No | Yes |
 
 ### X Air and M Air (XR12, XR16, XR18, X18, MR12, MR18)
 
@@ -97,6 +98,7 @@ Search the network finds an SQ, a CQ and the older Qu, if they answer the way ot
 - **SQ**: names, input sources, local outputs (from 13 on only to look at), preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, linked inputs (only to look at), talkback and signal generator setup and the controls of 18 kinds of effects use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. The numbers of 15 of the effects only come from the desk's firmware, and some of their choices only show as 1, 2, 3. Loading effects, the settings of direct outs (they can be sent to an output), all other outputs, what an insert goes to, the talk key and scenes above 256 (except loading them) stay at the desk. Saving, renaming and deleting scenes hasn't been tried on a real desk, so back up your show first. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
 - **Qu-16, 24, 32, Pac and SB**: need firmware 1.9 or later. The desk takes one such connection at a time, so close A&H MIDI Control.
+- **CQ**: everything but the mix, from names and preamps to EQ and meters, takes the one place that the mixer has for CQ-MixPad. Whoever connects first keeps it, so close CQ-MixPad first. Without that place the mix still works.
 - **DiGiCo**: the least certain of all. The desk must first be told about this computer; the steps are in the menu. OpenFOH takes the place of the iPad app. A change made at the desk can take several seconds to show. Not for the S21 and S31.
 - **DM7**: tap **Solo to cue B**, and the Solo buttons press cue B instead of cue A. Clear solo clears both.
 - **DM5 and DM7**: mic gains appear once at least one of them isn't at 0 dB, because only that shows which unit the desk counts in.

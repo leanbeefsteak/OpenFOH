@@ -2,19 +2,29 @@
 //! Allen & Heath publishes nothing about it. The facts come from two projects that measured real SQ-5 desks (both MIT): JosuaDoering/remora and
 //! hrueger/allen-heath-sq-tools, and from watching what Mixing Station sends to a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls, who recorded a real SQ-5 (GPL, so only facts). What is certain, what is a guess and what is left out is in docs/desks/sq.md. The pretend desk is test/fake-sqside.mjs.
 
-use super::{Val, db_to_level, level_to_db};
+use super::{SidePlan, Val, db_to_level, level_to_db};
 use serde_json::Value;
-use std::{collections::HashMap, sync::LazyLock};
+use std::{collections::HashMap, sync::LazyLock, time::Duration};
 
 pub const PORT: u16 = 51326;
 /// Sent every second. The desk hangs up after about 6 seconds of silence.
-pub const ALIVE: [u8; 6] = [0x7f, 0x05, 0, 0, 0, 0];
+const ALIVE: [u8; 6] = [0x7f, 0x05, 0, 0, 0, 0];
 /// Asks for the whole state, about 97 kB. It changes nothing.
 pub const ASK: [u8; 6] = [0x7f, 0x03, 0, 0, 0, 0];
 /// Asks for the list of scenes.
 pub const SCENES: [u8; 8] = [0xf7, 2, 2, 0x20, 0xff, 0xff, 0xff, 0xff];
 /// The names it takes: hrueger found no more than 6 characters.
 pub const NAME: usize = 6;
+
+pub static PLAN: SidePlan = SidePlan {
+    new: |port| Box::new(Side { port, ..Side::default() }),
+    look: Duration::from_secs(5),
+    again: Duration::from_secs(10),
+    scenes: true,
+    full: "The desk already has as many MixPad connections as it takes, so names, preamps, EQ, dynamics and everything else but the mix stay empty here. Close a MixPad, and they appear by themselves. The mix works.",
+    strange: "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its firmware. Names, preamps, EQ, dynamics and everything else but the mix stay empty. The mix works.",
+    silent: "The desk’s second connection (port 51326) doesn’t answer, so names, preamps, EQ, dynamics and everything else but the mix stay empty. OpenFOH keeps trying. The mix works.",
+};
 
 /// In the state: a mark at the start of the part with one record per strip, and one right after it. If they aren't there, it is another layout.
 const MARKS: [(usize, [u8; 4]); 2] = [(880, [2, 0xa5, 0xa5, 0xa5]), (41_876, [3, 0xa5, 0xa5, 0xa5])];
@@ -609,20 +619,25 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
     }
 }
 
-/// Reads what comes in, which can be cut anywhere, and answers the opening. A new connection needs a new one.
+/// A new connection needs a new one.
 #[derive(Default)]
-pub struct Side {
+struct Side {
+    port: u16,
     rest: Vec<u8>,
     /// The first byte of the desk's version, once it is known.
     model: Option<u8>,
 }
-impl Side {
-    /// The first message: where to send the meters by UDP. Port 0 is nowhere.
-    pub fn open(port: u16) -> Vec<u8> {
-        frame(0, &port.to_le_bytes())
+impl super::Side for Side {
+    fn open(&self) -> Vec<u8> {
+        frame(0, &self.port.to_le_bytes())
     }
-    /// None: this can't be the SQ's language.
-    pub fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>> {
+    fn alive(&mut self) -> (Vec<u8>, Option<(u16, Vec<u8>)>) {
+        (ALIVE.to_vec(), None)
+    }
+    fn meters(&self, packet: &[u8], on: &dyn Fn(&str) -> bool) -> Vec<Said> {
+        meters(packet, on)
+    }
+    fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>> {
         self.rest.extend(bytes);
         let (mut said, mut at) = (vec![], 0);
         while let Some(b) = self.rest.get(at..).filter(|b| !b.is_empty()) {
@@ -651,7 +666,7 @@ impl Side {
     }
 }
 
-fn frame(kind: u8, p: &[u8]) -> Vec<u8> {
+pub fn frame(kind: u8, p: &[u8]) -> Vec<u8> {
     [&[0x7f, kind][..], &(p.len() as u32).to_le_bytes(), p].concat()
 }
 
@@ -661,7 +676,7 @@ const REDUCTIONS: u8 = 2;
 const OUTPUTS: u8 = 3;
 const FX_SENDS: u8 = 4;
 /// One UDP message of the meters, about 150 a second in 6 kinds. We know 4 of them. `on` says if a switch is on, because the gate's number moves without it too.
-pub fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
+fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
     let [0x7f, kind, a, b, c, e, p @ ..] = d else { return vec![] };
     if u32::from_le_bytes([*a, *b, *c, *e]) as usize != p.len() {
         return vec![];
@@ -853,7 +868,7 @@ impl Kind {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::Side as _, *};
 
     fn hex(text: &str) -> Vec<u8> {
         text.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap()).collect()

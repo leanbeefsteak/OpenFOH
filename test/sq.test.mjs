@@ -57,7 +57,7 @@ test('no two send targets share a number, and offline mode starts at sensible va
   }
 });
 
-test('only the SQ has names, EQ and dynamics, and its offline mode starts them at what a real desk had', () => {
+test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline mode starts them at what a real desk had', () => {
   S.use('sq', 'SQ');
   assert.ok(S.CH.every((c) => S.start(S.linkedAt(c)) === 0));
   const [ch] = S.CH, value = (list, a) => S.show(list.find(([x]) => x === a)[2], S.start(`${ch.base}/${a}`));
@@ -80,7 +80,7 @@ test('only the SQ has names, EQ and dynamics, and its offline mode starts them a
   assert.ok(names.every((name, n) => (/^(Local|SLink)/.test(name) ? amps[n] === n && S.hasPhantom(n) : amps[n] === -1)));
   assert.deepEqual([S.MTX[0], S.FXS[0], S.DCA[0]].map((s) => [S.hasName(s), S.eqBands(s)]), [[true, 4], [true, 0], [true, 0]]);
   assert.deepEqual([S.labelFixed(S.DCA[0]), S.labelFixed(ch), S.COLOURNAMES.length], [true, false, 8]);
-  for (const [family, model] of [['sq', 'SQ+'], ['qu', ''], ['cq', '']]) {
+  for (const [family, model] of [['sq', 'SQ+'], ['qu', '']]) {
     S.use(family, model);
     assert.ok(S.ALL.every((s) => !S.hasName(s) && !S.eqBands(s) && !S.gateFor(s).length && !S.compFor(s).length && !S.filterFor(s).length && !S.inputOf(s) && !S.geqFor(s).length && !S.insertFor(s).length && !S.groupsOf(s).dca && !S.meterOf(s) && !(S.targetsOf(s) ?? []).some((t) => S.sendOf(s, t).tap)) && !S.SOLOS && !S.RACKS && !S.MONITOR.length && !S.TALKBACK.length && !S.SNAPSHOTS?.names && S.ALL.every((s) => !S.hasColour(s)), family);
   }
