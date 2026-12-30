@@ -17,7 +17,9 @@ test('the strips follow the session', () => {
   assert.deepEqual(Object.keys(S.LAYERS), ['Ch 1–24', 'Ch 25–30', 'Aux 1–5', 'Group 1–3', 'Matrix 1–2', 'CG 1–4']);
   assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL)); // every strip can be reached
   assert.deepEqual([S.MAIN.short, S.MAIN.base], ['Group 1', '/grp/01']); // never called the main, because that isn't certain
-  assert.ok(S.CH.every(S.canSend) && !S.BUS.some(S.canSend) && S.CH.every(S.hasPan) && !S.BUS.some(S.hasPan));
+  const groups = S.ALL.filter((s) => s.type === 'grp');
+  assert.ok(groups.length === 3 && groups.every(S.canSend) && S.sendOf(groups[1], S.BUS[4]).level === '/grp/02/mix/05/level' && !groups.some(S.hasPan));
+  assert.ok(S.CH.every(S.canSend) && !S.BUS.some(S.canSend) && !S.MTX.some(S.canSend) && !S.DCA.some(S.canSend) && S.CH.every(S.hasPan) && !S.BUS.some(S.hasPan));
 });
 
 test('the same sizes give the same tables, whatever the desk is called', () => {

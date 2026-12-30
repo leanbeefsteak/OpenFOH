@@ -169,12 +169,12 @@ const TALKDEST = [...range(16, (i) => `${i}`), 'LR', 'M/C'];
 export const automix = (s) => [[`${s.base}/automix/group`, 'Group', pick('Off', 'X', 'Y')], [`${s.base}/automix/weight`, 'Weight', { ...lin(-12, 12, 'dB'), step: 1 / 48 }],
   ...[...'XY'].map((x) => [`/config/amixenable/${x}`, `Group ${x}, whole mixer`, toggle()])];
 /** states: what the mixer's numbers mean. rec records and hold is that paused. ready: 1 is ready, 2 may only be read. */
-export const TAPE = { title: 'USB recorder', state: '/-stat/tape/state', states: ['Stopped', 'Paused', 'Playing', 'Recording paused', 'Recording', 'Winding forward', 'Winding back'], rec: 4, hold: 3, ready: ['/-stat/usbmounted'],
+export const TAPE = { title: 'USB recorder', asks: true, state: '/-stat/tape/state', states: ['Stopped', 'Paused', 'Playing', 'Recording paused', 'Recording', 'Winding forward', 'Winding back'], rec: 4, hold: 3, ready: ['/-stat/usbmounted'],
   none: 'No USB stick', time: '/-stat/tape/etime', perSecond: 1, details: ['/-stat/tape/file'], note: 'Records in stereo. Choose what it records under Routing.' };
 const TAPEGAIN = { ...lin(-6, 24, 'dB'), step: 1 / 60 };
 const USB = { ...TAPE, id: 'usb', skip: true, settings: [['/config/tape/gainL', 'Gain left', TAPEGAIN], ['/config/tape/gainR', 'Gain right', TAPEGAIN], ['/config/tape/autoplay', 'Plays', toggle('The whole folder', 'One file')]],
   folder: { count: '/-usb/dir/maxpos', path: '/-usb/path', at: (n) => `/-usb/dir/${String(n).padStart(3, '0')}/name` } };
-const CARD = { title: 'SD card recorder', state: '/-stat/urec/state', states: ['Stopped', 'Paused', 'Playing', 'Recording'], rec: 3, ready: ['/-urec/sd1state', '/-urec/sd2state'],
+const CARD = { title: 'SD card recorder', asks: true, state: '/-stat/urec/state', states: ['Stopped', 'Paused', 'Playing', 'Recording'], rec: 3, ready: ['/-urec/sd1state', '/-urec/sd2state'],
   none: 'No SD card, or no X-LIVE card in the mixer', time: '/-stat/urec/etime', perSecond: 1000, details: ['/-urec/sd1info', '/-urec/sd2info'], note: 'Records up to 32 tracks: what Routing, Card sends says.',
   id: 'card', total: '/-urec/sessionlen', takes: { count: '/-urec/sessionmax', now: '/-urec/sessionpos', name: (n) => `/-urec/session/${String(n).padStart(3, '0')}/name`, markers: '/-urec/markermax', marker: '/-urec/markerpos', time: (n) => `/-urec/marker/${String(n).padStart(3, '0')}/time` } };
 /** The signal generator. It goes to the speakers, so switching it on asks first. */
@@ -229,6 +229,7 @@ function start(a, get) {
 
 /** Everything the screens need to know. What each name means is in schema.js. */
 export const X32 = {
+  COLOURNAMES: ['', ' inverted'].flatMap((x) => ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White'].map((c) => c + x)),
   NAMES: 12, SOLOS: 80, MUTES: 6, RACKS: 8, TALKS: 'AB', SPECTRUM: 15, SHOWFILE: true, CH, AUX, FXR, BUS, MTX, DCA, MAIN, MONO, ALL, LAYERS, LEVELS,
   meterOf, gateMeterOf, compMeterOf, fxMeter: (slot, end, side = 0) => [9, (slot - 1) * 4 + end + side],
   rtaAt: (s, after) => [[RTA, rtaOf(s, after)]], rtaName: (v) => ALL.find((s) => s.type !== 'dca' && rtaOf(s) === v % 98)?.short ?? 'another source', linkOf,

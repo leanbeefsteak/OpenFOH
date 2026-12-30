@@ -2,7 +2,7 @@
 
 Two checklists: how much of each desk is in the OpenFOH app, and how much of a desk each emulator does. The [README](../../README.md#desk-by-desk) and the [library](README.md) show the totals.
 
-● is there, ◐ partly, ○ not there, – doesn't apply. Every line counts the same, ◐ counts half, and totals are rounded to 5%, but 100% is only given when no line is missing. 100% means everything in this list, not everything the desk can do. Counted on 2026-12-29. Something wrong? Please [open an issue](https://github.com/leanbeefsteak/OpenFOH/issues/new/choose).
+● is there, ◐ partly, ○ not there, – doesn't apply. Every line counts the same, ◐ counts half, and totals are rounded to 5%, but 100% is only given when no line is missing. 100% means everything in this list, not everything the desk can do. Counted on 2026-12-30. Something wrong? Please [open an issue](https://github.com/leanbeefsteak/OpenFOH/issues/new/choose).
 
 ## The app, desk by desk
 
@@ -32,12 +32,12 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Effects | ● | ● | ● | ◐ | ○ | ○ | ○ |
 | Output routing | ● | ● | ● | ◐ | ○ | ○ | ○ |
 | Load a scene | ● | ● | ● | ● | ● | ● | ● |
-| Save, rename and delete scenes | ● | ◐ | ○ | ◐ | ○ | ○ | ○ |
+| Save, rename and delete scenes | ● | ● | ○ | ◐ | ○ | ○ | ○ |
 | Monitor and talkback | ● | ● | ● | ◐ | ○ | ◐ | ◐ |
 | Linking strips | ● | ● | – | ◐ | ○ | ○ | ○ |
 | Automix | ● | ● | ● | ○ | ○ | ○ | ○ |
 | Recorder | ● | ● | ● | ○ | ○ | ○ | ○ |
-| **Total** | **100%** | **95%** | **90%** | **75%** | **65%** | **45%** | **35%** |
+| **Total** | **100%** | **100%** | **90%** | **75%** | **65%** | **45%** | **35%** |
 
 | | DM3 | TF | dLive | DiGiCo | Qu-5, 6, 7 | SQ+ | CQ |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -75,10 +75,10 @@ What the halves mean:
 - **Qu-16 to SB**: no colours, no choice of where an insert goes, no spectrum.
 - **Yamaha**: mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices.
 - **dLive**: most sends have a level but no switch. Low cut without polarity and delay. The EQ can't be switched on or off.
-- **DiGiCo**: no colours, sends only from inputs, no mute groups.
+- **DiGiCo**: no colours, sends only from inputs and groups and only to auxes, no mute groups.
 - **CQ**: sends have a level but no switch.
 - **X32**: scenes can be copied, snippets can't, because the desk has no command for it.
-- **X Air**: snapshots can't be renamed. Only the XR12, XR16 and MR12 have a recorder. The mixer itself has no on and off for sends, so nothing is taken off for that.
+- **X Air**: only the XR12, XR16 and MR12 have a recorder. The mixer itself has no on and off for sends, so nothing is taken off for that.
 
 ## Emulators and pretend mixers
 

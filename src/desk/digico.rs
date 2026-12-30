@@ -38,6 +38,7 @@ const KINDS: [Kind; 5] = [
 ];
 const INPUT: usize = 0;
 const AUX: usize = 1;
+const GROUP: usize = 2;
 const CONTROL: usize = 4;
 type Sizes = [u16; KINDS.len()];
 
@@ -296,7 +297,7 @@ impl Digico {
             (_, "mix/fader") => What::Fader,
             (_, "mix/on") => What::Mute,
             (INPUT, "mix/pan") => What::Pan,
-            (INPUT, _) => {
+            (INPUT | GROUP, _) => {
                 let (aux, what) = part.strip_prefix("mix/")?.split_once('/')?;
                 let aux = number(aux, 2).filter(|n| *n <= sizes[AUX])?;
                 match what {
@@ -335,8 +336,8 @@ impl Digico {
             "mute" => What::Mute,
             "solo" => What::Solo,
             _ if part == KINDS[kind].2 => What::Name,
-            _ if kind != INPUT => return None,
-            "Panner/pan" => What::Pan,
+            "Panner/pan" if kind == INPUT => What::Pan,
+            _ if kind != INPUT && kind != GROUP => return None,
             _ => {
                 let (aux, what) = part.strip_prefix("Aux_Send/")?.split_once('/')?;
                 let aux = number(aux, 1).filter(|n| *n <= sizes[AUX])?;
@@ -448,6 +449,9 @@ mod tests {
             ("/ch/02/mix/04/level", "/Input_Channels/2/Aux_Send/4/send_level"),
             ("/ch/02/mix/03/on", "/Input_Channels/2/Aux_Send/3/send_on"),
             ("/ch/02/mix/01/pan", "/Input_Channels/2/Aux_Send/1/send_pan"),
+            ("/grp/01/mix/02/level", "/Group_Outputs/1/Aux_Send/2/send_level"),
+            ("/grp/03/mix/04/on", "/Group_Outputs/3/Aux_Send/4/send_on"),
+            ("/grp/02/mix/01/pan", "/Group_Outputs/2/Aux_Send/1/send_pan"),
             ("/bus/04/mix/on", "/Aux_Outputs/4/mute"),
             ("/grp/03/config/name", "/Group_Outputs/3/Buss_Trim/name"),
             ("/mtx/02/mix/fader", "/Matrix_Outputs/2/fader"),
@@ -463,7 +467,7 @@ mod tests {
             let [events, texts] = [hear(&mut d, theirs, 0.0_f32), hear(&mut d, theirs, "x")];
             assert!(matches!(&events.iter().chain(&texts).collect::<Vec<_>>()[..], [Event::Value(a, _)] if a == ours), "{theirs}");
         }
-        for bad in ["/ch/11/mix/fader", "/ch/00/mix/on", "/ch/1/mix/on", "/ch/001/mix/on", "/ch/01/mix/05/level", "/ch/01/mix/00/level", "/bus/01/mix/pan", "/bus/01/mix/01/level", "/dca/01/mix/fader", "/ch/01/fader", "/ch/01", "/mtx/03/mix/on",
+        for bad in ["/ch/11/mix/fader", "/ch/00/mix/on", "/ch/1/mix/on", "/ch/001/mix/on", "/ch/01/mix/05/level", "/ch/01/mix/00/level", "/bus/01/mix/pan", "/grp/01/mix/pan", "/grp/01/mix/05/level", "/mtx/01/mix/01/level", "/bus/01/mix/01/level", "/dca/01/mix/fader", "/ch/01/fader", "/ch/01", "/mtx/03/mix/on",
             "/-stat/solosw/21", "/-stat/solosw/00", "/Input_Channels/1/fader", "/ch/01/preamp/gain", "/Console/Name", "/main/st/mix/fader"] {
             assert!(!d.writable(bad) && d.write(bad, &Val::Float(1.0)).is_empty(), "{bad}");
         }

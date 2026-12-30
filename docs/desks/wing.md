@@ -67,7 +67,7 @@ Everything below is **confirmed by [Doc]** unless it says otherwise. Things mark
   - It spells the last choice of `hq` of the EQ E88 `HIG`. OpenFOH sends HIGH, as for `lq`.
   - SBUS is given `thr` from −48 in 81 steps, which would fit −40.
 
-Each filter model has its own controls under `flt/`: TILT `tilt`, MAX `low` and `proc` (0 to 100), AP1 `freq`, AP2 `f` and `q`. The page shows those of the loaded one. When another model is loaded, everything is read again.
+Each filter model has its own controls under `flt/`: TILT `tilt`, MAX `low` and `proc` (0 to 100), AP1 `freq`, AP2 `f` and `q`. The page shows those of the loaded one. When another model is loaded, everything is read again. The same name can mean something else in the new model, so OpenFOH first waits until the desk says which model it has.
 
 ## Meters
 

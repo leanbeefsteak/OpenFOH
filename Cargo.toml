@@ -1,6 +1,6 @@
 [package]
 name = "openfoh"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "MIT"
 description = "Free remote control for digital mixers from Behringer, Midas, Allen & Heath, DiGiCo and Yamaha, from any browser on the same network"

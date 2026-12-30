@@ -69,7 +69,7 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
 
   await t.test('every setting on every screen is answered, and offline mode starts at the same values', async () => {
     const all = settingsOf(S.ALL);
-    assert.equal(all.length, 10 * 17 + 12 * 4);
+    assert.equal(all.length, 10 * 17 + 12 * 4 + 3 * 4 * 3); // the groups send to the 4 auxes too
     assert.equal(all.length, Object.keys(mixer.desk).length); // and the desk has nothing in the document that isn't shown
     await page.see(all.map(([a]) => a));
     for (const [a, spec] of all) {
@@ -94,6 +94,7 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
     assert.deepEqual([real('/Input_Channels/1/mute'), real('/Control_Groups/3/mute'), real('/Matrix_Outputs/2/solo'), real('/Input_Channels/10/Aux_Send/4/send_on')], [1, 1, 1, 0]);
     assert.ok(near(real('/Input_Channels/1/fader'), -6, 0.01) && near(real('/Input_Channels/10/Aux_Send/4/send_level'), -6, 0.01) && near(real('/Input_Channels/2/Panner/pan'), 0.2));
     assert.match(real('/Group_Outputs/3/Buss_Trim/name'), /^New/);
+    assert.ok([1, 3].every((n) => near(real(`/Group_Outputs/${n}/Aux_Send/2/send_level`), -6, 0.01) && near(real(`/Group_Outputs/${n}/Aux_Send/2/send_pan`), 0.2) && real(`/Group_Outputs/${n}/Aux_Send/2/send_on`) === 0));
     page.press(FADER, 0);
     await until(() => real('/Input_Channels/1/fader') === -150, 'off');
   });
@@ -108,8 +109,8 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
       took[how] = Date.now() - began;
       assert.ok(took[how] < limit, `${how}: ${took[how]} ms`);
     }
-    // All 22 strips have been opened: 44 faders and mutes, 8 every 0.4 s. And 174 others, 3 every 0.4 s.
-    for (const [a, v, theirs, shown, limit] of [[FADER, -20, at, S.level.from(-20), 44 / 8 * 0.42 + 0.5], ['/ch/01/mix/pan', -1, pan, 0, 174 / 3 * 0.42 + 1]]) {
+    // All 22 strips have been opened: 44 faders and mutes, 8 every 0.4 s. And 210 others, 3 every 0.4 s.
+    for (const [a, v, theirs, shown, limit] of [[FADER, -20, at, S.level.from(-20), 44 / 8 * 0.42 + 0.5], ['/ch/01/mix/pan', -1, pan, 0, 210 / 3 * 0.42 + 1]]) {
       const began = Date.now();
       mixer.change(theirs, v);
       await until(() => pages.every((p) => near(p.v[a], shown)), a, limit * 1000);

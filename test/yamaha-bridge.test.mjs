@@ -267,6 +267,19 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     await until(() => other.v[at] === ((1 << 23) | 2), 'the other page');
     assert.equal(Array.from({ length: 24 }, (_, i) => dm7.get(`InCh/DCA/Assign 71 ${i}`)).join(''), '010000000000000000000001');
   });
+  await t.test('DM7: solo to cue B is its own switch, and leaves cue A and the mic gains alone', async () => {
+    S.use('yamaha', page.status.model);
+    const [a, b] = [0, S.CUEB].map((add) => `/-stat/solosw/${S.nn(S.CH[2].solo + add)}`);
+    page.ask([a, b]); other.ask([b]);
+    await until(() => page.v[a] === 0 && page.v[b] === 0 && other.v[b] === 0, 'both switches');
+    const before = dm7.sets.length;
+    page.press(b, 1);
+    await until(() => dm7.get('Cue/InCh/On 2 1') === 1 && other.v[b] === 1, 'cue B');
+    dm7.change('Cue/DCA/On 23 1', 1); // the very last one, at the desk
+    page.ask([`/-stat/solosw/${S.SOLOS}`]);
+    await until(() => page.v[`/-stat/solosw/${S.SOLOS}`] === 1, 'the last DCA');
+    assert.deepEqual([dm7.get('Cue/InCh/On 2 0'), page.v[a], dm7.sets.length], [0, 0, before + 1]);
+  });
   await t.test('a page full of settings is filled quickly', async () => {
     page.send({ resync: true });
     page.v = {};
@@ -288,6 +301,11 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
       await go(mixer, ip);
       assert.deepEqual([page.status.name, page.status.model, mixer.sets, mixer.errors], [name, model, [], []]);
       S.use('yamaha', page.status.model);
+      const named = S.muteNameAt(S.MUTES);
+      mixer.change(`MuteMaster/Label/Name ${S.MUTES - 1} 0`, 'Drums');
+      page.ask([named]);
+      await until(() => page.v[named] === 'Drums', 'the name of the last mute group');
+      page.press(named, 'Mine'); // only to look at: `sets` below must stay without it
       await allTheWay(mixer, ends());
       assert.deepEqual(paths(mixer.sets), paths(Object.keys(mixer.desk).filter((k) => !left.test(k))));
       assert.deepEqual([mixer.errors, mixer.clamped], [[], []]); // never asked for a channel or mix that isn't there

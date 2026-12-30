@@ -14,7 +14,7 @@ const near = (a, b) => Math.abs(a - b) < 0.002;
 
 test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
   use('xair', 'XR18');
-  const mixer = fakeXair({ model: 'XR18' }), small = fakeXair({ model: 'XR12', host: '127.0.0.3' });
+  const mixer = fakeXair({ model: 'XR18' }), small = fakeXair({ model: 'XR12', host: '127.0.0.3', echo: false });
   await Promise.all([mixer.ready, small.ready]);
   // Just enough of an X32 to be found: it also answers /load, which must never be sent to an X Air.
   const x32 = dgram.createSocket('udp4'), asked = [];
@@ -46,6 +46,7 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
       if (m.t !== undefined) p.stamp = m.t;
       if (m.status) p.status = m.status;
       if (m.show) p.show = m.show;
+      if (m.say) p.say = m.say;
       if (m.reset || m.status?.online) { p.v = {}; p.send({ get: WATCH }); }
       Object.assign(p.v, m.v);
     };
@@ -58,6 +59,63 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
   const page = await open(), other = await open();
   const real = (a) => mixer.desk[a].v;
 
+  /** The USB stick of the XR12, while that is connected. */
+  async function stickTests() {
+    const [STATE, FILE, PATH, COUNT] = ['/-stat/tape/state', '/-stat/tape/file', '/-stat/usb/path', '/-stat/usb/count'], has = (a) => small.desk[a].v, entry = (n, k) => `/-stat/usb/00${n}/${k}`;
+    const names = (p = page) => Array.from({ length: p.v[COUNT] }, (_, i) => p.v[entry(i + 1, 'name')]).join(), play = (...o) => page.send({ play: ['usb', ...o], t: page.stamp });
+    for (const p of [page, other]) p.send({ get: [STATE, FILE, PATH, COUNT, ...[1, 2, 3, 4].flatMap((n) => [entry(n, 'name'), entry(n, 'type')])] });
+    await until(() => [page, other].every((p) => names(p) === 'Music,Show,Click.wav,Notes.txt' && p.v[STATE] === 0 && p.v[entry(4, 'type')] === 0), 'the stick');
+    assert.deepEqual(small.wrote, []); // looking changes nothing
+    // Both folders hold three entries, so the count doesn't say that anything changed.
+    play('folder', 1, 'Music', '');
+    await until(() => [page, other].every((p) => p.v[PATH] === '/Music' && names(p) === 'Old,Bossa.wav,Soul.WAV'), 'the folder');
+    play('up', '/Music');
+    await until(() => page.v[PATH] === '' && names() === 'Music,Show,Click.wav,Notes.txt', 'the top');
+    play('folder', 2, 'Show', '');
+    await until(() => page.v[PATH] === '/Show' && names() === 'Intro.wav,Main.scn,Outro.wav' && page.v[entry(1, 'type')] === 0, 'the other folder');
+    // The messages about another folder with as many entries get lost: what is shown is old, so nothing may play.
+    small.silent = true;
+    small.change(PATH, '/Music');
+    await sleep(300);
+    small.silent = false;
+    play('file', 3, 'Outro.wav', '/Show');
+    await until(() => page.v[PATH] === '/Music' && names() === 'Old,Bossa.wav,Soul.WAV' && page.v[entry(1, 'type')] === 1, 'what is really there', 6000);
+    assert.deepEqual([has(FILE), has(STATE)], ['', 0]);
+    await sleep(500);
+    play('file', 3, 'Soul.WAV', '/Music');
+    await until(() => has(FILE) === '/Music/Soul.WAV' && has(STATE) === 2 && page.v[STATE] === 2 && other.v[FILE] === '/Music/Soul.WAV', 'the song', 1200);
+    // While it records, nothing here may end that: not a choice, and not a plain write either. The page still believes that it is stopped.
+    page.press(STATE, 0);
+    await until(() => has(STATE) === 0, 'stopped');
+    await sleep(700);
+    // The name of the file gets lost, so the one from before is still chosen: nothing may play.
+    small.deaf = FILE; page.say = "";
+    play('file', 2, 'Bossa.wav', '/Music');
+    await until(() => /didn’t confirm/.test(page.say), 'the answer');
+    await sleep(300);
+    assert.deepEqual([has(STATE), has(FILE), small.deaf], [0, '/Music/Soul.WAV', null]);
+    play('start', 0);
+    await until(() => has(STATE) === 2 && page.v[STATE] === 2, 'playing again');
+    page.press(STATE, 0);
+    await until(() => has(STATE) === 0, 'stopped again');
+    await sleep(700);
+    small.desk[STATE].v = 4;
+    play('start', 0);
+    await sleep(700);
+    assert.equal(has(STATE), 4);
+    small.desk[STATE].v = 0; page.send({ resync: true });
+    await until(() => page.v[STATE] === 0, 'stopped once more');
+    await sleep(1500);
+    small.desk[STATE].v = 4;
+    const before = small.wrote.length;
+    play('file', 2, 'Bossa.wav', '/Music');
+    await until(() => page.v[STATE] === 4, 'the real state', 5000);
+    play('file', 2, 'Bossa.wav', '/Music'); play('folder', 1, 'Old', '/Music'); play('up', '/Music');
+    page.send({ set: [[FILE, '/Music/Bossa.wav'], [PATH, ''], [COUNT, 0]], t: page.stamp });
+    await sleep(900);
+    assert.deepEqual([small.wrote.length, has(STATE), has(FILE), has(PATH)], [before, 4, '/Music/Soul.WAV', '/Music']);
+    small.change(STATE, 0);
+  }
   await t.test('it is recognised by the port it answers on', async () => {
     await until(() => page.status?.online, 'the connection');
     assert.deepEqual([page.status.family, page.status.model], ['xair', 'XR18']);
@@ -154,6 +212,45 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
     page.send({ snap: ['delete', 5], t: page.stamp });
     await until(() => page.v[NAME] === '' && page.show.done === 'delete', 'the empty slot');
   });
+  await t.test('a snapshot gets another name, but not if it was renamed at the mixer meanwhile', async () => {
+    const at = '/-snap/07/name';
+    page.send({ snap: ['save', 7, 'Friday'], t: page.stamp });
+    page.send({ get: [at] });
+    await until(() => page.v[at] === 'Friday', 'the snapshot');
+    await sleep(1800); // the name is read once more after a save
+    page.send({ snap: ['rename', 7, 'Saturday', 'Friday'], t: page.stamp });
+    await until(() => page.show.done === 'rename' && page.show.ok && real(at) === 'Saturday' && other.v[at] !== 'Friday' && page.v[at] === 'Saturday', 'the new name');
+    await sleep(1800);
+    mixer.desk[at].v = 'Sunday'; // and the message about it got lost
+    page.send({ snap: ['rename', 7, 'Monday', 'Saturday'], t: page.stamp });
+    await until(() => page.v[at] === 'Sunday', 'the real name');
+    assert.equal(real(at), 'Sunday');
+    page.say = ''; page.send({ snap: ['delete', 7, 'Saturday'], t: page.stamp });
+    await until(() => /Nothing was done/.test(page.say), 'the refusal');
+    await sleep(600);
+    assert.equal(real(at), 'Sunday');
+    page.send({ snap: ['delete', 7, 'Sunday'], t: page.stamp });
+    await until(() => page.v[at] === '', 'the empty slot');
+  });
+  await t.test('linked pairs only share the parts that are switched on', async () => {
+    const [EQ, TWIN, PART] = ['/ch/03/eq/1/g', '/ch/04/eq/1/g', '/config/linkcfg/eq'];
+    page.send({ get: [EQ, TWIN, PART, '/config/chlink/3-4'] });
+    await until(() => page.v[PART] === 1 && page.v[EQ] !== undefined, 'the switch');
+    page.press('/config/chlink/3-4', 1);
+    await sleep(2200);
+    page.send({ get: [EQ, TWIN, PART] }); // both strips were forgotten
+    await until(() => page.v[EQ] !== undefined && page.v[TWIN] !== undefined && page.v[PART] === 1, 'both again');
+    page.press(EQ, 0.75);
+    await until(() => near(real(TWIN), 0.75) && near(page.v[TWIN], 0.75), 'the partner');
+    page.press(PART, 0);
+    await until(() => real(PART) === 0, 'the switch off');
+    page.press(EQ, 0.25);
+    await until(() => near(real(EQ), 0.25), 'the move');
+    await sleep(600);
+    assert.ok(near(real(TWIN), 0.75) && near(page.v[TWIN], 0.75));
+    page.press(PART, 1); page.press('/config/chlink/3-4', 0);
+    await sleep(2200);
+  });
   await t.test('a snapshot loaded by another remote is read again', async () => {
     page.send({ snap: ['save', 6, 'Other'], t: page.stamp });
     await sleep(300);
@@ -207,6 +304,7 @@ test('OpenFOH and an X Air stay in step', { timeout: 90000 }, async (t) => {
     assert.ok(!asked.slice(before).some((a) => a.startsWith('/-snap')));
     page.send({ connect: '127.0.0.3' });
     await until(() => [page, other].every((p) => p.status.online && p.status.model === 'XR12' && p.status.family === 'xair' && p.v[FADER] === 0), 'the XR12');
+    await stickTests();
     page.send({ connect: '127.0.0.1' });
     await until(() => [page, other].every((p) => p.status.online && p.status.model === 'XR18' && near(p.v[FADER], 0.7)), 'the XR18');
   });

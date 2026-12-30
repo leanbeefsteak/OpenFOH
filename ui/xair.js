@@ -4,6 +4,9 @@ import { nn, lin, pick, toggle, range, sendNo } from './specs.js';
 import { FX14 } from './effects.js';
 import { X32, MICGAIN, TAPE, TAPS, automix } from './x32.js';
 
+const entry = (n, k) => `/-stat/usb/${String(n).padStart(3, '0')}/${k}`;
+const STICK = { ...TAPE, id: 'usb', left: '/-stat/tape/rtime', settings: [['/-prefs/playnext', 'Plays', toggle('The whole folder', 'One file')]], note: 'Records in stereo, into the folder that is open. To play another file or open a folder, press Stop first.',
+  folder: { count: '/-stat/usb/count', path: '/-stat/usb/path', at: (n) => entry(n, 'name'), type: (n) => entry(n, 'type') } };
 const made = {};
 export const tables = (model) => (made[model] ??= tablesFor(model));
 
@@ -50,11 +53,12 @@ function tablesFor(model) {
   const RTASOURCE = (s) => ({ ch: s.n - 1, rtn: 16 + s.n, bus: 20 + s.n, fxsend: 26 + s.n, main: 31 })[s.type];
 
   return {
-    NAMES: 16, SOLOS: 54, MUTES: 4, RACKS: 4, SPECTRUM: 4, REDUCTIONS: 6, CH, AUX, FXR, BUS, FXS, DCA, MAIN, ALL, TARGETS,
+    NAMES: 16, SOLOS: 54, MUTES: 4, RACKS: 4, SPECTRUM: 4, REDUCTIONS: 6, MONITORMETER: [1, 38, 39], COLOURNAMES: X32.COLOURNAMES, CH, AUX, FXR, BUS, FXS, DCA, MAIN, ALL, TARGETS,
     LAYERS: { 'Ch 1–16': CH, Returns: [...AUX, ...FXR], 'Bus/FX': TARGETS, Main: [MAIN], DCA },
-    LEVELS: [['Channels', CH], [small ? 'USB and FX returns' : 'Aux and FX returns', [...AUX, ...FXR]], ['Buses', BUS], ['FX sends', FXS], ['Main', [MAIN]]],
+    LINKPARTS: [['preamp', 'Preamp'], ['eq', 'EQ'], ['dyn', 'Gate and compressor'], ['fdrmute', 'Fader, mute and sends']].map(([a, label]) => [`/config/linkcfg/${a}`, label, toggle('Shared', 'Separate')]),
+    LEVELS: [['Channels', CH], [small ? 'USB and FX returns' : 'Aux and FX returns', [...AUX, ...FXR]], ['Buses', BUS], ['FX sends', FXS], ['DCAs', DCA], ['Main', [MAIN]]],
 
-    meterOf: (s) => ({ ch: [1, s.n - 1], rtn: [1, 16 + 2 * s.n, 17 + 2 * s.n], bus: [1, 25 + s.n], fxsend: [1, 31 + s.n], main: [1, 36, 37] })[s.type],
+    meterOf: (s) => ({ ch: [1, s.n - 1], rtn: [1, 16 + 2 * s.n, 17 + 2 * s.n], bus: [1, 25 + s.n], fxsend: [1, 31 + s.n], main: [1, 36, 37], dca: [8, s.n - 1] })[s.type],
     gateMeterOf: (s) => (s.type === 'ch' ? [6, s.n - 1] : null),
     compMeterOf: (s) => ({ ch: [6, 15 + s.n], bus: [6, 31 + s.n], main: [6, 38] })[s.type],
     fxMeter: (slot, end, side = 0) => [3, (slot - 1) * 14 + end + side + (end + side > 1 ? 10 : 0)],
@@ -94,7 +98,7 @@ function tablesFor(model) {
       outs('aux', auxOuts, 'Aux outputs', 'Aux', small ? BUSES : [...BUSES, ...USB18]),
       ...(small ? [] : [outs('p16', 16, 'Ultranet', 'Ultranet', [...BUSES, ...USB18]), outs('usb', 18, 'USB sends', 'USB', BUSES)]),
     ],
-    automixFor: (s) => (s.type === 'ch' ? [...automix(s), ...[...'XY'].map((x) => [`/config/amixlock/${x}`, `Lock group ${x}`, toggle()])] : []), automixMeterOf: (s) => [7, s.n - 1], RECORDERS: small ? [{ ...TAPE, note: 'Records in stereo. Choose the file to play at the mixer.' }] : [], // the others have an audio interface there
+    automixFor: (s) => (s.type === 'ch' ? [...automix(s), ...[...'XY'].map((x) => [`/config/amixlock/${x}`, `Lock group ${x}`, toggle()])] : []), automixMeterOf: (s) => [7, s.n - 1], RECORDERS: small ? [STICK] : [], // the others have an audio interface there
     MONITOR: X32.MONITOR.filter(([a]) => !a.includes('/delay')).map(([a, label, spec]) => [a, label, a.endsWith('/source')
       ? pick('Off', 'Main LR', 'Main LR (PFL)', 'Main LR (AFL)', small ? 'USB' : 'Aux', 'USB 17–18', range(6, (i) => `Bus ${i}`), 'Buses 1–2', 'Buses 3–4', 'Buses 5–6') : spec]),
     SOLO: [['/config/solo/chmode', 'Channels', LISTEN], ['/config/solo/busmode', 'Buses', LISTEN]],
@@ -106,13 +110,21 @@ function tablesFor(model) {
     ] },
     EFFECTS: X32.EFFECTS, KINDS: X32.KINDS, effectsFor: () => FX14, rackIn: () => 'switch',
 
+    /** As a real XR18 is after a reset (from the catalogue of placidorevilla/xair-simulator). */
     start(a, get) {
       const p = a.split('/'), [, kind, id] = p, last = p.at(-1);
-      if (kind === 'routing') return last === 'pos' ? (id === 'usb' ? 0 : 10) : p[3] - 1 + (id === 'aux' ? 26 : 0); // the aux outputs play the buses
+      if (kind === 'routing') return last === 'pos' ? ({ usb: 0, p16: 3 }[id] ?? 10) : p[3] - 1 + (id === 'aux' ? 26 : 0); // the aux outputs play the buses
+      if (id === 'linkcfg') return 1; // linked pairs share everything
       if (p.includes('geq')) return 0.5;
-      if (kind === 'rtn' && p.includes('eq') && last === 'f') return p[4] / 5; // the X32 has no strips called rtn
-      if (kind === 'fxsend' && last === 'fader') return 0.75;
-      const own = { insrc: id - 1, rtnsrc: (+id || 9) - 1, lr: +(kind !== 'bus'), tap: p[4] > 6 ? 4 : 3, rtntrim: 0.5 }[last];
+      if (p.includes('eq') && ['f', 'type'].includes(last)) {
+        const freqs = ['bus', 'lr'].includes(kind) ? [0.2, 0.3, 0.465, 0.665, 0.8, 0.9] : [0.265, 0.465, 0.665, 0.9], band = +p.at(-2);
+        return last === 'f' ? freqs[band - 1] : band === freqs.length ? 4 : band === 1 && band + 5 === freqs.length ? 1 : 2; // a high shelf at the end, and with six bands a low shelf first
+      }
+      if (last === 'fader' && (['bus', 'fxsend'].includes(kind) || (kind === 'rtn' && id !== 'aux'))) return 0.75;
+      if (last === 'color') return id === 'aux' ? 1 : { rtn: 2, bus: 3, fxsend: 4, dca: 8, lr: 6 }[kind] ?? 0;
+      const more = { 'gate/attack': 0.0083, 'gate/hold': 0.88, 'gate/release': 0.79, 'dyn/knee': 0.2, 'dyn/attack': 0.0833, 'dyn/hold': 0.54, 'dyn/release': 0.51, 'dyn/env': 1, 'filter/type': 6, 'filter/f': 0.565, 'solo/level': 0.75, 'solo/source': 3 }[p.slice(-2).join('/')];
+      if (more !== undefined) return more;
+      const own = { insrc: id - 1, rtnsrc: (+id || 9) - 1, lr: +(kind !== 'bus'), tap: p[4] > 6 || (kind === 'rtn' && id !== 'aux') ? 4 : 2, rtntrim: 0.5 }[last];
       return own ?? X32.start(a.replace('/lr/', '/main/st/'), get); // the main has a shorter address here
     },
   };

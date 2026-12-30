@@ -47,8 +47,9 @@ class El {
   querySelector(sel) { return this.querySelectorAll(sel)[0] ?? (this.raw.includes(`class="${sel.slice(1)}"`) ? new El('g') : null); } // something inside innerHTML
   closest(sel) { for (let e = this; e; e = e.parent) if (e.matches(sel)) return e; return null; }
   contains(x) { for (let e = x; e; e = e.parent) if (e === this) return true; return false; }
-  addEventListener() {} focus() {} scrollIntoView() {} setPointerCapture() {} hasPointerCapture() { return false; } showModal() {}
-  close() { this.onclose?.(); }
+  get isConnected() { return document.body.contains(this); }
+  addEventListener(type, f) { (this.heard ??= {})[type] = f; } focus() {} scrollIntoView() {} setPointerCapture() {} hasPointerCapture() { return false; } showModal() { this.open = true; }
+  close() { if (this.open) { this.open = false; this.onclose?.(); } }
   /** The element as text, with everything that decides what a person sees or can do. */
   toString(depth = 0) {
     const pad = '\n' + ' '.repeat(depth), css = Object.keys(this.style).map((k) => `${k}:${this.style[k]}`).join(';');

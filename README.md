@@ -29,7 +29,7 @@ To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only wor
 - Tap a graph or a name to open that channel. Its settings are spread over an overview and pages for config, gate, EQ, compressor, insert, sends and main, with a small preview of each along the top. The arrows go to the next channel and the dots show all of them
 - Gate and compressor pages with a large graph: drag **T** for the threshold and **R** for the range or ratio, next to a numbered gain reduction meter
 - Spectrum behind the EQ, before or after it. It starts off, because the mixer has only one analyser: turning it on moves the desk's own analyser to that channel too
-- Copy the gate, EQ or compressor from one channel to another, undo a paste, and save them as presets. A part only fits strips with the same controls, so a channel EQ can't go on a bus. Mic gain, 48 V, low cut, inserts, levels and mutes are never copied
+- Copy the gate, EQ or compressor from one channel to another, undo a paste, and save them as presets. A part only fits strips with the same controls, so a channel EQ can't go on a bus. On a WING, parts with another model than the usual one are left out, and it says so. Mic gain, 48 V, low cut, inserts, levels and mutes are never copied
 - **Meters** shows every level and all the gain reduction on one page. Tap one to open that channel
 - **Fine** slows every control down five times. Turn **Mute Enable** off to lock the mutes against stray taps
 - Bus sends on faders for monitor mixes: tap a bus, and tap it again to go back to the LR mix. Each channel also has a page with all its sends and their tap points
@@ -58,7 +58,7 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | | In the app | Names | Solo | EQ | Gate and compressor | Mic gain | 48 V | Effects | Meters | Load a scene by its number |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Behringer X32, Midas M32 | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 8 racks | Yes | Yes |
-| Behringer X Air, Midas M Air | **95%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
+| Behringer X Air, Midas M Air | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
 | Behringer WING | **90%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
 | Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, main, 3 matrices | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **65%** | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
@@ -76,12 +76,12 @@ OpenFOH sees which mixer answers and changes its screens to match. Most of the l
 
 - The model decides the inputs, the 48 V switches and the aux outputs shown. All show 16 channels (also the XR12, as in X AIR Edit), 6 buses, 4 FX sends, 4 FX returns, 4 DCAs, 4 mute groups and 4 effect racks
 - Buses and the main mix can switch their EQ to a 31-band graphic one
-- **Snapshots** replace scenes: load, save and delete the 64 on the mixer, and choose which parts Load brings back. There are no snippets, cues, safes or talkback
+- **Snapshots** replace scenes: load, save, rename and delete the 64 on the mixer, and choose which parts Load brings back. There are no snippets, cues, safes or talkback
 - On the 18-channel models a channel can play from USB instead of its input, with its own trim. Routing covers the main, phones, aux, Ultranet and USB outputs. The XR12 and XR16 only have main, phones and aux
 
-Automix works on all 16 channels, with a lock for each group. The XR12, XR16 and MR12 also have the USB recorder.
+Automix works on all 16 channels, with a lock for each group. The XR12, XR16 and MR12 also have the USB recorder: open a folder on the stick, play a WAV file from it, and see how much time is left. Choosing only works while it is stopped, because another file would end a recording. For linked pairs you choose what they share.
 
-Left out on the X Air: choosing the file to play (nobody has written down how), renaming a snapshot, and the mixer's own network and Wi-Fi settings.
+Left out on the X Air: the mixer's own network and Wi-Fi settings.
 
 ### All other desks: untested
 
@@ -93,6 +93,7 @@ These can't be searched for, so type the desk's IP address.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
 - **Qu-16, 24, 32, Pac and SB**: need firmware 1.9 or later. The desk takes one such connection at a time, so close A&H MIDI Control.
 - **DiGiCo**: the least certain of all. The desk must first be told about this computer; the steps are in the menu. OpenFOH takes the place of the iPad app. A change made at the desk can take several seconds to show. Not for the S21 and S31.
+- **DM7**: tap **Solo to cue B**, and the Solo buttons press cue B instead of cue A. Clear solo clears both.
 - **DM5 and DM7**: mic gains appear once at least one of them isn't at 0 dB, because only that shows which unit the desk counts in.
 
 The Avantis and GLD are left out because they don't tell other programs where their faders are, and for the Midas HD nothing is published.
@@ -104,7 +105,7 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 - Connecting only reads. Nothing is written until someone moves a control.
 - Faders move relative to your finger, so a tap never makes a level jump. Hold Shift or press **Fine** for fine moves. On a touch screen, drag gain and pan on the main screen up and down, because sideways scrolls the desk. Drag the round knobs sideways, because up and down scrolls the page.
 - If the mixer stops answering, the controls grey out and lock.
-- Routing starts locked. Phantom power, changing an effect, linking a pair, pasting, loading a preset and loading, replacing or deleting a scene, snippet or cue ask first. A deleted one can't be brought back, so save the show to USB on the desk before you tidy up.
+- Routing starts locked, and locks again when you leave the page or switch to another mixer. A question that is still open then counts as No. Phantom power, changing an effect, linking a pair, starting the signal generator, pasting, undoing a paste, loading a preset and loading, replacing or deleting a scene, snippet or cue ask first. A deleted one can't be brought back, so save the show to USB on the desk before you tidy up.
 - Adding or deleting a cue moves the ones after it. The list is then read again, and a tap meant for the old order is refused, also when someone changed the cues at the desk itself.
 - While a scene or snapshot loads, moves are refused until the new values have been read.
 - Loading, replacing or deleting an X Air snapshot asks first too. Slots without a name are shown as empty, because the mixer gives no other sign.
@@ -135,7 +136,7 @@ On an X Air or M Air, also check:
 - **Mic gain and 48 V first, with nothing plugged in**: each one moves the same socket in X AIR Edit. On the XR12 and XR16, check the gain of every line input too.
 - Meters, gain reduction and the spectrum follow the sound on the right strip.
 - A mute group mutes its channels here and on the mixer, and linked channels and buses move together.
-- Save a snapshot in a spare number, move a few faders, load it and delete it. Compare with the list in X AIR Edit. Then load only the EQ of one channel: does everything else stay?
+- Save a snapshot in a spare number, rename it, move a few faders, load it and delete it. Compare with the list in X AIR Edit. Then load only the EQ of one channel: does everything else stay?
 - Each effect you use, aux outputs, and USB as a channel's source.
 
 On any other desk, with the PA muted and nothing plugged into the preamps you try. Each of the notes linked above ends with what to try first on that desk:

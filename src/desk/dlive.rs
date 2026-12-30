@@ -179,7 +179,7 @@ impl Desk for Dlive {
     fn order(&self, v: &Value) -> Option<Order> {
         let (a, base) = (v["snap"].as_array()?, self.base?);
         let n = a.get(1)?.as_u64().filter(|n| a[0] == "load" && (1..=500).contains(n))? - 1;
-        Some(Order { first: vec![], send: vec![vec![0xb0 | base, 0, (n >> 7) as u8, 0xc0 | base, (n & 127) as u8]], only_if: None, then: Then::Reload { hold: true } })
+        Some(Order { first: vec![], send: vec![vec![0xb0 | base, 0, (n >> 7) as u8, 0xc0 | base, (n & 127) as u8]], only_if: vec![], then: Then::Reload { hold: true } })
     }
     /// Whether the desk reports the strips that a mute group or DCA mutes isn't documented, so they are read again. So is a mute that changed at the desk,
     /// because the keys of its MIDI strips can send the same bytes as the mute of a group.
@@ -265,7 +265,10 @@ impl Dlive {
     fn value(&mut self, id: Option<u16>, what: What, b: u8, events: &mut Vec<Event>) {
         let Some((id, a)) = id.and_then(|id| Some((id, address(id, what)?))) else { return };
         let Some(mut v) = from_byte(what, b) else { return };
-        self.there.insert(id);
+        // Someone set up another bus while we were connected. The pages asked for the rest of it before it was known to exist.
+        if self.there.insert(id) && id >= INPUTS && self.rounds * AT_ONCE >= OPTIONAL.len() {
+            events.push(Event::Reload { hold: false });
+        }
         // Kept when another step arrives: that can be the late echo of an earlier move.
         if let Some(f) = self.sent.get_mut().get(&a)
             && to_byte(what, &Val::Float(*f)) == Some(b)
@@ -622,6 +625,8 @@ mod tests {
             assert_eq!(d.read(a).is_some(), there, "{a}");
         }
         assert_eq!(d.read_all().len(), OPTIONAL.len() - 1); // in case someone has set up more
+        let reloads = |d: &mut Dlive| d.decode(&hex("98 41 3F")).unwrap().iter().filter(|e| matches!(e, Event::Reload { .. })).count();
+        assert_eq!((reloads(&mut d), reloads(&mut d)), (1, 0)); // stereo aux 2 is new, and only once
     }
 
     #[test]

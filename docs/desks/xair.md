@@ -1,6 +1,6 @@
 # Behringer X Air and Midas M Air (XR12, XR16, XR18, X18, MR12, MR18)
 
-Family `xair`. Written 2026-12-29. **OpenFOH hasn't been tried on a real mixer.** It has talked to a pretend one, and the official X AIR Edit accepts that same pretend mixer.
+Family `xair`. Written 2026-12-29. **OpenFOH hasn't been tried on a real mixer.** It has talked to our own pretend one, which the official X AIR Edit accepts too, and to S, a simulator by someone else that was partly measured on a real XR18.
 
 The X Air speaks nearly the same as the X32, so [x32.md](x32.md) explains what they share. This file is about what differs.
 
@@ -22,7 +22,19 @@ If you want every address with its type, range and steps, take S's catalogue: it
 
 Every setting OpenFOH uses, every option of all 61 effects (about 105,000 values), the places of all meters, the order of the gains on the XR12 and XR16, and the messages for mute, solo, mute groups and loading a snapshot. The app and our tables agree on all of them.
 
-Not seen: saving and deleting a snapshot from the app. Those messages come from S and C.
+Not seen: saving, renaming and deleting a snapshot from the app. Those messages come from S and C.
+
+## What was checked against S
+
+On 2026-12-30, with version 0.1.6 as an XR18, XR16 and XR12 (S only measured the XR18, and derives the other two from it):
+
+- Every address, type, range and list of choices on our screens is the same in S's catalogue.
+- About 2,600 settings per model were changed from OpenFOH and read back from S. After every step both held the same: linked channels and buses, mute groups with and without hard mute, solo, changes by another program, a snapshot saved, loaded whole and in part, and deleted, a reset, and the mixer switched off and on.
+- All 61 effects: loaded, and every control changed.
+- Every meter sits on its own strip.
+- The USB recorder of the XR16 and XR12: record, pause, stop, open a folder, go back up, play a file from it. S only assumes how that behaves.
+
+A simulator can't show what sound does, what Wi-Fi loses or what S has wrong.
 
 ## Connection
 
@@ -78,7 +90,7 @@ Where a signal is taken (`pos`), 0 to 10: analogue in, input, before EQ, after E
 
 ## Links
 
-`/config/chlink/1-2` to `15-16` and `/config/buslink/1-2` to `5-6`. Switching one on copies the odd strip to the even one, and from then on the mixer moves both and reports both. Names, input sources, inserts and automix stay separate, and the pair is panned hard left and right. `/config/linkcfg/preamp`, `eq`, `dyn` and `fdrmute` take a part out. **Reported** (S).
+`/config/chlink/1-2` to `15-16` and `/config/buslink/1-2` to `5-6`. Switching one on copies the odd strip to the even one, and from then on the mixer moves both and reports both. Names, input sources, inserts and automix stay separate, and the pair is panned hard left and right. `/config/linkcfg/preamp`, `eq`, `dyn` and `fdrmute` are 1 while linked pairs share that part, and 0 if not. They count for the whole mixer, and `fdrmute` is fader, mute and sends. **Reported** (S). What the mixer does with a pair that differs when a part is switched on again is **unknown**, so OpenFOH reads the strips again. Those four are on the Config page of a channel or bus, under Stereo link.
 
 ## Solo
 
@@ -93,7 +105,9 @@ Where a signal is taken (`pos`), 0 to 10: analogue in, input, before EQ, after E
 | Load | `/-snap/load ,i 5` | `/-snap/load ,i 0`, then every setting that changed |
 | Save | `/-snap/name ,s "Show"`, then `/-snap/save ,i 5` | `/-snap/save ,i 0`, the name and the index |
 | Delete | `/-snap/delete ,i 5` | `/-snap/delete ,i 0`, and an empty name |
+| Rename | `/-snap/05/name ,s "New"` | the name |
 
+- S's catalogue, read from a real XR18, says that this name can be written. That the new one is still there after the mixer was off, or after loading that snapshot, is a **guess**. OpenFOH reads the old name first, for deleting as well, and does nothing if it isn't the one the person saw.
 - Names are at `/-snap/05/name`. An empty name is the only sign of an empty slot. **Reported** (S).
 - `/-snap/05/scope` has 59 characters, `+` or `-`, for what the next save or load takes along. S explains each one: 1–16 channels, 17 aux return, 18–21 FX returns, 22–27 buses, 28–31 FX sends, 32 main, 33–36 DCAs, 37–40 effect slots, then the kinds of settings: 41 source, 42 preamp and insert, 43 name, automix and groups, 44 EQ, 45 gate and compressor, 46–51 sends to buses, 52–55 sends to FX, 56 fader and pan, 57 mute, and 58 routing, 59 `/config`. A strip's setting only loads if both the strip and the kind are `+`, and only what was saved with the snapshot can be loaded. OpenFOH sets it before each load, reads it back, and saves with everything. If the mixer never answered that address, it loads without it. A narrow scope stays on the mixer after the load, so another remote that doesn't set its own would load or save only that part of this number.
 - `/-snap/load`, `save` and `delete` do something when they get a number. A program that reads the whole mixer must never write to them by accident.
@@ -113,7 +127,7 @@ A stream ends 5 seconds after the last request. **Reported** (S, measured with `
 | 5 | 44 | The outputs after routing |
 | 6 | 39 | Gain reduction, 0 or below: gates 1 to 16, compressors 1 to 16, of the buses, of the main |
 | 7 | 16 | Automix gain |
-| 8 | 4 | DCAs |
+| 8 | 4 | DCAs. S lists it as confirmed on a mixer, "channel post level", but writes elsewhere that programs work these levels out by themselves. So whether the DCA's own fader counts is **unknown** |
 
 All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 
@@ -121,11 +135,26 @@ All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 
 ## Effects
 
-`/fx/1` to `/fx/4`: `type`, `insert`, and `par/01` to `par/64`. The 61 types have the same numbers and controls as racks 1 to 4 of the X32, see [the list there](x32.md#effects). Loading another type changes all its values, and controls that a type doesn't have read as **NaN**. A program that expects a number has to be ready for that. **Reported** (S).
+`/fx/1` to `/fx/4`: `type`, `insert`, and `par/01` to `par/64`. The 61 types have the same numbers and controls as racks 1 to 4 of the X32, see [the list there](x32.md#effects). Loading another type changes all its values, and controls that a type doesn't have read as **NaN**. A program that expects a number has to be ready for that. If a control has the same value in the new type, the mixer doesn't send it, so ask for all of them again. In the Combinator (`CMB`, `CMB2`) the switch of each band is a float of 0 or 1, not an integer. **Reported** (S).
 
 ## Automix and recorder
 
 **Reported** (S), and the same as [on the X32](x32.md#automix), with two differences: automix works on all 16 channels, and only the XR12, XR16 and MR12 record to a USB stick (`/-stat/tape`). The others have an audio interface there. On linked channels group and weight stay separate.
+
+**The files on the stick** (XR12, XR16, MR12). S has all of this from what X AIR Edit expects, and nobody has measured it on a mixer. So the whole table is **reported**, with less behind it than the rest of this page.
+
+| What | Address |
+|---|---|
+| Open folder, also to set | `/-stat/usb/path`: empty for the top, else `/Music` or `/Music/Old` |
+| How many entries it has | `/-stat/usb/count`, at most 200. Places after the last one keep what they held before |
+| An entry | `/-stat/usb/001/name`, and `/-stat/usb/001/type`: 0 a file, 1 a folder |
+| The chosen file, also to set | `/-stat/tape/file`: `/Music/a.wav`, or `a.wav` without a slash if it is at the top |
+| Seconds left | `/-stat/tape/rtime`. While it records this is −(dropouts + 1) |
+| Go on with the next file | `/-prefs/playnext` |
+
+- Writing a folder makes the mixer tell the name and type of each entry, and then the count.
+- To play a file, write it, read it back, and then set the state to 2. Without reading it back, a lost message would play the file that was chosen before. **Writing another file while it records ends the recording.**
+- So OpenFOH only plays a file or opens a folder while the mixer says that it is stopped. Right before, it reads the folder, the name and the type of the entry and the state again, and does nothing if one of them has changed. Files that don't end in `.wav` aren't offered.
 
 ## Where the maker's list is wrong
 
@@ -139,7 +168,7 @@ All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 
 | What | Where it is |
 |---|---|
-| Choosing a file to play (XR12, XR16, MR12) | The list can be read: `/-stat/usb/path`, `count`, `001/name`. How to start one is **unknown**: none of our sources has an order for it |
+| Solo of the USB returns | `/-stat/solosw/22` to `39`. They have no strip of their own |
 | Network, Wi-Fi and other settings of the mixer | `/-prefs` |
 
 ## To try first on a real mixer
@@ -147,6 +176,8 @@ All **reported** (S). 1, 3 and 6 are also **seen in the app**.
 1. Its name and model appear, and a fader, a mute and a name follow in both directions.
 2. **With nothing plugged in**, mic gain and 48 V of each socket next to X AIR Edit. On the XR12 and XR16 also the gain of every line input.
 3. A mute group, with hard mute off and then on: does the channel's mute change here? A DCA, with `dcamute` off and on: does it, and is a send before the fader still heard? Then a linked pair of channels and one of buses.
-4. Save a snapshot in a spare number, load it and delete it.
+4. Save a snapshot in a spare number, rename it, load it and delete it. Is the new name still there after switching the mixer off and on?
 5. Meters and spectrum on the right strips, and whether they keep running for minutes.
 6. On an XR12: do channels 13 to 16 answer?
+7. On an XR12, XR16 or MR12 with a stick: open a folder, play a file from it and one from the top, then record a few seconds and stop. What does `/-stat/tape/file` say after it was written? If the mixer writes the path in another way, OpenFOH will refuse to play.
+8. Move a DCA's fader while its channels carry sound. Does its meter follow the fader?

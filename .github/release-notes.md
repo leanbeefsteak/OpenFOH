@@ -1,17 +1,23 @@
 **An early test version. It has never been used on a real desk, so don't use it at a show.** Try it with the PA muted, on a desk that isn't live.
 
-## New in 0.2.0
+## New in 0.2.1
 
-Tested with pretend mixers only.
+Tested with pretend mixers and an X Air simulator only.
 
-- **X32 and M32**: automix, the USB and SD card recorders, the signal generator, MIDI on cues, and copying scenes, cues and presets.
-- **X Air and M Air**: automix, loading only parts of a snapshot, and the USB recorder on the XR12, XR16 and MR12.
-- **WING**: level meters and gain reduction, loading scenes, automix, the recorders and players, and the controls of every gate, EQ, compressor and filter model.
-- **SQ**: save, rename and delete scenes 1 to 256, patch the first 12 local outputs, adjust 18 kinds of effects instead of 3, and see which inputs are linked. Effects can't be loaded from here yet.
-- **Effects** on the WING and SQ have front panels of their own, instead of all showing a graphic EQ.
-- An open channel now shows when a DCA or mute group silences it, on desks that tell us.
-- **Offline mode** is now under Connect, **Add a mixer or work offline**, then your mixer series.
-- Fixed: channel strips spilling over to the right.
+- **X Air and M Air**: rename snapshots, see DCA and monitor levels, and choose what linked pairs share. On the XR12, XR16 and MR12: open folders on the USB stick, play a file, and see how much time is left.
+- **DM7**: solo to cue B.
+- **DM3, DM5 and DM7**: see which inputs are linked.
+- **CL, QL and TF**: mute groups show the names they have on the desk.
+- **DiGiCo**: sends from groups to auxes.
+- Fixed: 21 faults. Among them:
+  - Moves on old values are refused right after two strips are linked or a scene is recalled at the desk.
+  - On the X32, mic gain and 48 V wait until the mixer has said which socket a channel plays.
+  - On the X32, a snippet is only saved once the mixer has everything it should hold.
+  - Undo and open questions are no longer carried over to another mixer.
+  - The SQ's signal generator asks before it plays.
+  - Holding Enter presses a button once.
+- Fixed: Play on the X32 and X Air recorders can't end a recording that was just started at the desk.
+- Fixed: a snapshot is only deleted if it still has the name you saw.
 
 ## Download
 

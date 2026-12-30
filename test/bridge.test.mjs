@@ -9,7 +9,7 @@ import { spectrum } from '../ui/schema.js';
 import { sleep, until } from './wait.mjs';
 
 const ON = '/ch/01/mix/on', FADER = '/ch/01/mix/fader', LOST = '/ch/02/mix/on', PARTNER = '/ch/02/mix/fader', LINK = '/config/chlink/1-2';
-const SCENE = '/-show/showfile/scene/007', COPY = '/-show/showfile/scene/009', TAPE = '/-stat/tape/state';
+const SCENE = '/-show/showfile/scene/007', COPY = '/-show/showfile/scene/009', TAPE = '/-stat/tape/state', CARD = '/-stat/urec/state';
 
 // ---- Fake mixer ----
 const pad = (s) => { const b = Buffer.from(`${s}\0`); return Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]); };
@@ -21,7 +21,7 @@ const osc = (addr, tags, ...v) => Buffer.concat([pad(addr), pad(`,${tags}`), ...
   return b;
 })]);
 const desk = { [ON]: ['i', 1], [FADER]: ['f', 0.5], [LOST]: ['i', 1], [PARTNER]: ['f', 0], [LINK]: ['i', 0],
-  [TAPE]: ['i', 0], ['/-stat/usbmounted']: ['i', 1], [`${COPY}/name`]: ['s', ''], [`${COPY}/hasdata`]: ['i', 0],
+  [TAPE]: ['i', 0], [CARD]: ['i', 0], ['/-stat/usbmounted']: ['i', 1], [`${COPY}/name`]: ['s', ''], [`${COPY}/hasdata`]: ['i', 0],
   [`${SCENE}/name`]: ['s', ''], [`${SCENE}/notes`]: ['s', ''], [`${SCENE}/hasdata`]: ['i', 0] };
 // Cues sit in number order, so adding or deleting one moves those after it.
 let cues = [{ numb: 100, name: 'Opening', scene: 1 }, { numb: 200, name: 'Second', scene: -1 }];
@@ -34,7 +34,10 @@ layFiles();
 Object.assign(desk, { '/-usb/path': ['s', '/Show'], '/-usb/dir/maxpos': ['i', FILES.length], '/-stat/osc/on': ['i', 0], '/-urec/sessionmax': ['i', 2], '/-urec/sessionpos': ['i', 1], '/-urec/markermax': ['i', 0] },
   Object.fromEntries(PRESETS.flatMap((name, i) => [[`${PRESET}/00${i + 1}/name`, ['s', name]], [`${PRESET}/00${i + 1}/hasdata`, ['i', +!!name]]])));
 Object.assign(desk, { [`${SNIPPET}/name`]: ['s', ''], [`${SNIPPET}/hasdata`]: ['i', 0] }, Object.fromEntries(BITS.map((k) => [`${SNIPPET}/${k}`, ['i', 0]])));
-let refuse = false, recalled;
+const PATCH = '/config/routing/IN/1-8', AMP = '/-ha/00/index', GAIN = '/headamp/000/gain', POWER = '/headamp/000/phantom';
+Object.assign(desk, { [PATCH]: ['i', 0], [AMP]: ['i', 0], [GAIN]: ['f', 0.25], [POWER]: ['i', 0] });
+let refuse = false, recalled, deaf, slow = 0; // deaf: writes to this address get lost. slow: how long an answer about a preamp takes
+let mute; // questions about this address get no answer
 let loads = 0, quiet = false, takes = 400; // quiet: the mixer does what it is told but its answer to /load gets lost
 let silent = false, loseReads = 2, client;
 const udp = dgram.createSocket('udp4');
@@ -83,14 +86,16 @@ udp.on('message', (b, from) => {
     return reply(osc('/save', 'si', 'scene', 1));
   }
   const own = desk[addr];
-  if (!own) return;
+  if (!own || (addr === deaf && tags.length > 1)) return;
+  if (slow && addr === AMP) return setTimeout(() => reply(osc(addr, ...own)), slow);
+  if (mute && addr === mute) return;
   if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p), addr === LINK && own[1] && (desk[PARTNER][1] = desk[FADER][1]); // a desk never echoes a change to its sender
   if (tags.length > 1 && addr.startsWith(CUE)) cues[+addr.split('/')[4]][addr.split('/')[5]] = own[1];
   if (tags.length > 1) return;
   if (addr !== LOST || loseReads-- <= 0) reply(osc(addr, ...own));
 });
 
-test('screen and mixer stay in step', { timeout: 120000 }, async (t) => {
+test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
   await new Promise((done, fail) => { udp.once('error', fail); udp.bind(10023, '127.0.0.4', done); });
   const stream = setInterval(() => reply(osc('/-stat/alive', 'i', 1)), 50); // stands in for the meters
   // The address is a start argument, so this can never point an OpenFOH that is already running at the fake mixer.
@@ -149,6 +154,42 @@ test('screen and mixer stay in step', { timeout: 120000 }, async (t) => {
     press(LINK, 1);
     await until(() => page[PARTNER] === 0.75, 'the partner level');
   });
+  await t.test('a move made on the partner just after linking is refused, because its value is old', async () => {
+    press(LINK, 0);
+    await sleep(1900);
+    press(PARTNER, 0);
+    await until(() => desk[PARTNER][1] === 0, 'the partner down');
+    press(LINK, 1);
+    press(PARTNER, 0.01); // someone was already raising it from the bottom
+    await sleep(2100);
+    assert.deepEqual([desk[PARTNER][1], page[PARTNER], desk[FADER][1]], [0.75, 0.75, 0.75]);
+  });
+  await t.test('a scene recalled at the desk: moves made on the old values are refused', async () => {
+    desk[FADER][1] = 0.125;
+    reply(osc('/-show/prepos/current', 'i', 3));
+    await sleep(50);
+    press(FADER, 0.9); // a finger still on the fader
+    await sleep(2100);
+    assert.deepEqual([desk[FADER][1], page[FADER]], [0.125, 0.125]);
+    press(FADER, 0.75);
+    await until(() => desk[FADER][1] === 0.75, 'moves to count again');
+  });
+  await t.test('gain and 48 V wait while the mixer works out which socket a channel plays', async () => {
+    await until(() => page[AMP] === 0 && page[POWER] === 0 && page[GAIN] === 0.25, 'the preamp');
+    slow = 300;
+    [desk[PATCH][1], desk[AMP][1]] = [1, 8];
+    reply(osc(PATCH, 'i', 1)); // patched at the desk
+    await sleep(60);
+    press(POWER, 1); press(GAIN, 0.9);
+    await until(() => page[AMP] === 8, 'the new socket');
+    assert.deepEqual([desk[POWER][1], page[POWER], desk[GAIN][1], page[GAIN]], [0, 0, 0.25, 0.25]);
+    slow = 0;
+    press(GAIN, 0.5);
+    await until(() => desk[GAIN][1] === 0.5, 'a move after that');
+  });
+  await t.test('the page can’t be put inside another website', async () => {
+    assert.equal((await fetch('http://127.0.0.1:8041/')).headers.get('x-frame-options'), 'DENY');
+  });
   await t.test('saving a scene is confirmed and appears in the list', async () => {
     send({ save: [7, 'Soundcheck', 'Friday'], t: stamp });
     await until(() => show?.done === 'save' && show.ok, 'the confirmation');
@@ -167,6 +208,24 @@ test('screen and mixer stay in step', { timeout: 120000 }, async (t) => {
     desk[TAPE][1] = 0; // stopped at the mixer, and the message about it got lost
     await until(() => page[TAPE] === 0, 'stopped', 6000);
   });
+  await t.test('Play shows at once on both recorders, and never ends a recording', async () => {
+    for (const [id, state, rec] of [['usb', TAPE, 4], ['card', CARD, 3]]) {
+      get(state);
+      await until(() => page[state] === 0, 'stopped');
+      send({ play: [id, 'start', 0], t: stamp });
+      await until(() => desk[state][1] === 2 && page[state] === 2, `${id} plays`, 900); // this desk doesn't say so by itself
+      press(state, 0);
+      await until(() => desk[state][1] === 0, 'stopped again');
+      await sleep(700);
+      desk[state][1] = rec; // started at the desk, and the message about it got lost
+      send({ play: [id, 'start', 0], t: stamp });
+      await until(() => page[state] === rec, `${id} records`, 5000);
+      await sleep(200);
+      assert.equal(desk[state][1], rec);
+      desk[state][1] = 0;
+      await until(() => page[state] === 0, 'the end', 6000);
+    }
+  });
   await t.test('only a recording is played from the stick, and only if it is still that file', async () => {
     const file = '/-usb/dir/003/name';
     get('/-usb/path', '/-usb/dir/maxpos', file, '/-usb/dir/002/name');
@@ -175,6 +234,15 @@ test('screen and mixer stay in step', { timeout: 120000 }, async (t) => {
     send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
     await until(() => acted.length, 'the file');
     assert.deepEqual(acted.splice(0), [['recselect', 3]]);
+    mute = file; // no answer to the check, so nothing is played, but the next try works
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    await sleep(1100);
+    assert.deepEqual(acted, []);
+    mute = undefined;
+    await sleep(600);
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    await until(() => acted.length, 'the file at the second try');
+    acted.length = 0;
     [FILES[1], FILES[2]] = ['Candy.wav', 'Main.scn']; layFiles(); // somebody changed the stick, and nobody told us
     send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
     await until(() => page[file] === 'Main.scn', 'the new name');
@@ -219,6 +287,15 @@ test('screen and mixer stay in step', { timeout: 120000 }, async (t) => {
     send({ snippet: [5, 'Mutes', 128, -2147483647, 0, 64], t: stamp });
     await until(() => page[`${SNIPPET}/name`] === 'Mutes' && page[`${SNIPPET}/hasdata`] === 1 && page[`${SNIPPET}/channels`] === -2147483647, 'the snippet');
     assert.deepEqual(BITS.map((k) => desk[`${SNIPPET}/${k}`][1]), [128, -2147483647, 0, 64]);
+  });
+  await t.test('a snippet is not saved if the mixer didn’t get what it should hold', async () => {
+    [show, deaf] = [undefined, `${SNIPPET}/eventtyp`];
+    send({ snippet: [5, 'Wrong', 1, 1, 0, 64], t: stamp });
+    await until(() => show, 'the refusal');
+    assert.deepEqual([show, desk[`${SNIPPET}/name`][1]], [{ done: 'save', ok: false }, 'Mutes']);
+    deaf = undefined;
+    send({ snippet: [5, 'Right', 1, 1, 0, 64], t: stamp }); // at once again
+    await until(() => desk[`${SNIPPET}/name`][1] === 'Right' && desk[`${SNIPPET}/eventtyp`][1] === 1, 'the snippet');
   });
   await t.test('a cue added before another one moves it, and old positions are refused', async () => {
     send({ add: [150, 'Between'], t: stamp });

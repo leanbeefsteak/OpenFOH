@@ -80,6 +80,8 @@ enum Kind {
     Link,
 }
 
+/// The names of the mute groups. Only to look at.
+const MUTE_NAME: &str = "/config/mutename/";
 const OFF: i32 = -32768;
 const LONGEST_LINE: usize = 4096;
 /// This long after our own change, only the read-back decides whether two halves are still the same: they can be reported one at a time.
@@ -149,7 +151,7 @@ fn spots(z: Size) -> HashMap<String, Spot> {
         ("mono", mono, mono_at, usize::from(cl || tf), 1),
         ("dca", "DCA", 0, z.dcas, 1),
     ];
-    let mut solo = 0;
+    let (mut solo, all_solos) = (0, strips.iter().map(|s| s.3).sum::<usize>());
     for (page, desk, first, count, halves) in strips {
         let input = matches!(page, "ch" | "auxin" | "fxrtn");
         let matrix_feed = !matches!(page, "mtx" | "dca") && !(tf && input);
@@ -159,6 +161,9 @@ fn spots(z: Size) -> HashMap<String, Spot> {
             if !tf {
                 solo += 1;
                 put(format!("/-stat/solosw/{solo:02}"), format!("Cue/{desk}/On"), x, 0, halves, Kind::Switch);
+                if z.series == Series::Dm && z.monitors == 2 {
+                    put(format!("/-stat/solosw/{}", all_solos + solo), format!("Cue/{desk}/On"), x, 1, halves, Kind::Switch); // cue B, counted on after all of cue A
+                }
             }
             put(format!("{at}/{mix}fader"), format!("{desk}/Fader/Level"), x, 0, halves, Kind::Level);
             put(format!("{at}/{mix}on"), format!("{desk}/Fader/On"), x, 0, halves, Kind::Switch);
@@ -242,6 +247,9 @@ fn spots(z: Size) -> HashMap<String, Spot> {
     }
     for i in 0..z.mutes {
         put(format!("/config/mute/{}", i + 1), if cl || tf { "MuteMaster/On" } else { "MuteGrpCtrl/On" }.into(), i, 0, 1, Kind::Switch);
+        if cl || tf {
+            put(format!("{MUTE_NAME}{}", i + 1), "MuteMaster/Label/Name".into(), i, 0, 1, Kind::Name);
+        }
     }
     for i in 0..z.monitors {
         let at = format!("/config/monitor/{}", i + 1);
@@ -530,7 +538,7 @@ impl Desk for Yamaha {
         Some(events)
     }
     fn writable(&self, addr: &str) -> bool {
-        self.spots.get(addr).is_some_and(|s| s.kind != Kind::Link)
+        !addr.starts_with(MUTE_NAME) && self.spots.get(addr).is_some_and(|s| s.kind != Kind::Link)
     }
     fn readable(&self, addr: &str) -> bool {
         self.spots.contains_key(addr)
@@ -569,7 +577,7 @@ impl Desk for Yamaha {
             Series::Tf => whole(1.0, 100.0)?, // the same may be true here
             Series::Dm => format!("ssrecallt_ex {list} \"{:.2}\"\n", Some(n).filter(|n| (1.0..=499.99).contains(n))?),
         };
-        Some(Order { first: vec![], send: vec![line.into_bytes()], only_if: None, then: Then::Reload { hold: true } })
+        Some(Order { first: vec![], send: vec![line.into_bytes()], only_if: vec![], then: Then::Reload { hold: true } })
     }
     fn is_link(&self, addr: &str) -> bool {
         self.spots.get(addr).is_some_and(|s| s.kind == Kind::Link)
@@ -616,6 +624,29 @@ mod tests {
             assert_eq!(said(&mut d, &format!("OK devinfo productname \"{says}\"")), [Event::Who { name: model.into(), model: model.into() }], "{says}");
             assert!(d.readable(&format!("/ch/{inputs}/mix/{mixes}/on")) && !d.readable(&format!("/ch/{}/mix/on", inputs + 1)) && !d.readable(&format!("/ch/01/mix/{}/on", mixes + 1)), "{says}");
         }
+    }
+
+    #[test]
+    fn only_the_dm7_has_a_second_cue() {
+        // 72 inputs, 48 mixes, 12 matrices, 2 stereos and 24 DCAs.
+        let d = desk("DM7 Compact");
+        for (n, line) in [(1, "Cue/InCh/On 0 0 1"), (158, "Cue/DCA/On 23 0 1"), (159, "Cue/InCh/On 0 1 1"), (158 + 73, "Cue/Mix/On 0 1 1"), (316, "Cue/DCA/On 23 1 1")] {
+            assert_eq!(sent(&d, &format!("/-stat/solosw/{n:02}"), Val::Int(1)), format!("set MIXER:Current/{line}\n"));
+        }
+        assert_eq!(sent(&d, &format!("/-stat/solosw/{}", 158 + 133), Val::Int(1)).lines().next(), Some("set MIXER:Current/Cue/St/On 0 1 1"));
+        // 60 inputs, 24 mixes, 12 matrices, 2 stereos and 12 DCAs.
+        assert!(!d.readable("/-stat/solosw/317") && desk("DM5").readable("/-stat/solosw/110") && !desk("DM5").readable("/-stat/solosw/111"));
+    }
+
+    #[test]
+    fn the_name_of_a_mute_group_can_only_be_read() {
+        for (model, last) in [("CL5", 8), ("TF1", 6)] {
+            let mut d = desk(model);
+            let a = format!("/config/mutename/{last}");
+            assert!(d.readable(&a) && !d.writable(&a) && !d.readable(&format!("/config/mutename/{}", last + 1)));
+            assert_eq!(said(&mut d, &format!("OK get MIXER:Current/MuteMaster/Label/Name {} 0 \"Drums\"", last - 1)), value_of(&a, Val::Text("Drums".into())));
+        }
+        assert!(!desk("DM7").readable("/config/mutename/1")); // nobody has written down where those are
     }
 
     #[test]

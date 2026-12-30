@@ -96,6 +96,10 @@ pub trait Desk: Send {
     fn also_changes(&self, _changed: &str, _other: &str) -> bool {
         false
     }
+    /// This setting is reached through others, starting with what this gives. While those are being read again it may belong to something else, so it isn't changed.
+    fn decided_by(&self, _addr: &str) -> Option<&'static str> {
+        None
+    }
     /// Settings starting with this mean something else once `changed` changes: the controls of a newly loaded effect.
     fn replaces(&self, changed: &str) -> Option<String> {
         changed.strip_suffix("/type").filter(|a| a.starts_with("/fx/")).map(|slot| format!("{slot}/par/"))
@@ -161,8 +165,8 @@ pub struct Order {
     /// Sent before `only_if` is asked, for desks that are told in two messages what to do. If it isn't so afterwards, the browser hears that it failed.
     pub first: Vec<Vec<u8>>,
     pub send: Vec<Vec<u8>>,
-    /// Only send it if this address still has this value on the mixer.
-    pub only_if: Option<(String, Value)>,
+    /// Only send it if these addresses still have these values on the mixer.
+    pub only_if: Vec<(String, Value)>,
     pub then: Then,
 }
 #[derive(Debug, PartialEq)]
@@ -172,6 +176,8 @@ pub enum Then {
     ReadAgain(Vec<String>),
     /// The items of `Desk::list` move.
     ListMoves,
+    /// The rest only goes out once the mixer says that these addresses have these values. A message can get lost, and the next one must not act without it.
+    Confirm { only_if: Vec<(String, Value)>, send: Vec<Vec<u8>> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -255,10 +261,29 @@ pub fn pair_of(a: &str) -> Option<String> {
     Some(p.join("/"))
 }
 
+/// How the addresses of the two strips start that this switch links: /config/buslink/1-2 gives /bus/1/ and /bus/01/, because the X Air writes the first and the X32 the second.
+pub fn linked_strips(link: &str) -> Vec<String> {
+    let Some((kind, pair)) = link.strip_prefix("/config/").and_then(|l| l.split_once("link/")) else { return vec![] };
+    let kind = match kind {
+        "aux" => "auxin",
+        "fx" => "fxrtn",
+        k => k,
+    };
+    pair.split('-').flat_map(|n| [format!("/{kind}/{n}/"), format!("/{kind}/{n:0>2}/")]).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_link_is_between_two_strips() {
+        assert_eq!(linked_strips("/config/buslink/1-2"), ["/bus/1/", "/bus/01/", "/bus/2/", "/bus/02/"]);
+        assert_eq!(linked_strips("/config/auxlink/7-8")[1], "/auxin/07/");
+        assert_eq!(linked_strips("/config/fxlink/1-2")[1], "/fxrtn/01/");
+        assert!(linked_strips("/config/linkcfg/eq").is_empty() && linked_strips("/ch/03/config/amp").is_empty());
+    }
 
     #[test]
     fn families_have_their_own_name_and_port() {

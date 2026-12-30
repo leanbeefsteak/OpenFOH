@@ -39,6 +39,8 @@ export let FAMILY = '';
 export let CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL;
 /** Longest strip name, and how many solo switches, mute groups and effect slots there are. TALKS: the talkback buttons, one letter each. */
 export let NAMES, SOLOS, MUTES, RACKS, TALKS;
+/** CUEB: how far on the solo numbers of a second cue are, if there is one. muteNameAt: where the name of a mute group is. LINKPARTS: switches for what linked pairs share. */
+export let CUEB, muteNameAt, LINKPARTS;
 /** The layers beside the faders { name: strips }, and the groups on the Meters page [[name, strips]]. */
 export let LAYERS, LEVELS;
 /** Is there a name or a colour to show and change? Has it a pan? */
@@ -52,6 +54,8 @@ export let meterOf, gateMeterOf, compMeterOf;
 export let fxMeter;
 /** The meter set with the spectrum analyser, and one that holds gain reduction as dB. */
 export let SPECTRUM, REDUCTIONS;
+/** Where the level of the monitor output is: [set, index, index of the right side]. */
+export let MONITORMETER;
 /** What to write where to point the analyser at a strip (strip, after EQ): the first address says which strip it listens to. And that strip's name. */
 export let rtaAt, rtaName;
 
@@ -119,8 +123,8 @@ const no = () => false, none = () => undefined, empty = () => [];
 /** What a mixer is taken to have when its tables don't say: nothing. */
 const NOTHING = {
   AUX: [], FXR: [], BUS: [], FXS: [], MTX: [], DCA: [], MONO: undefined, SOLOS: 0, MUTES: 0, RACKS: 0, TALKS: '', LEVELS: [], hasName: no, hasColour: no, hasPan: no, labelFixed: no,
-  COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White', 'Off inverted', 'Red inverted', 'Green inverted', 'Yellow inverted', 'Blue inverted', 'Magenta inverted', 'Cyan inverted', 'White inverted'],
-  meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, rtaAt: empty, rtaName: () => 'another source', linkOf: none,
+  COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White'],
+  meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, MONITORMETER: undefined, CUEB: 0, muteNameAt: none, LINKPARTS: [], rtaAt: empty, rtaName: () => 'another source', linkOf: none,
   inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, hasPad: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
   filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, EQBYPASS: false, EQSWITCH: true,
   TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
@@ -136,7 +140,7 @@ export function use(family, model = '') {
   FAMILY = family;
   ({
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed,
-    meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, rtaAt, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
+    meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, MONITORMETER, CUEB, muteNameAt, LINKPARTS, rtaAt, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
     filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
     pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, TEMPO, start,
   } = { ...NOTHING, ...tables });

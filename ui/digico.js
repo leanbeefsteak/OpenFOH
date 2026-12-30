@@ -21,7 +21,7 @@ function tablesFor(inputs, auxes, groups, matrices, controls) {
     MAIN: GRP[0] ?? CH[0], // the desk has no main of its own, and group 1 is often used as one
     LAYERS: { ...layers(CH, 'Ch'), ...layers(BUS, 'Aux'), ...layers(GRP, 'Group'), ...layers(MTX, 'Matrix'), ...layers(DCA, 'CG') },
     hasName: () => true, hasPan: (s) => s.type === 'ch',
-    TARGETS: BUS, targetsOf: (s) => (s.type === 'ch' && auxes ? BUS : undefined),
+    TARGETS: BUS, targetsOf: (s) => (['ch', 'grp'].includes(s.type) && auxes ? BUS : undefined),
     sendOf: (s, t) => { const at = `${s.base}/mix/${nn(t.n)}`; return { level: `${at}/level`, on: `${at}/on`, pan: [`${at}/pan`, t.short] }; },
     /** Inputs and sends down, everything after them at 0 dB. */
     start(a) {

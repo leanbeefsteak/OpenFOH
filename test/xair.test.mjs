@@ -28,7 +28,8 @@ function everything() {
     add('', [[`/-stat/solosw/${S.nn(s.solo)}`, '', S.toggle()]]);
   }
   add('', [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SOLO]);
-  for (const r of S.RECORDERS) add('', [[r.state, '', S.pick(...r.states)], [r.ready[0], '', S.toggle()], [r.time, '', S.toggle()], [r.details[0], '', S.text]]);
+  for (const r of S.RECORDERS) add('', [[r.state, '', S.pick(...r.states)], [r.ready[0], '', S.toggle()], [r.time, '', S.toggle()], [r.left, '', S.toggle()], [r.details[0], '', S.text], ...r.settings, [r.folder.count, '', S.toggle()], [r.folder.path, '', S.text], [r.folder.at(200), '', S.text], [r.folder.type(200), '', S.toggle()]]);
+  add('', S.LINKPARTS);
   for (let n = 1; n <= S.MUTES; n++) add('', [[`/config/mute/${n}`, '', S.toggle()]]);
   return out;
 }
@@ -75,9 +76,9 @@ for (const model of ['XR12', 'XR16', 'XR18', 'MR12']) {
     const check = (a, spec) => {
       const v = get(a);
       assert.ok(spec.kind === 'text' ? v === '' : spec.kind === 'num' ? v >= 0 && v <= 1 : Number.isInteger(v) && v >= 0 && v < (spec.names?.length ?? 2), `${a} = ${v}`);
-      if (/mix\/|\/eq\/|geq|insrc|rtn(src|sw|trim)|routing|^\/dca/.test(a) && desk[a].t !== 's') assert.ok(Math.abs(v - desk[a].v) < 0.02, `${a} = ${v}, on the mixer ${desk[a].v}`);
+      if (/linkcfg|mix\/|\/eq\/|geq|gate|dyn|color|insrc|rtn(src|sw|trim)|routing|^\/dca|solo\/(level|source)/.test(a) && desk[a].t !== 's') assert.ok(Math.abs(v - desk[a].v) < 0.02, `${a} = ${v}, on the mixer ${desk[a].v}`);
     };
-    for (const [a, spec] of everything().filter(([a]) => !/^\/-stat\/(tape|usb)/.test(a))) check(a, spec);
+    for (const [a, spec] of everything().filter(([a]) => !/^\/-stat\/(tape|usb)|playnext/.test(a))) check(a, spec);
     for (let n = 1; n <= S.RACKS; n++) S.effectsFor(n).forEach((c, i) => { set.set(`/fx/${n}/type`, i); S.EFFECTS[c][1].forEach(([, spec], k) => check(`/fx/${n}/par/${S.nn(k + 1)}`, spec)); });
     assert.equal(S.HEADAMP.gain[1].to(get('/headamp/01/gain')), -12); // preamps start turned down
   });
@@ -110,11 +111,11 @@ test('X Air effects have the controls the mixer has, in the same order', () => {
 
 test('X Air meters: each strip has its own place in the right set', () => {
   S.use('xair', 'XR18');
-  const size = { 1: 40, 3: 56, 6: 39 }, used = {};
+  const size = { 1: 40, 3: 56, 6: 39, 8: 4 }, used = {};
   const take = (m) => { if (m) for (const i of m.slice(1)) { assert.ok(i < size[m[0]], `${m}`); assert.ok(!(used[m[0]] ??= new Set()).has(i), `${m} used twice`); used[m[0]].add(i); } };
   for (const s of S.ALL) { take(S.meterOf(s)); take(S.gateMeterOf(s)); take(S.compMeterOf(s)); }
   for (let n = 1; n <= 4; n++) for (const end of [0, 2]) for (const side of [0, 1]) take(S.fxMeter(n, end, side));
-  assert.deepEqual([used[1].size, used[6].size], [38, 39]);
+  assert.deepEqual([used[1].size, used[6].size, used[8].size], [38, 39, 4]);
   const set = (id, ...db) => { const b = Buffer.alloc(4 + db.length * 2); b[0] = id; b[1] = 1; db.forEach((d, i) => b.writeInt16LE(d * 256, 4 + i * 2)); return Uint8Array.from(b).buffer; };
   const near = (id, db, want) => S.levels(set(id, ...db)).forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-3, `${id}: ${v}`));
   near(1, [0, -20, -6], [1, 0.1, 0.501]);

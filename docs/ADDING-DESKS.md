@@ -75,6 +75,7 @@ Addresses are the X32's names, for example `/ch/01/mix/fader`. Values are a whol
 | `write`, `decode` | From an address and value to bytes, and from bytes to events. On TCP a message can arrive in pieces: keep the rest in the struct |
 | `writable`, `readable` | The allowed settings |
 | `also_changes`, `replaces`, `is_link` | What the mixer changes by itself after a change, so it is read again |
+| `decided_by` | Settings that are reached through others, such as a preamp through the routing. They can't be changed while those are being read again |
 | `order`, `list`, `list_item` | Scenes or snapshots, if it has them. Everything in the message must be checked. If the desk is first told a number and then to go, put the number in `first` and what must be read back in `only_if`, as in `wing.rs` |
 | `meter_port`, `ask_meters`, `meters` | Only if meters are asked for over a TCP connection of their own and come by UDP, as on the WING |
 

@@ -56,7 +56,7 @@ function tablesFor(model) {
   const sceneNote = big ? ' Numbers can have two decimals, such as 4.50.' : dm3 ? '' : ' Scene 0 can only be loaded at the desk, because it can hold the factory settings and reset the whole mix.';
 
   return {
-    NAMES: tf ? 64 : 8, SOLOS: solos, MUTES: mutes,
+    NAMES: tf ? 64 : 8, SOLOS: monitors > 1 ? 2 * solos : solos, CUEB: monitors > 1 ? solos : 0, MUTES: mutes, muteNameAt: clql || tf ? (i) => `/config/mutename/${i}` : () => undefined,
     SNAPSHOTS: { load: { ...scenes, ...(!clql && { lists: ['A', 'B'] }) }, note: `The names of the scenes aren’t shown here.${sceneNote}` },
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, ALL, TARGETS,
     LAYERS: dm3 ? { 'Ch 1–16': CH, 'Stereo/FX': [...AUX, ...FXR], 'Mix/Mtx': [...BUS, ...MTX], Main: MAINS }
@@ -66,7 +66,8 @@ function tablesFor(model) {
       const set = (clql ? { bus: 4, mtx: 5 } : { ch: 1, auxin: 2, fxrtn: 3, bus: 4, mtx: 5, main: 6, mono: 7 })[s.type], i = s.base.split('/')[2] - 1;
       return set && ([1, 4, 5, 7].includes(set) ? [set, i] : [set, i * 2, i * 2 + 1]); // stereo strips have two
     },
-    hasName: (s) => s.type !== 'fxsend', hasColour: (s) => s.type !== 'fxsend', hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
+    hasName: (s) => s.type !== 'fxsend', hasColour: (s) => s.type !== 'fxsend', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Cyan', ...(big ? ['White'] : [])],
+    linkedAt: (s) => ((dm3 || big) && s.type === 'ch' ? `${s.base}/link` : undefined), hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
 
     // All but the DM3 and TF have a gain per channel, whichever socket it plays, and don't say anything about 48 V.
     inputOf: (s) => (hasAmp(s) ? { source: [], pre: big ? [['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')]] : [] } : undefined),
@@ -91,6 +92,7 @@ function tablesFor(model) {
     SOLO: dm3 ? [] : range(monitors, (i) => { const cue = monitors > 1 ? `Cue ${'AB'[i - 1]}` : 'Cue'; return [[`/config/cue/${i}/on`, `${cue} out`, toggle()], [`/config/cue/${i}/level`, `${cue} level`, level]]; }).flat(),
 
     start(a) {
+      if (a.startsWith('/config/mutename/')) return '';
       // Yamaha doesn't list where the bands start. These only spread them out for offline mode.
       const band = /^\/(\w+)\/\d+\/eq\/(\d)\/\w+$/.exec(a), hz = band?.[1] === 'ch' ? [125, 1000, 4000, 10000] : [63, 125, 250, 500, 1000, 2000, 4000, 10000];
       if (band) return { f: EQ.f.from(hz[band[2] - 1]), g: 0.5, q: EQ.q.from(1.4) }[a.split('/').at(-1)] ?? 0;

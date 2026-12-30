@@ -19,7 +19,9 @@ for (const [model, layers] of [['DM3', 4], ['DM5', 7], ['DM5 Compact', 6], ['DM7
     assert.equal(S.MUTES, count(desk, 'MuteGrpCtrl/On'));
     for (const [s, kind] of [[S.CH[0], 'InCh'], [S.BUS[0], 'Mix'], [S.MTX[0], 'Mtrx']]) assert.equal(S.eqBands(s) * count(desk, `${kind}/Fader/On`), count(desk, `${kind}/PEQ/Band/Freq`));
     assert.deepEqual(S.ALL.map((s) => s.solo), S.ALL.map((_, i) => i + 1));
-    assert.equal(S.SOLOS, S.ALL.length);
+    // Only the DM7 has a cue B, and its switches come after all of cue A.
+    assert.deepEqual([S.SOLOS, S.CUEB], model.startsWith('DM7') ? [2 * S.ALL.length, S.ALL.length] : [S.ALL.length, 0]);
+    assert.equal(S.muteNameAt(1), undefined);
     for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo)]) assert.equal(new Set(list).size, list.length);
     assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
     assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL)); // every strip can be reached
@@ -47,7 +49,7 @@ for (const [model, layers] of [['CL1', 7], ['CL3', 8], ['CL5', 8], ['QL1', 7], [
     for (const [type, kind] of [['ch', 'InCh'], ['auxin', 'StInCh'], ...(tf ? [['fxrtn', 'FxRtnCh'], ['mono', 'Mono']] : [['mono', 'St']]), ['bus', 'Mix'], ['main', 'St']]) assert.equal(S.targetsOf(S.ALL.find((s) => s.type === type)).length, sends(kind, ['ToMix', 'ToMtrx', 'ToFx', 'ToMono']), kind);
     assert.ok(!S.targetsOf(S.MTX[0]) && !S.targetsOf(S.DCA[0]) && S.CH.every(S.canSend) && S.AUX.every(S.canSend));
     for (const [type, kind] of [['ch', 'InCh'], ['auxin', 'StInCh'], ['bus', 'Mix'], ['mtx', 'Mtrx'], ['main', 'St'], ['mono', 'St']]) assert.equal(S.groupsOf(S.ALL.find((s) => s.type === type)).dca, n(`${kind}/DCA/Assign`) / n(`${kind}/Fader/Level`), kind);
-    assert.deepEqual([S.MUTES, S.SOLOS], [n('MuteMaster/On'), tf ? 0 : S.ALL.length]);
+    assert.deepEqual([S.MUTES, S.SOLOS, S.CUEB, S.start(S.muteNameAt(1))], [n('MuteMaster/On'), tf ? 0 : S.ALL.length, 0, '']);
     assert.ok(S.ALL.every((s, i) => s.solo === (tf ? undefined : i + 1)));
     for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo), S.CH.slice(0, 1).flatMap((s) => S.TARGETS.map((t) => S.sendOf(s, t).level))]) assert.equal(new Set(list).size, list.length);
     assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());

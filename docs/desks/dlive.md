@@ -84,7 +84,7 @@ Not clear in D, so **guesses**:
 - **Low cut frequency**: we use the printed formula, which goes from 20 Hz to 10 kHz. It looks wrong: 41314 is what the formula gives for 2 kHz before taking off 10699, while in the EQ's formula that number is a difference. If the desk really goes from 20 Hz to 2 kHz, our frequencies are shown too high, though the control sits in the right place. **Guess**, and easy to check.
 - **EQ width**: 25 steps from 1.5 to 1/9, taken as octaves (**guess** on the unit).
 - **EQ types**: band 1 bell, low shelf, high pass (0, 1, 4). Band 4 bell, high shelf, low pass (0, 2, 3). Bands 2 and 3 have none. The document counts bands from 0.
-- **Colours**: off, red, green, yellow, blue, purple, light blue, white, in the same order as on the page. The page also offers eight inverted ones. Those become the plain ones.
+- **Colours**: off, red, green, yellow, blue, purple, light blue, white, in the same order as on the page.
 - **Names**: up to 8 characters. That is **confirmed** for the Avantis (A) and a **guess** here. The list of characters lacks `$ : ; ^` and two more, so those are left out.
 
 ## What can be sent where

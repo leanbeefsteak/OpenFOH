@@ -49,8 +49,8 @@ impl Desk for X32 {
         let done = |name| Event::Done(name, matches!(msg.args.last(), Some(OscType::Int(1))));
         Some(match msg.addr.as_str() {
             "/xinfo" => vec![osc::who(&msg)],
-            "/-show/prepos/current" => vec![Event::Reload { hold: false }], // probably a scene recall
-            "/load" => vec![Event::Reload { hold: false }, done("load")], // a slow load may have changed things after the first re-read
+            "/-show/prepos/current" => vec![Event::Reload { hold: true }], // probably a scene recall
+            "/load" => vec![Event::Reload { hold: true }, done("load")], // a slow load may have changed things after the first re-read
             "/save" => vec![done("save")],
             "/copy" => vec![done("copy")],
             "/add" => vec![done("add")],
@@ -94,34 +94,37 @@ impl Desk for X32 {
         }
         (changed.ends_with("/config/source") || changed.starts_with("/config/routing/") || changed.starts_with("/config/userrout/in/")) && other.starts_with("/-ha/")
     }
+    fn decided_by(&self, a: &str) -> Option<&'static str> {
+        a.starts_with("/headamp/").then_some("/-ha/")
+    }
     fn order(&self, v: &Value) -> Option<Order> {
         if let Some((addr, arg, only_if)) = play_message(&v["play"]) {
-            return Some(Order { first: vec![], send: vec![osc::message(addr, vec![OscType::Int(arg)])], only_if, then: Then::ReadAgain(CARD_AT.map(String::from).to_vec()) });
+            return Some(Order { first: vec![], send: vec![osc::message(addr, vec![OscType::Int(arg)])], only_if: only_if.into_iter().collect(), then: Then::ReadAgain(CARD_AT.map(String::from).to_vec()) });
         }
         if let Some((from, slot, to)) = preset_copy(&v["copy"]) {
             let send = vec![osc::message("/copy", vec![osc::text(slot.0), OscType::Int(from), OscType::Int(to)])];
             let at = |n| format!("/-libs/{}/{n:03}", slot.1);
             // Also the place before it: if the mixer counts from 1 after all, the copy is there, and the page must show it.
             let again = [to, to + 1].into_iter().filter(|n| *n > 0).flat_map(|n| [format!("{}/name", at(n)), format!("{}/hasdata", at(n))]).collect();
-            return Some(Order { first: vec![], send, only_if: Some((format!("{}/hasdata", at(to + 1)), Value::from(0))), then: Then::ReadAgain(again) });
+            return Some(Order { first: vec![], send, only_if: vec![(format!("{}/hasdata", at(to + 1)), Value::from(0))], then: Then::ReadAgain(again) });
         }
         if let Some((addr, args)) = recall_message(&v["recall"]) {
-            let only_if = (addr == GO_CUE).then(|| cue_check(v["recall"][1].as_i64(), &v["numb"]));
+            let only_if = (addr == GO_CUE).then(|| cue_check(v["recall"][1].as_i64(), &v["numb"])).into_iter().collect();
             return Some(Order { first: vec![], send: vec![osc::message(addr, args)], only_if, then: Then::Reload { hold: false } });
         }
         let Edit { addr, kind, n, args, filters } = edit_message(v)?;
         let slot = format!("/-show/showfile/{kind}/{n:03}");
-        let mut send: Vec<_> = FILTERS.iter().zip(filters).map(|(k, bits)| osc::message(&format!("{slot}/{k}"), vec![OscType::Int(bits)])).collect();
-        send.push(osc::message(addr, args));
+        // Only saved once the mixer has all of them, or the snippet would hold what the slot held before.
+        let filters: Vec<_> = FILTERS.iter().zip(filters).map(|(k, bits)| (format!("{slot}/{k}"), bits)).collect();
         let fields: &[&str] = match kind {
             "scene" => &["name", "notes", "hasdata"],
             "snippet" => &["name", "hasdata", "eventtyp", "channels", "auxbuses", "maingrps"],
             _ => &["name"],
         };
         Some(Order {
-            first: vec![],
-            send,
-            only_if: (kind == "cue" && addr != "/add").then(|| cue_check(Some(n.into()), &v["numb"])),
+            first: filters.iter().map(|(a, bits)| osc::message(a, vec![OscType::Int(*bits)])).collect(),
+            send: vec![osc::message(addr, args)],
+            only_if: if kind == "cue" && addr != "/add" { vec![cue_check(Some(n.into()), &v["numb"])] } else { filters.into_iter().map(|(a, bits)| (a, Value::from(bits))).collect() },
             then: if kind == "cue" && addr != "/rename" { Then::ListMoves } else { Then::ReadAgain(fields.iter().map(|k| format!("{slot}/{k}")).collect()) },
         })
     }
@@ -144,12 +147,16 @@ fn cue_check(n: Option<i64>, numb: &Value) -> (String, Value) {
     (format!("{CUES}{:03}/numb", n.unwrap_or(-1)), numb.clone())
 }
 
-/// For the recorders: {"play": ["usb", "skip", 1]} or -1, {"play": ["usb", "file", 6, "Candy.wav"]}, {"play": ["card", "session", 2]}, {"play": ["card", "marker", 3]} and {"play": ["card", "mark"]}, which sets a marker.
+/// For the recorders: {"play": ["usb", "start", 0]} or "card" plays if the state is still 0 (or 1, paused), so that it never ends a recording. {"play": ["usb", "skip", 1]} or -1, {"play": ["usb", "file", 6, "Candy.wav"]}, {"play": ["card", "session", 2]}, {"play": ["card", "marker", 3]} and {"play": ["card", "mark"]}, which sets a marker.
 /// Choosing a file on the stick also does what the file is for, so a scene would load. That is why it must be a recording, and still be the one the person saw.
 fn play_message(v: &Value) -> Option<(&'static str, i32, Option<(String, Value)>)> {
     let n = v[2].as_i64().and_then(|n| i32::try_from(n).ok());
     let upto = |most| n.filter(|n| (1..=most).contains(n));
     match (v[0].as_str()?, v[1].as_str()?) {
+        (id @ ("usb" | "card"), "start") => {
+            let (at, seen) = (if id == "usb" { osc::TAPE } else { CARD }, n.filter(|n| [0, 1].contains(n))?);
+            Some((at, 2, Some((at.into(), seen.into()))))
+        }
         ("usb", "skip") => Some(("/-action/playtrack", n.filter(|n| [-1, 1].contains(n))?, None)),
         ("usb", "file") => {
             let (n, name) = (upto(999)?, v[3].as_str().filter(|s| s.to_ascii_lowercase().ends_with(".wav"))?);
@@ -298,6 +305,9 @@ mod tests {
     #[test]
     fn a_file_is_only_played_if_it_is_a_recording_and_still_the_same_one() {
         let play = |v: Value| play_message(&v);
+        assert_eq!(play(json!(["usb", "start", 1])), Some((osc::TAPE, 2, Some((osc::TAPE.into(), json!(1))))));
+        assert_eq!(play(json!(["card", "start", 0])), Some((CARD, 2, Some((CARD.into(), json!(0))))));
+        assert!(play(json!(["usb", "start", 4])).is_none() && play(json!(["card", "start", 3])).is_none() && play(json!(["usb", "start"])).is_none());
         assert_eq!(play(json!(["usb", "file", 6, "Candy.WAV"])), Some(("/-action/recselect", 6, Some(("/-usb/dir/006/name".into(), json!("Candy.WAV"))))));
         assert_eq!((play(json!(["usb", "skip", -1])), play(json!(["card", "session", 100])), play(json!(["card", "mark"]))), (Some(("/-action/playtrack", -1, None)), Some(("/-action/selsession", 100, None)), Some(("/-action/addmarker", 1, None))));
         for bad in [
@@ -311,7 +321,7 @@ mod tests {
     #[test]
     fn a_preset_is_only_copied_to_a_free_place() {
         let order = X32.order(&json!({"copy": ["fx", 5, 7]})).unwrap();
-        assert_eq!((order.only_if, osc::parse(&order.send[0]).unwrap().args), (Some(("/-libs/fx/007/hasdata".into(), json!(0))), vec![OscType::String("libfx".into()), OscType::Int(4), OscType::Int(6)]));
+        assert_eq!((order.only_if, osc::parse(&order.send[0]).unwrap().args), (vec![("/-libs/fx/007/hasdata".into(), json!(0))], vec![OscType::String("libfx".into()), OscType::Int(4), OscType::Int(6)]));
         for bad in [json!(["ch", 5, 5]), json!(["ch", 0, 5]), json!(["ch", 5, 101]), json!(["mon", 1, 2]), json!(["ch", 1])] {
             assert!(X32.order(&json!({"copy": bad})).is_none(), "{bad}");
         }
@@ -332,17 +342,19 @@ mod tests {
     #[test]
     fn cues_are_checked_before_they_are_used() {
         let check = |v: Value| X32.order(&v).unwrap().only_if;
-        let third = Some((format!("{CUES}003/numb"), json!(210)));
+        let third = vec![(format!("{CUES}003/numb"), json!(210))];
         assert_eq!(check(json!({"recall": ["cue", 3], "numb": 210})), third);
         assert_eq!(check(json!({"delete": ["cue", 3], "numb": 210})), third);
         assert_eq!(check(json!({"rename": ["cue", 3, "a", ""], "numb": 210})), third);
-        assert_eq!(check(json!({"delete": ["cue", 3]})), Some((format!("{CUES}003/numb"), Value::Null))); // never matches
+        assert_eq!(check(json!({"delete": ["cue", 3]})), vec![(format!("{CUES}003/numb"), Value::Null)]); // never matches
         for v in [json!({"recall": ["scene", 3]}), json!({"add": [210, "a"]}), json!({"delete": ["scene", 3]})] {
-            assert_eq!(check(v), None);
+            assert_eq!(check(v), []);
         }
         assert_eq!(X32.list_item("/-show/showfile/cue/012/scene").as_deref(), Some("/-show/showfile/cue/012/numb"));
         // What a snippet holds has to arrive before the order to save it.
-        assert_eq!(X32.order(&json!({"snippet": [5, "Solo", 132, 1, 0, 0]})).unwrap().send.len(), 5);
+        let snippet = X32.order(&json!({"snippet": [5, "Solo", 132, 1, 0, 0]})).unwrap();
+        assert_eq!((snippet.first.len(), snippet.send.len(), snippet.only_if.len()), (4, 1, 4));
+        assert_eq!(snippet.only_if[0], ("/-show/showfile/snippet/005/eventtyp".into(), json!(132)));
     }
 
     #[test]

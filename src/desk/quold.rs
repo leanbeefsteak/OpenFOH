@@ -251,7 +251,7 @@ impl Desk for Quold {
         self.model?;
         let n = a.get(1)?.as_u64().filter(|n| a[0] == "load" && (1..=100).contains(n))? as u8 - 1;
         let [control, program] = [0xb0 | self.channel, 0xc0 | self.channel];
-        Some(Order { first: vec![], send: vec![vec![control, 0, 0, control, 0x20, 0, program, n]], only_if: None, then: Then::Reload { hold: true } })
+        Some(Order { first: vec![], send: vec![vec![control, 0, 0, control, 0x20, 0, program, n]], only_if: vec![], then: Then::Reload { hold: true } })
     }
     /// Not links, but the same holds: another preamp, or levels that a group only has in mix mode. So everything is read again.
     fn is_link(&self, addr: &str) -> bool {

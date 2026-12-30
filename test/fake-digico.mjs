@@ -19,6 +19,7 @@ function settings({ inputs, auxes, groups, matrices, controls }) {
   for (const [kind, n, name] of [['Aux_Outputs', auxes, 'Aux'], ['Group_Outputs', groups, 'Grp'], ['Matrix_Outputs', matrices, 'Mtx']]) {
     for (const i of count(n)) put(`/${kind}/${i}`, { ...strip(), 'Buss_Trim/name': text(`${name} ${i}`) });
   }
+  for (const i of count(groups)) for (const a of count(auxes)) put(`/Group_Outputs/${i}/Aux_Send/${a}`, { send_level: f(-150, 10, -150), send_on: sw(1), send_pan: f(-1, 1, 0) });
   for (const i of count(controls)) put(`/Control_Groups/${i}`, { ...strip(), name: text(`CG ${i}`) });
   return d;
 }

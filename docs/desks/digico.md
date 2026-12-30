@@ -97,7 +97,7 @@ The number of channels and buses depends on the session. OpenFOH asks before any
 | Solo | the same with `solo` | 0 or 1 |
 | Name | `/Input_Channels/*/Channel_Input/name`. `Aux_Outputs`, `Group_Outputs` and `Matrix_Outputs` have `Buss_Trim/name`, `Control_Groups` just `name` | text |
 | Pan | `/Input_Channels/*/Panner/pan` | float, −1 to 1. That −1 is left is a **guess** |
-| Send to an aux | `/Input_Channels/*/Aux_Send/n/send_level`, `send_on`, `send_pan` | float, −150 to 10 dB, 0 or 1, −1 to 1 |
+| Send to an aux | `/Input_Channels/*/Aux_Send/n/send_level`, `send_on`, `send_pan`, and the same from `Group_Outputs` | float, −150 to 10 dB, 0 or 1, −1 to 1 |
 
 - The page's fader goes from +10 to −90 dB, and below that it is off. Off is sent as −150. That −150 is off is a **guess**.
 - Names are cut at 16 characters when they are typed here. The desk's own limit is **unknown**.
@@ -113,7 +113,8 @@ The number of channels and buses depends on the session. OpenFOH asks before any
 | Filters | `hi_filter` and `lo_filter`: it isn't said which one cuts the lows |
 | Snapshots | Loading goes by a number, and it isn't clear whether that is the place in the list or the number on the desk. One user is one off with macros (B20) |
 | Which groups a channel goes to | Marked "MAYBE?" in B |
-| Sends from groups and auxes, sends to a matrix, multis, pre or post | Possible later. The sources have addresses for most of it |
+| Pre or post | `send_pre-post` of a group's sends takes 0 to 2, and B doesn't say what they mean |
+| Sends to a matrix, sends from auxes, multis | B has `/Console/Matrix_Inputs/*/send_levels` "for selected items", without saying which those are. No sends from auxes were found, but the end of B's list wasn't read |
 | `hard_mute` on outputs | What sets it apart from `mute` isn't said |
 | 48 V, preamp gain | Dangerous on the wrong channel, and nothing here is checked yet |
 | Dynamics, graphic EQ, delay | Not in the first version |

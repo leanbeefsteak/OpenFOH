@@ -3,7 +3,8 @@
 use super::{Desk, Event, Order, Port, Then, Val, db_to_level, level_to_db, osc, plain_address};
 use rosc::{OscMessage, OscType};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 #[derive(Default)]
@@ -12,6 +13,8 @@ pub struct Wing {
     seen: HashMap<String, String>,
     /// Whose turn it is to be read again. Goes on with each answer to a probe, so a lost one skips nobody.
     turn: usize,
+    /// Addresses of models that were just changed from here. Until the desk says which one it has now, nobody knows what its controls are.
+    changing: RefCell<HashSet<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -629,19 +632,22 @@ impl Wing {
         let row = &TABLE.rows[*TABLE.page.get(page)?];
         Some(Hit { desk: row.desk.clone(), kind: &row.kind, model: row.model.as_ref() })
     }
+    fn model(&self, at: &str) -> Option<&String> {
+        self.seen.get(at).filter(|_| !self.changing.borrow().contains(at))
+    }
     /// Of the effect that is loaded in a rack.
     fn controls(&self, rack: impl std::fmt::Display) -> Option<&'static [(&'static str, Kind)]> {
-        let model = self.seen.get(&format!("/fx/{rack}/mdl"))?;
+        let model = self.model(&format!("/fx/{rack}/mdl"))?;
         EFFECTS.iter().find(|(code, _)| code.eq_ignore_ascii_case(model)).map(|(_, controls)| &controls[..])
     }
     /// Of another model than the usual ones, in a strip's gate, EQ or compressor, such as "/ch/1/gate".
     fn plugin(&self, node: &str) -> Option<&'static [(&'static str, Kind)]> {
-        let (model, part) = (self.seen.get(&format!("{node}/mdl"))?, node.rsplit('/').next()?);
+        let (model, part) = (self.model(&format!("{node}/mdl"))?, node.rsplit('/').next()?);
         let (from, code) = if part == "eq" { (&EFFECTS, model.clone()) } else { (&PLUGINS, format!("{part}/{model}")) };
         from.iter().find(|(c, _)| c.eq_ignore_ascii_case(&code)).map(|(_, controls)| &controls[..])
     }
     fn fits(&self, model: Option<&(String, &'static [&'static str])>) -> bool {
-        model.is_none_or(|(at, names)| self.seen.get(at).is_some_and(|m| names.iter().any(|n| n.eq_ignore_ascii_case(m))))
+        model.is_none_or(|(at, names)| self.model(at).is_some_and(|m| names.iter().any(|n| n.eq_ignore_ascii_case(m))))
     }
     fn is(&self, addr: &str, value: &str) -> bool {
         self.seen.get(addr).is_some_and(|v| v.eq_ignore_ascii_case(value))
@@ -697,6 +703,7 @@ impl Wing {
     }
     /// True if everything has to be read again: another scene, or another model, whose controls have the same names but mean something else.
     fn keep(&mut self, addr: &str, text: &str) -> bool {
+        self.changing.get_mut().remove(addr);
         self.seen.insert(addr.into(), text.into()).is_some_and(|old| (addr.ends_with("/mdl") || addr == SCENE) && old != text)
     }
 }
@@ -765,7 +772,12 @@ impl Desk for Wing {
     /// Nothing, if it can't be done now. The value is read back either way, so then the control springs back.
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
         let Some(Hit { desk, kind, .. }) = self.find(addr).filter(|h| self.fits(h.model)) else { return vec![] };
-        let one = |a: &str, arg: OscType| osc::message(a, vec![arg]);
+        let one = |a: &str, arg: OscType| {
+            if a.ends_with("/mdl") {
+                self.changing.borrow_mut().insert(a.into());
+            }
+            osc::message(a, vec![arg])
+        };
         match (kind, v) {
             // Several settings in one message, so the desk never has half of it.
             (Patch(group, number, outputs), Val::Int(i)) => source_name(*i, *outputs).map(|(g, n)| one(&desk, osc::text(format!("{group}={g},{number}={n}")))).into_iter().collect(),
@@ -837,6 +849,10 @@ impl Desk for Wing {
     fn longest_name(&self) -> usize {
         16
     }
+    fn replaces(&self, changed: &str) -> Option<String> {
+        let section = changed.strip_suffix("/type").filter(|a| a.starts_with("/fx/")).or_else(|| changed.strip_suffix("/model"))?;
+        Some(format!("{section}/par/"))
+    }
     /// {"snap": ["load", 5]}. The desk is first told the number and then to go, so a lost number would load another scene. That is why it must be read back.
     /// Also for the recorders: {"play": ["usb", "skip", 1]} or -1, {"play": ["card1", "session", 3]}, {"play": ["card2", "marker", 5]} and {"play": ["card1", "mark"]}, which sets a marker.
     fn order(&self, v: &Value) -> Option<Order> {
@@ -860,12 +876,12 @@ impl Desk for Wing {
                 };
                 (format!("/cards/wlive/{card}/$ctl/{name}"), OscType::Int(arg), ["session", "length", "markers", "marker", "time"].map(|k| format!("/-stat/card{card}/{k}")).to_vec())
             };
-            return Some(Order { first: vec![], send: vec![osc::message(&addr, vec![arg])], only_if: None, then: Then::ReadAgain(again) });
+            return Some(Order { first: vec![], send: vec![osc::message(&addr, vec![arg])], only_if: vec![], then: Then::ReadAgain(again) });
         }
         let n = v["snap"][1].as_i64().filter(|n| v["snap"][0] == "load" && (1..1000).contains(n))?;
         Some(Order {
             first: vec![osc::message(NEXT_SCENE, vec![OscType::Int(n as i32)])],
-            only_if: Some((WANTED.into(), json!(n))),
+            only_if: vec![(WANTED.into(), json!(n))],
             send: vec![osc::message("/$ctl/lib/$action", vec![osc::text("GO")])],
             then: Then::Reload { hold: true },
         })
@@ -1001,7 +1017,7 @@ mod tests {
         let order = Wing::default().order(&json!({"snap": ["load", 12]})).unwrap();
         let said = |m: &[Vec<u8>]| m.iter().map(|b| osc::parse(b).unwrap()).map(|m| (m.addr, m.args[0].clone())).collect::<Vec<_>>();
         assert_eq!((said(&order.first), said(&order.send)), (vec![msg("/$ctl/lib/$actionidx", OscType::Int(12))], vec![msg("/$ctl/lib/$action", osc::text("GO"))]));
-        assert_eq!((order.only_if, order.then), (Some((WANTED.into(), json!(12))), Then::Reload { hold: true }));
+        assert_eq!((order.only_if, order.then), (vec![(WANTED.into(), json!(12))], Then::Reload { hold: true }));
         assert_eq!(hear(&mut Wing::default(), NEXT_SCENE, vec![osc::text("12"), OscType::Float(0.1), OscType::Int(12)]), value(WANTED, Val::Int(12)));
         assert!(!Wing::default().writable(WANTED));
         for bad in [json!({"snap": ["load", 0]}), json!({"snap": ["load", 1000]}), json!({"snap": ["save", 1]}), json!({"snap": ["load", 1.5]}), json!({})] {
@@ -1105,6 +1121,26 @@ mod tests {
         for (a, v) in [("/ch/01/eq/1/type", 3), ("/ch/01/eq/1/type", 2), ("/ch/01/eq/2/type", 1)] {
             assert!(sent(&w, a, Val::Int(v)).is_empty(), "{a} {v}");
         }
+    }
+
+    #[test]
+    fn a_new_models_controls_wait_until_the_desk_says_which_one_it_has() {
+        let asked = |w: &Wing, a: &str| osc::parse(&w.read(a).unwrap()).unwrap().addr;
+        let index = |list: Vec<&'static str>, code: &str| Val::Int(list.iter().position(|c| *c == code).unwrap() as i32);
+        let mut w = wing(&[("/fx/1/mdl", "HALL"), ("/ch/1/gate/mdl", "E88")]);
+        assert_eq!((asked(&w, "/fx/1/par/05"), asked(&w, "/ch/01/gate/par/01")), ("/fx/1/damp".into(), "/ch/1/gate/thr".into()));
+        assert_eq!((w.replaces("/fx/1/type"), w.replaces("/ch/01/gate/model"), w.replaces("/ch/01/eq/1/type")), (Some("/fx/1/par/".into()), Some("/ch/01/gate/par/".into()), None));
+        assert_eq!(sent(&w, "/fx/1/type", index(models_for(1), "ROOM")), [msg("/fx/1/mdl", osc::text("ROOM"))]);
+        assert_eq!(asked(&w, "/fx/1/par/05"), "/fx/1/mdl");
+        assert!(sent(&w, "/fx/1/par/05", Val::Float(0.5)).is_empty());
+        assert!(hear(&mut w, "/fx/1/damp", real("5000", 0.5)).is_empty());
+        assert_eq!(hear(&mut w, "/fx/1/mdl", vec![osc::text("ROOM")]).last(), Some(&Event::Reload { hold: false }));
+        assert_eq!(asked(&w, "/fx/1/par/05"), "/fx/1/mult");
+        // Also if the change got lost: then the old controls count again.
+        w.write("/ch/01/gate/model", &Val::Int(0));
+        assert_eq!(asked(&w, "/ch/01/gate/par/01"), "/ch/1/gate/mdl");
+        hear(&mut w, "/ch/1/gate/mdl", vec![osc::text("E88")]);
+        assert_eq!(asked(&w, "/ch/01/gate/par/01"), "/ch/1/gate/thr");
     }
 
     #[test]

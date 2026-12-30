@@ -82,7 +82,7 @@ Paths start with `MIXER:Current/` unless they say `IO:`. X is the strip and Y wh
 | `IO:Current/InCh/HAGain` | 0 | dB, 0 to 64. X is the **local input**, not the channel (Y) | DM3 |
 | `IO:Current/InCh/48VOn` | 0 | 0, 1. X is the local input (Y) | DM3 |
 | `MuteGrpCtrl/On` | 0 | 1 mutes everything in the group. It doesn't change the strips' own On (YS, StageMix guide) | all |
-| `Cue/<strip>/On` | DM3 0. Others 0 and 1, for cue A and B. We use 0 | 0, 1 | all |
+| `Cue/<strip>/On` | 0 is cue A. The DM7 also has 1, for cue B. The page has "Solo to cue B" for that, and Clear solo clears both | 0, 1 | all |
 | `Monitor/On`, `Fader/Level`, `CueInterruption` | 0 | X is the monitor. On the DM5 and DM7 Y7 ends the levels of the monitors and cues at 0 dB and PL at +10. The desk itself limits what it gets, and that is read back | all |
 | `Monitor/St/MonoMonitor`, `Monitor/St/SourceCh/<Mix, Mtrx, St, Rec, USB>` | 0 | 0, 1 | DM3 |
 | `Monitor/DimmerOn`, `PhonesLevelLink`, `Cue/Out/On`, `Cue/Out/Level` | 0 | X is the monitor, or cue A and B | DM5, DM7 |
@@ -102,7 +102,7 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 
 **Solo.** If the desk is set so that a new cue ends the last one, it changes other switches by itself. That it tells us about those is a **guess**. If not, a Solo lamp can stay lit on the page. It only concerns what is heard in the monitors.
 
-**Colours.** DM3: Blue, Orange, Yellow, Purple, Cyan, Magenta, Red, Green, Off (CH, CM). Others: Blue, Orange, Yellow, Purple, SkyBlue, Pink, Red, Green, LightGreen, White, Off, and the desk itself says `OFF` (seen on a DM7, CH). The page has the X32's eight, so the nearest one is shown. On the DM3, choosing white does nothing.
+**Colours.** DM3: Blue, Orange, Yellow, Purple, Cyan, Magenta, Red, Green, Off (CH, CM). Others: Blue, Orange, Yellow, Purple, SkyBlue, Pink, Red, Green, LightGreen, White, Off, and the desk itself says `OFF` (seen on a DM7, CH). The page has the X32's eight, so the nearest one is shown. The DM3 has no white, so the page doesn't offer it there.
 
 **Scenes.** `NOTIFY sscurrent…` comes when a scene is recalled (seen on a DM7, CH), sometimes under a neighbouring name and with another number than the desk shows. OpenFOH then refuses moves for 1.5 seconds and reads everything again. It may do the same when a scene is only stored. That such a line ending in `modified` only means "changed since the recall" is a **guess**. It is ignored, or the first fader moved after a recall would freeze every page.
 
@@ -122,7 +122,7 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 | Mix and matrix EQ, HPF and LPF switches | DM3 | Not in Y3, and PL has no frequency for the filters |
 | Storing scenes, and their names | all | The names need `ssinfo_ex`, whose answer isn't documented. Without them it is too easy to overwrite the wrong scene |
 | `InCh/DigitalGain` (dB × 100, −9600 to 2400) | DM5, DM7 | Only in Y7. Left for when somebody asks |
-| Mute group names | all | The page writes "Group 1" |
+| Mute group names | all | Where they are isn't in any of the sources. The CL, QL and TF have them |
 | `PrePost` of every send | all | Yamaha only says "0: OFF, 1: ON" (Y). Which one is pre is unknown, and a wrong guess would put a singer's monitor behind the fader |
 | Pan of stereo strips, `Out/Balance`, `PanLink`, `PanMode`, `BusType` | all | Two halves have two pans. The rest has no place, and the words for `BusType` are unknown |
 | `Cue/CueMode`, `Cue/InCh/Point`, `Monitor/St/SourceSelect` and similar | all | The words or numbers they take are unknown |
@@ -190,6 +190,7 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 | `InCh/DCA/Assign`, and `StInCh`, `Mix`, `Mtrx`, `St` | DCA | 0, 1 | CL/QL |
 | `InCh/Port/HA/Gain`, `StInCh/Port/HA/Gain` | 0 | dB × 100, −600 to 6600. No guessing here, unlike the DM5 and DM7 | CL/QL |
 | `MuteMaster/On` | 0 | 0, 1 | both |
+| `MuteMaster/Label/Name` | 0 | text, 8 characters. Only read, for the buttons of the mute groups | both |
 | `Cue/<strip>/On` | 0 | 0, 1 | CL/QL |
 | `Monitor/On`, `DimmerOn`, `CueInterruption`, `Fader/Level` | 0 | as on the DM | CL/QL |
 | `Cue/Output`, `Cue/OutputLevel` | 0 | PC gives the level no unit, but the same limits as a fader. So dB × 100 is a **guess** | CL/QL |
@@ -201,7 +202,7 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 
 **The TF's `Mono`** must be what the desk calls SUB, since it has no other bus left over (**guess**). The page says "Sub/Mono". `ToSt/Pan` and `ToStereo/Pan` are both in PT with the same limits. OpenFOH uses the first. That they are the same setting is a **guess**.
 
-**Colours.** CL/QL: Blue, Orange, Yellow, Purple, Cyan, Magenta, Red, Green, Off. TF: SkyBlue and Pink instead of Cyan and Magenta (`rcpNames.json`). Choosing white does nothing on either.
+**Colours.** CL/QL: Blue, Orange, Yellow, Purple, Cyan, Magenta, Red, Green, Off. TF: SkyBlue and Pink instead of Cyan and Magenta (`rcpNames.json`). Neither has white, so the page doesn't offer it there.
 
 **Meters.** CL/QL only `Mix/PostOn` and `Mtrx/PostOn`. TF `PreFader` of the inputs and `PostOn` of the rest, `Mono` too. As on the DM, 0 to 127, and dB is that minus 126 (CM). The lines themselves are confirmed on a TF (TF) and a **guess** on a CL/QL.
 
@@ -211,7 +212,6 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 
 | Part | Series | Why not |
 |---|---|---|
-| Names of the mute groups (`MuteMaster/Label/Name`) | both | The page writes "Group 1", and that part is shared by all families |
 | `PrePost` of every send | both | It isn't said whether 0 or 1 is pre |
 | `Dyna1/Threshold`, `Dyna2/Threshold` | CL/QL | A threshold without a switch or a type is no gate or compressor |
 | `Out/Balance`, `Mix/PanLink`, pans of stereo strips | both | No place, or two halves with a pan each |

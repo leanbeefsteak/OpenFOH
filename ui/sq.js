@@ -137,7 +137,7 @@ const FEED = pick('Nothing (set it at the desk)', 'Main L', 'Main R', sides(BUS)
 const PAGES = [
   { title: 'Local outputs', rows: range(12, (i) => [`/outputs/local/${nn(i)}/src`, `Output ${i}`, FEED]), note: 'Not tried on a real desk yet, so turn the speakers down first. Only pick auxes and groups that are set up on the desk. A mono mix is on L.' },
   { title: 'Aux external inputs', unit: 'Aux', per: 3, rows: BUS.flatMap((s) => [[`${s.base}/config/source`, 'Source', SOURCE[0][2]], ...INPUT.pre.map(([a, ...rest]) => [`${s.base}/${a}`, ...rest])]) },
-  { title: 'Signal generator', rows: [['type', 'Signal', pick('Sine', 'White noise', 'Pink noise', 'Band-pass noise')], ['f', 'Frequency', EQ.f], ['level', 'Level', lin(-72, 18, 'dB')], ['mute', 'Generator', toggle('Muted', 'Playing')]].map(([a, ...rest]) => [`/config/siggen/${a}`, ...rest]).concat(switches(OUTS, 'siggen')), note: 'It is heard in every mix that is on here. Turn the level down first.' },
+  { title: 'Signal generator', rows: [['type', 'Signal', pick('Sine', 'White noise', 'Pink noise', 'Band-pass noise')], ['f', 'Frequency', EQ.f], ['level', 'Level', lin(-72, 18, 'dB')], ['mute', 'Generator', toggle('Muted', 'Playing'), { confirmOff: 'Start the signal generator? It can be loud wherever it is sent.' }]].map(([a, ...rest]) => [`/config/siggen/${a}`, ...rest]).concat(switches(OUTS, 'siggen')), note: 'It is heard in every mix that is on here. Turn the level down first.' },
   { title: 'Talkback to', rows: switches(OUTS, 'talk') },
   { title: 'Safe from scenes', rows: switches(INPUTS, 'safe'), note: 'A scene leaves these strips as they are.' },
 ];
@@ -165,7 +165,7 @@ const PLUS = desk(6), SQ = {
     if (kind === 'fx') return a === '/fx/tempo' ? 450 / 1950 : part === 'type' ? [1, 2, 1, 3][id - 1] ?? 0 : part === 'name' ? '' : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
     if (kind === 'config' && id !== 'mute') return { siggen: { type: 2, f: EQ.f.from(1000), mute: 1 }, pafl: { trim: 1, source: 3, main: 1, outafl: 1 }, talk: { trim: 0.5, latch: 1 } }[id][part] ?? 0;
     if (['talk', 'siggen', 'safe'].includes(part) || x === 'keysrc' || x === 'color') return 0;
-    if (part === 'config') return x === 'name' ? '' : kind === 'ch' && +id <= 16 ? +id : 0;
+    if (part === 'config') return x === 'name' ? '' : x === 'source' && kind === 'ch' && +id <= 16 ? +id : 0;
     if (part === 'eq') return x === 'on' ? 1 : { f: EQ.f.from(START.f[x - 1]), g: 0.5, q: 16 / 25, type: 0 }[last];
     if (/^\/(headamp|-stat)\/|\/pre$/.test(a) || part === 'grp' || part === 'insert' || x === 'invert') return 0;
     if (x === 'trim' || part === 'geq') return x === 'on' ? 1 : 0.5;

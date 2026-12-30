@@ -59,6 +59,7 @@ test('no two send targets share a number, and offline mode starts at sensible va
 
 test('only the SQ has names, EQ and dynamics, and its offline mode starts them at what a real desk had', () => {
   S.use('sq', 'SQ');
+  assert.ok(S.CH.every((c) => S.start(S.linkedAt(c)) === 0));
   const [ch] = S.CH, value = (list, a) => S.show(list.find(([x]) => x === a)[2], S.start(`${ch.base}/${a}`));
   assert.deepEqual([S.start(`${ch.base}/config/name`), S.start(`${ch.base}/eq/on`), S.start(`${ch.base}/gate/on`), S.start(`${ch.base}/dyn/on`), S.start(`${ch.base}/delay/time`)], ['', 1, 0, 0, 0]);
   assert.deepEqual([value(S.filterFor(ch), 'preamp/hpf'), value(S.gateFor(ch), 'gate/thr'), value(S.gateFor(ch), 'gate/range'), value(S.gateFor(ch), 'gate/hold')], ['100.0 Hz', '−30.0 dB', '20.0 dB', '150 ms']);

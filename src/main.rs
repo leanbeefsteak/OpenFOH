@@ -15,7 +15,7 @@ use axum::{
     routing::get,
 };
 use desk::{
-    Desk, Event, Order, Port, Then, Val, pair_of,
+    Desk, Event, Order, Port, Then, Val, linked_strips, pair_of,
     sqside::{self, Act, Edit, Said, Side},
 };
 use serde_json::{Map, Value, json};
@@ -183,6 +183,12 @@ impl Mixer {
     fn holds(&self, addr: &str, want: &Value) -> bool {
         self.cache.get(addr).is_some_and(|v| v.to_json() == *want)
     }
+    /// Takes this as known, for `unmoved` to compare with what the mixer says.
+    fn should_be(&mut self, addr: &str, want: &Value) {
+        if let Some(val) = want.as_i64().map(|n| Val::Int(n as i32)).or_else(|| want.as_str().map(|s| Val::Text(s.into()))) {
+            self.cache.insert(addr.into(), val);
+        }
+    }
     /// What else changes on the mixer when this setting does: some settings are read again, and some no longer mean the same.
     fn follow(&mut self, changed: &str) {
         if let Some(old) = self.desk.replaces(changed) {
@@ -192,6 +198,17 @@ impl Mixer {
         }
         let at = Instant::now() + VERIFY_AFTER;
         self.verify.extend(self.cache.keys().filter(|a| self.desk.also_changes(changed, a)).map(|a| (a.clone(), at)));
+    }
+    /// A stereo link was changed. Switched on, the mixer copies one side over the other without telling, so moves made on the old values of both are refused until everything is read again.
+    fn relink(&mut self, link: &str, on: bool) {
+        self.resync_at = Some(Instant::now() + SETTLE);
+        for strip in linked_strips(link).iter().filter(|_| on) {
+            self.forget_list(strip);
+        }
+    }
+    /// Is something that starts like this about to be read again, so that what we know of it may be old?
+    fn is_unsure(&self, start: &str) -> bool {
+        self.verify.keys().chain(&self.queued).chain(self.pending.keys()).any(|a| a.starts_with(start) && self.cache.contains_key(a))
     }
     fn to(&self) -> Option<To> {
         match self.desk.port() {
@@ -392,7 +409,7 @@ fn learn(app: &App, m: &mut Mixer, addr: String, val: Val) {
     if changed {
         m.follow(&addr);
         if m.cache.insert(addr.clone(), val.clone()).is_some() && m.desk.is_link(&addr) {
-            m.resync_at = Some(Instant::now() + SETTLE);
+            m.relink(&addr, val == Val::Int(1));
         }
     }
     if asked || changed {
@@ -785,12 +802,13 @@ fn vals_msg(vals: Map<String, Value>) -> Message {
 }
 
 /// Asks the mixer whether `a` still has this value, because the desk may move the items of its list without telling us.
-/// If not, or if no answer comes, the list is read again and the caller must not act.
+/// If not, or if no answer comes, it is read again (with its whole list, if it is in one) and the caller must not act.
 async fn unmoved(app: &App, a: &str, want: &Value) -> bool {
     let ask = {
         let mut m = app.lock();
-        let ask = m.to().filter(|_| m.online && m.list_at.is_none() && m.holds(a, want)).zip(m.desk.read(a));
+        let ask = m.to().filter(|_| m.online && !m.is_moving(a) && m.holds(a, want)).zip(m.desk.read(a));
         m.cache.remove(a);
+        m.verify.remove(a); // or the answer would be thrown away
         ask
     };
     if let Some((to, question)) = ask {
@@ -809,13 +827,18 @@ async fn unmoved(app: &App, a: &str, want: &Value) -> bool {
         }
     }
     let mut m = app.lock();
-    m.list_at.get_or_insert(Instant::now()); // an item being added or deleted keeps its longer wait
-    if let Some(list) = m.desk.list() {
+    if let Some(list) = m.desk.list().filter(|l| a.starts_with(l)) {
+        m.list_at.get_or_insert(Instant::now()); // an item being added or deleted keeps its longer wait
         app.tell(Out::Text(json!({"forget": list, "stale": true}).to_string()));
+    } else {
+        m.cache.remove(a);
+        m.enqueue(a); // or the next try would be refused as well
     }
     false
 }
 
+const NOT_DONE: &str = "Nothing was done: something had changed at the mixer, or an answer got lost. Look again before you try once more.";
+const NOT_SURE: &str = "The mixer didn’t confirm it. Check there before you try again.";
 const NOT_READY: &str = "The desk isn’t ready for that, so nothing was done. Try again in a moment.";
 
 /// Saves, renames or deletes a stored scene over the second connection, once. Gives what to tell the user.
@@ -967,6 +990,12 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                 if m.loading {
                     continue; // the reset that ends the loading puts the control right
                 }
+                if let Some(start) = m.desk.decided_by(a) && m.is_unsure(start) {
+                    if let Some(val) = m.cache.get(a) {
+                        known.insert(a.into(), val.to_json());
+                    }
+                    continue;
+                }
                 let Some(val) = m.cache.get(a).and_then(|old| old.same_type(&item[1], m.desk.longest_name())) else { continue };
                 let to = if m.desk.on_side(a) { m.to_side() } else { Some(to) };
                 let Some(to) = to else {
@@ -978,7 +1007,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                 m.verify.insert(a.into(), Instant::now() + VERIFY_AFTER);
                 m.held.remove(a); // said before this move, so no longer true
                 if m.desk.is_link(a) {
-                    m.resync_at = Some(Instant::now() + SETTLE);
+                    m.relink(a, val == Val::Int(1));
                 }
                 let bytes = m.desk.write(a, &val);
                 app.tell(Out::Val(id, a.into(), val));
@@ -993,28 +1022,28 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
     };
     if let Some(Order { first, send, only_if, then }) = order {
         let two = !first.is_empty();
-        if let (true, Some((a, want))) = (two, &only_if) {
+        let mut go = true;
+        if two {
             let to = {
-                let mut m = app.lock();
-                let to = m.to().filter(|_| m.online && !m.is_stuck() && !m.loading && m.desk.family() == family);
-                let should = want.as_i64().map(|n| Val::Int(n as i32)).or_else(|| want.as_str().map(|s| Val::Text(s.into())));
-                if let (Some(_), Some(val)) = (&to, should) {
-                    m.cache.insert(a.clone(), val); // what it should be now, for `unmoved` to compare with
-                }
-                to
+                let m = app.lock();
+                m.to().filter(|_| m.online && !m.is_stuck() && !m.loading && m.desk.family() == family)
             };
+            go = to.is_some();
             if let Some(to) = to {
                 app.send(&to, first).await;
             }
         }
-        let go = match &only_if {
-            Some((a, want)) => unmoved(app, a, want).await,
-            None => true,
-        };
+        for (a, want) in &only_if {
+            if go && two {
+                app.lock().should_be(a, want);
+            }
+            go = go && unmoved(app, a, want).await;
+        }
         if two && !go {
-            let done = v["snap"][0].as_str().unwrap_or("load");
+            let done = v["snap"][0].as_str().unwrap_or(if v["snippet"].is_array() { "save" } else { "load" });
             app.tell(Out::Only(id, json!({"show": {"done": done, "ok": false}}).to_string()));
         }
+        let mut confirm = None;
         let to = {
             let mut m = app.lock();
             let to = m.to().filter(|_| go && m.online && !m.is_stuck() && m.desk.family() == family);
@@ -1026,6 +1055,7 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                         m.resync_at = Some(at);
                         m.loading = hold;
                     }
+                    Then::Confirm { only_if, send } => confirm = Some((only_if, send)),
                     Then::ReadAgain(list) => m.verify.extend(list.into_iter().map(|a| (a, at))),
                     Then::ListMoves => {
                         m.list_at = Some(at);
@@ -1039,8 +1069,38 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
             to
         };
         // Never repeated on its own: a second load would undo whatever was mixed since the first.
+        go = to.is_some();
+        let begun = go;
         if let Some(to) = to {
             app.send(&to, send).await;
+        }
+        if let Some((only_if, send)) = confirm {
+            for (a, want) in &only_if {
+                if go {
+                    app.lock().should_be(a, want);
+                }
+                go = go && unmoved(app, a, want).await;
+            }
+            let to = {
+                let m = app.lock();
+                m.to().filter(|_| go && m.online && !m.is_stuck() && !m.loading && m.desk.family() == family)
+            };
+            go = to.is_some();
+            if let Some(to) = to {
+                app.send(&to, send).await;
+            }
+            if go && v["snap"][0] == "rename" {
+                app.tell(Out::Only(id, json!({"show": {"done": "rename", "ok": true}}).to_string()));
+            }
+        }
+        if go && v["play"].is_array() {
+            let mut m = app.lock();
+            only_if.iter().for_each(|(a, _)| m.enqueue(a)); // a desk doesn't repeat to us what we changed, and the page waits for it
+        }
+        // A list says by itself that it moved.
+        let listed = app.lock().desk.list().is_some_and(|l| only_if.iter().any(|(a, _)| a.starts_with(l)));
+        if !go && !two && !listed {
+            app.tell(Out::Only(id, json!({"say": if begun { NOT_SURE } else { NOT_DONE }}).to_string()));
         }
     }
     if let Some(edit) = Edit::from(v) {
@@ -1137,7 +1197,7 @@ async fn stream(app: Arc<App>, session: u64, at: SocketAddrV4, mut messages: mps
 }
 
 fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], body)
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache"), (header::X_FRAME_OPTIONS, "DENY")], body)
 }
 
 #[tokio::main]

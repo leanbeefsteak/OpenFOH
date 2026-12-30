@@ -46,16 +46,26 @@ function connect() {
     }
     if (m.status) {
       const first = !status.found, noted = status.note, same = JSON.stringify(status) === JSON.stringify(m.status);
+      const moved = !offline && (status.ip ?? '') !== (m.status.ip ?? '');
       status = m.status;
-      const other = !offline && fitMixer();
-      if (status.note && status.note !== noted && !offline) say(status.note, 12000);
+      const other = !offline && fitMixer(), emptied = !offline && status.note && status.note !== noted;
+      if (emptied) say(status.note, 12000);
+      if (moved) { // what was asked, copied over or unlocked was meant for the other mixer
+        undo = null;
+        unlocked = false;
+        for (const box of document.body.querySelectorAll('dialog')) box.close();
+      }
       if (first && !status.ip && !offline) view.page = 'Connect';
       if (status.online && status.ip === view.joining?.ip) {
         keepMixer(status.ip, { ...view.joining.change, model: status.model, family: status.family });
         $('said').hidden = true;
         go({ page: 'Mix', strip: null, adding: null, joining: null });
       } else if (first || other) render();
-      else {
+      else if ((moved || emptied) && view.page !== 'Connect') { // emptied: some controls no longer count, so they start grey again
+        vals.clear();
+        out.clear();
+        render();
+      } else {
         drawStatus();
         if (view.page === 'Connect' && !same) for (const f of onStatus) f(); // no full redraw: it would wipe an address being typed
       }
@@ -72,7 +82,7 @@ function fitMixer() {
   clip = undo = null;
   metered = 0;
   $('solo').hidden = $('talk').hidden = true;
-  Object.assign(view, { strip: null, bus: 0, fx: 0, out: 1, layer: Object.keys(S.LAYERS)[0], route: S.ROUTING[0]?.title, picking: false, copying: false, layering: null, held: null, editing: null, rta: '' });
+  Object.assign(view, { strip: null, bus: 0, fx: 0, out: 1, layer: Object.keys(S.LAYERS)[0], route: S.ROUTING[0]?.title, picking: false, copying: false, layering: null, held: null, editing: null, rta: '', cueB: false });
   if (!hasPage(view.page)) view.page = 'Mix';
   return true;
 }
@@ -96,13 +106,14 @@ function goOffline(on) {
   clearTimeout(saving);
   save();
   offline = on;
+  undo = null;
   fitMixer();
   vals.clear();
   out.clear();
   if (on) {
     // Once: mixes saved while mic gain still started at 0 dB hold that as if it was chosen.
     const old = on !== 'X32' || localStorage.getItem('gain-at-bottom') ? undefined : S.HEADAMP.gain[1].from(0);
-    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if (!a.endsWith('/gain') || v !== old) vals.set(a, v);
+    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if ((!a.endsWith('/gain') || v !== old) && !a.endsWith('/config/linked')) vals.set(a, v); // that one can't be changed, and once started wrong
     save();
     if (on === 'X32') localStorage.setItem('gain-at-bottom', 1);
   }
@@ -123,8 +134,8 @@ function ask(list) {
   for (const a of list) need.add(a);
 }
 function learn(a, v) {
-  const fx = a.match(/^\/fx\/\d+\/type$/);
-  if (fx && vals.has(a) && vals.get(a) !== v) for (const k of [...vals.keys()]) if (k.startsWith(a.replace('type', 'par/'))) vals.delete(k);
+  const other = a.match(/^(\/fx\/\d+\/)type$|^(\/.+\/)model$/); // the same numbers are now other controls
+  if (other && vals.has(a) && vals.get(a) !== v) for (const k of [...vals.keys()]) if (k.startsWith(`${other[1] ?? other[2]}par/`)) vals.delete(k);
   vals.set(a, v);
   for (const f of [...(subs.get(a) ?? [])]) f(v);
 }
@@ -270,12 +281,19 @@ function choices(a, label, names) {
   });
   return h('div', { class: 'choices', role: 'group', 'aria-label': label }, ...btns);
 }
-function control(a, label, spec, { confirmOn, confirmChange, danger } = {}) {
+function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger } = {}) {
+  /** Asks first. The control may have been replaced meanwhile, because the channel now plays another socket. */
+  const agreed = async (text, el) => {
+    if (!text) return true;
+    if (!await sure(text)) return false;
+    if (!el.isConnected) say('This changed on the mixer while you were asked, so nothing was done.');
+    return el.isConnected;
+  };
   if (spec.kind === 'num') return hslider(a, spec, label);
   if (spec.kind === 'toggle') {
     const el = h('button', { class: danger ? 'tog danger' : 'tog', disabled: true, 'aria-label': label, onclick: async () => {
       const v = vals.get(a) ? 0 : 1;
-      if (!v || !confirmOn || await sure(confirmOn)) set(a, v);
+      if (await agreed(v ? confirmOn : confirmOff, el)) set(a, v);
     } }, '–');
     bind(a, (v) => { el.disabled = false; press(el, v); el.textContent = v ? spec.on : spec.off === spec.on ? 'Off' : spec.off; });
     return el;
@@ -283,7 +301,7 @@ function control(a, label, spec, { confirmOn, confirmChange, danger } = {}) {
   if (spec.kind === 'enum') {
     const el = h('select', { disabled: true, 'aria-label': label, onchange: async () => {
       const v = el.selectedIndex;
-      if (!confirmChange || await sure(confirmChange)) set(a, v); else el.selectedIndex = vals.get(a);
+      if (await agreed(confirmChange, el)) set(a, v); else el.selectedIndex = vals.get(a);
     } }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
     bind(a, (v) => { el.disabled = false; el.selectedIndex = v; });
@@ -431,8 +449,8 @@ function strip(s, bus = 0) {
     was = v;
     hush();
   }); else mute.style.visibility = 'hidden'; // the X Air's sends can't be muted one by one
-  const sw = `/-stat/solosw/${S.nn(s.solo)}`;
-  const solo = S.SOLOS && s.solo && h('button', { class: 'solo', disabled: true, 'aria-label': `Solo ${s.short}`, onclick: () => set(sw, vals.get(sw) ? 0 : 1) }, 'Solo');
+  const sw = soloAt(s), cue = view.cueB ? 'Cue B' : 'Solo';
+  const solo = S.SOLOS && s.solo && h('button', { class: 'solo', disabled: true, 'aria-label': `${cue} ${s.short}`, onclick: () => set(sw, vals.get(sw) ? 0 : 1) }, cue);
   if (solo) bind(sw, (v) => { solo.disabled = false; press(solo, v); });
   const db = h('div', { class: 'db' }, '–');
   bind(lvl, (v) => { db.textContent = S.show(S.level, v); });
@@ -449,9 +467,12 @@ const layerKey = () => (S.FAMILY === 'x32' ? 'layers' : `layers-${S.FAMILY}`); /
 const ownLayers = () => JSON.parse(localStorage.getItem(layerKey()) ?? '[]'); // [{id, name, strips: [strip id, in order]}]
 const keepLayers = (list) => localStorage.setItem(layerKey(), JSON.stringify(list));
 const stripsOf = (o) => o.strips.map((id) => S.ALL.find((s) => s.id === id)).filter(Boolean);
+/** Where a strip's Solo is. The DM7 has a second cue, and its switches are counted on after those of the first. */
+const soloAt = (s) => `/-stat/solosw/${S.nn(s.solo + (view.cueB ? S.CUEB : 0))}`;
 const modes = () => [
   h('button', { class: 'fine', 'aria-pressed': view.fine, title: 'Controls move five times slower', onclick: () => go({ fine: !view.fine }) }, 'Fine'),
   h('button', { class: 'mutes', 'aria-pressed': view.mutes, title: 'Off: mute buttons do nothing, so a stray tap can’t cut the sound', onclick: () => go({ mutes: !view.mutes }) }, 'Mute Enable'),
+  ...(S.CUEB ? [h('button', { class: 'fine', 'aria-pressed': view.cueB, title: 'What the Solo buttons press: cue A, or with this on cue B', onclick: () => go({ cueB: !view.cueB }) }, 'Solo to cue B')] : []),
 ];
 
 function mixPage() {
@@ -467,7 +488,10 @@ function mixPage() {
     h('div', { class: 'surface' },
       S.MUTES && view.layer === (S.LAYERS.DCA ? 'DCA' : Object.keys(S.LAYERS).at(-1)) ? h('div', { class: 'bar' }, h('span', { class: 'dim' }, 'Mute groups'),
         ...upTo(S.MUTES).map((i) => {
-          const a = `/config/mute/${i}`, k = bindText(control(a, `Mute group ${i}`, S.toggle()), a, `Group ${i}`);
+          const a = `/config/mute/${i}`, named = S.muteNameAt(i), k = control(a, `Mute group ${i}`, S.toggle()), draw = () => { const n = named && vals.get(named); k.textContent = n || `Group ${i}`; k.setAttribute('aria-label', `Mute group ${i}${n ? ` ${n}` : ''}`); };
+          bind(a, draw);
+          if (named) bind(named, draw);
+          draw();
           k.classList.add('danger');
           bind(a, () => { k.disabled = !view.mutes; });
           return k;
@@ -586,21 +610,31 @@ async function known(list) {
   return false;
 }
 const addresses = (s, names) => names.flatMap((p) => S.COPYABLE(s)[p].map(([path]) => `${s.base}/${path}`));
-async function snapshot(s, name, names = Object.keys(S.COPYABLE(s))) {
-  if (!await known(addresses(s, names))) return say('The mixer didn’t send every setting, so nothing was copied or changed.');
-  return { from: s.id, name, family: S.FAMILY, v: Object.fromEntries(names.map((p) => [p, Object.fromEntries(S.COPYABLE(s)[p].map(([path]) => [path, vals.get(`${s.base}/${path}`)]))])) };
+const modelOf = (s, part) => S.pluginOf(s, { Gate: 'gate', EQ: 'eq', Compressor: 'dyn' }[part]);
+/** Is everything of this part known? Never with another model loaded, because that has other controls. */
+async function allOf(s, part) {
+  const model = modelOf(s, part);
+  return (!model || (await known([model.at]) && !model.controls(vals.get(model.at)))) && known(addresses(s, [part]));
+}
+/** The settings of these parts, or of all that can be copied: { c, left }, where left says what couldn't be. */
+async function snapshot(s, name, names) {
+  const all = names ?? Object.keys(S.COPYABLE(s)), came = await Promise.all(all.map((p) => allOf(s, p))), got = all.filter((_, i) => came[i]), missing = all.filter((p) => !got.includes(p));
+  const why = missing.some((p) => modelOf(s, p)) ? ' It may have another model loaded, and those can’t be copied.' : '';
+  if (!got.length || (names && missing.length)) return say(`The mixer didn’t send every setting, so nothing was copied or changed.${why}`, 8000);
+  return { c: { from: s.id, name, family: S.FAMILY, v: Object.fromEntries(got.map((p) => [p, Object.fromEntries(S.COPYABLE(s)[p].map(([path]) => [path, vals.get(`${s.base}/${path}`)]))])) },
+    left: missing.length ? ` Without the ${spoken(missing)}, because not every setting of that arrived.${why}` : '' };
 }
 /** The strip a part came from, or one of its kind if this mixer has fewer of them. */
 const origin = (c) => { const kind = (id) => id.replace(/\d+$/, ''); return S.ALL.find((x) => x.id === c.from) ?? S.ALL.find((x) => kind(x.id) === kind(c.from)); };
 const familyOf = (c) => c.family ?? (c.xair ? 'xair' : 'x32'); // presets saved before there were more than two
-const fitting = (c, s) => (familyOf(c) === S.FAMILY ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s)) : []); // the families scale and number things differently
+const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s)) : []); // the families scale and number things differently
 const spoken = (names) => names.map((p) => (p === 'EQ' ? p : p.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function paste(c, s) {
   const names = fitting(c, s);
   if (!names.length || !await sure(`Replace the ${spoken(names)} of ${label(s)} with ${c.name}?`)) return;
   const before = await snapshot(s, 'what was there', names);
   if (!before) return;
-  undo = { c: before, s, names };
+  undo = { c: before.c, s, names };
   put(c, s, names, 'Pasted');
 }
 async function put(c, s, names, done) {
@@ -626,15 +660,15 @@ function copyPage(s) {
   return h('div', { class: 'page copying' }, h('div', { class: 'live panels' },
     panel('Parts', h('div', { class: 'bits' }, ...['Gate', 'EQ', 'Compressor'].map((p) => h('button', { class: 'tog', 'aria-pressed': parts.has(p), disabled: !here.includes(p), onclick: () => { parts.delete(p) || parts.add(p); render(); } }, p))),
       h('p', { class: 'dim' }, 'Mic gain, 48 V, fader, mute, sends, low cut and inserts are never copied.')),
-    panel('Copy and paste', h('button', { onclick: async () => { clip = await snapshot(s, label(s)) ?? clip; render(); } }, `Copy ${s.short}`),
-      clip ? load(clip, `Paste ${clip.name}`) : null, undo?.s === s ? h('button', { onclick: () => put(undo.c, s, undo.names, 'Put back') }, 'Undo paste') : null,
+    panel('Copy and paste', h('button', { onclick: async () => { const got = await snapshot(s, label(s)); clip = got?.c ?? clip; if (got?.left) say(`Copied.${got.left}`, 8000); render(); } }, `Copy ${s.short}`),
+      clip ? load(clip, `Paste ${clip.name}`) : null, undo?.s === s ? h('button', { onclick: async () => { const u = undo; if (await sure(`Put the ${spoken(u.names)} of ${label(s)} back to what it was before the paste?`) && u === undo) await put(u.c, s, u.names, 'Put back'); } }, 'Undo paste') : null,
       h('p', { class: 'dim' }, clip ? fitting(clip, s).length ? 'Go to another channel with the arrows above, then paste.' : `Nothing chosen from ${clip.name} fits ${s.short}. Parts only fit strips with the same controls.` : 'Copy this channel, go to another with the arrows above, then paste.')),
     panel('Presets', h('div', { class: 'stored' }, list.length ? null : h('p', { class: 'dim' }, 'No presets yet.'), ...list.map((c, i) => h('div', { class: 'row' }, h('span', {}, h('b', {}, c.name), h('small', {}, spoken(Object.keys(c.v)))),
       load(c, 'Load'), h('button', { 'aria-label': `Delete ${c.name}`, onclick: async () => { if (await sure(`Delete the preset “${c.name}”? This can’t be undone.`, true)) keep(presets().filter((_, k) => k !== i)); } }, 'Delete')))),
     h('form', { onsubmit: async (e) => {
       e.preventDefault();
-      const c = await snapshot(s, name.value.trim());
-      if (c) { keep([...presets(), c]); say(`Saved “${c.name}”.`); }
+      const got = await snapshot(s, name.value.trim());
+      if (got) { keep([...presets(), got.c]); say(`Saved “${got.c.name}”.${got.left}`, got.left ? 8000 : 5000); }
     } }, name, h('button', {}, `Save ${s.short}`)), h('p', { class: 'dim' }, 'Kept in this browser on this device.'))));
 }
 
@@ -677,21 +711,22 @@ function configPage(s) {
       if (when) { el.hidden = true; bind(at + when[0], (v) => { el.hidden = v !== when[1]; }); }
       return el;
     }),
-    S.automixFor(s).length ? panel('Automix', S.automixMeterOf(s) ? gainNow(S.automixMeterOf(s)) : null, ...tiles('', S.automixFor(s))) : null,
+    S.automixFor(s).length ? panel('Automix', S.automixMeterOf(s) ? levelNow('Gain now', S.automixMeterOf(s), 12) : null, ...tiles('', S.automixFor(s))) : null,
     S.linkedAt(s) ? panel('Linked inputs', linkedWith(s)) : null,
-    S.linkOf(s) ? panel('Stereo link', linkTile(s), offline ? h('p', { class: 'dim' }, 'Offline, linked strips don’t follow each other.') : null) : null,
+    S.linkOf(s) ? panel('Stereo link', linkTile(s), offline ? h('p', { class: 'dim' }, 'Offline, linked strips don’t follow each other.') : null,
+      ...(S.LINKPARTS.length ? [h('p', { class: 'dim' }, 'What linked pairs share, for the whole mixer'), ...tiles('', S.LINKPARTS)] : [])) : null,
     groups.mute ? panel('Mute groups', bitButtons(`${b}/grp/mute`, upTo(groups.mute))) : null, groups.dca ? panel('DCA', bitButtons(`${b}/grp/dca`, upTo(groups.dca))) : null);
   return el.children.length ? el : h('p', { class: 'dim' }, `Nothing more to set for ${s.short} from here.`);
 }
-/** How far automix turns this strip down right now. */
-function gainNow(at) {
+/** A level right now, as a bar of so many dB: how far automix turns this strip down, or with two sides the louder one. */
+function levelNow(label, at, span) {
   const fill = h('i'), text = h('span', {}, '–');
   meters.push({ at, draw: (f) => {
-    const db = 20 * Math.log10(Math.max(f[at[1]] ?? 1, 1e-4));
-    fill.style.width = `${Math.min(100, Math.max(0, 100 + (db / 12) * 100))}%`; // empty at −12 dB
+    const db = 20 * Math.log10(Math.max(f[at[1]] ?? 1, f[at[2]] ?? 0, 1e-4));
+    fill.style.width = `${Math.min(100, Math.max(0, 100 + (db / span) * 100))}%`;
     text.textContent = `${db.toFixed(1).replace('-0.0', '0.0').replace('-', '−')} dB`;
   } });
-  return h('div', { class: 'tile num' }, h('span', {}, 'Gain now'), h('div', { class: 'bar-ctl gain' }, fill, text));
+  return h('div', { class: 'tile num' }, h('span', {}, label), h('div', { class: 'bar-ctl gain' }, fill, text));
 }
 /** Only to look at. */
 function linkedWith(s) {
@@ -1131,14 +1166,15 @@ function metersPage() {
 }
 
 // ---- Monitor ----
+const NO_FILE = -1000; // the seconds left when there is nothing to play
 /** A recorder or player inside the mixer. The server keeps asking what it does, so this shows what the mixer says and not what was pressed.
- *  Without rec it only plays, and with play: false it only records. ready: the addresses that say if there is a stick or card, if any do. total: how long the piece is. skip: it has a next and a previous one.
- *  settings: more settings. id: what the orders call it. folder: the list of files on the stick, takes: the recordings on the card. */
-function recorder({ id, title, state, states, rec, hold, play: plays = true, ready, none, time, total, perSecond, details, note, skip, settings = [], folder, takes }) {
+ *  Without rec it only plays, and with play: false it only records. ready: the addresses that say if there is a stick or card, if any do. total: how long the piece is. left: the seconds left, or while it records −(dropouts + 1). skip: it has a next and a previous one.
+ *  asks: Play goes out as an order, which the server drops if a recording was started meanwhile. settings: more settings. id: what the orders call it. folder: the list of files on the stick, takes: the recordings on the card. */
+function recorder({ id, title, state, states, rec, hold, play: plays = true, asks, ready, none, time, total, left, perSecond, details, note, skip, settings = [], folder, takes }) {
   if (offline) return panel(title, h('p', { class: 'dim' }, 'The recorder is in the mixer, so it needs a connection.'));
   const now = h('b', { role: 'status' }), clock = h('span'), at = () => vals.get(state), held = () => !!hold && at() === hold, recording = () => !!rec && (at() === rec || held()), is = (n) => (ready ? ready.some((a) => vals.get(a) === n) : n === 1 && at() !== undefined);
   const button = (label, act, cls = '') => h('button', { class: `tog ${cls}`, onclick: act }, label);
-  const record = button('Record', () => set(state, rec), 'danger'), pause = button('Pause', () => set(state, recording() ? hold : 1)), play = button('Play', () => set(state, 2));
+  const record = button('Record', () => set(state, rec), 'danger'), pause = button('Pause', () => set(state, recording() ? hold : 1)), play = button('Play', () => (asks ? command({ play: [id, 'start', at()] }, 'Asked to play.', true) : set(state, 2)));
   const stop = button('Stop', async () => { if (!recording() || await sure('Stop the recording?')) set(state, 0); });
   const draw = () => {
     const v = at();
@@ -1153,10 +1189,13 @@ function recorder({ id, title, state, states, rec, hold, play: plays = true, rea
   /** Buttons that aren't settings. They work while nothing is recorded, only while it is stopped, or only while it isn't. */
   const others = [], allow = ([b, when, chosen]) => { b.disabled = (chosen && !chosen()) || !(is(1) || is(2)) || at() === undefined || { stopped: !!at(), running: !at() }[when ?? ''] || (!when && recording()); };
   const order = (label, text, act, when, chosen) => { const b = button(label, () => { const o = act(); if (o) command({ play: [id, ...o] }, text, true); }); others.push([b, when, chosen]); allow(others.at(-1)); return b; };
-  const length = (v) => { const s = Math.floor(v / perSecond); return `${Math.floor(s / 60)}:${S.nn(s % 60)}`; }, tell = () => { clock.textContent = [time, total].filter((a) => vals.has(a)).map((a) => length(vals.get(a))).join(' of '); };
+  const length = (v) => { const s = Math.floor(v / perSecond); return `${Math.floor(s / 60)}:${S.nn(s % 60)}`; }, tell = () => {
+    const more = vals.get(left) ?? 0, lost = -1 - more;
+    clock.textContent = [time, total].filter((a) => vals.has(a)).map((a) => length(vals.get(a))).join(' of ') + (recording() ? (lost > 0 && more !== NO_FILE ? ` · ${lost} dropout${lost > 1 ? 's' : ''}` : '') : at() && more > 0 ? ` · ${length(more)} left` : '');
+  };
   const more = [...(skip ? [together(order('Previous', 'Asked for the one before.', () => ['skip', -1]), order('Next', 'Asked for the next one.', () => ['skip', 1]))] : []), ...tiles('', settings), folder && files(folder, order), ...(takes ? recordings(takes, order, length, () => others.forEach(allow)) : [])];
   for (const a of [state, ...(ready ?? [])]) bind(a, draw);
-  for (const a of [time, total].filter(Boolean)) bind(a, tell);
+  for (const a of [time, total, left, left && state].filter(Boolean)) bind(a, tell);
   draw();
   return panel(title, h('p', {}, now, ' ', clock), together(rec ? record : null, pause, plays ? play : null, stop), ...more, ...details.map((a) => { const el = h('small', { class: 'dim own' }); bind(a, (v) => { el.textContent = v; }); return el; }), h('p', { class: 'dim' }, note));
 }
@@ -1165,24 +1204,34 @@ function soon(draw) {
   let queued;
   return () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
 }
-/** The files that can be played in the folder that is open on the stick. Choosing anything else could load a scene, so only these are offered. */
-function files({ count, at, path }, order) {
-  const none = h('p', { class: 'dim' }, 'Reading the list…'), where = h('b'), box = h('div', { class: 'stored' }, none), made = [];
+/** The files that can be played in the folder that is open on the stick. Choosing anything else could load a scene, so only these are offered.
+ *  type: where the mixer says that an entry is a folder (1). Then those can be opened here. Its orders name the folder too, and it only takes them while it is stopped. */
+function files({ count, at, path, type }, order) {
+  const none = h('p', { class: 'dim' }, 'Reading the list…'), where = h('b'), box = h('div', { class: 'stored' }, none), made = [], open = () => (type ? [vals.get(path) ?? ''] : []), when = type && 'stopped';
+  const up = type && order('Folder above', 'Opening the folder above…', () => ['up', ...open()], when);
+  if (up) up.hidden = true;
   const draw = soon(() => {
     none.hidden = made.map((x) => x()).some(Boolean);
-    if (made.slice(0, vals.get(count)).every((_, i) => vals.has(at(i + 1)))) none.textContent = 'No WAV files in the folder that is open. Another folder can only be opened at the mixer.';
+    if (made.slice(0, vals.get(count)).every((_, i) => vals.has(at(i + 1)))) none.textContent = `No WAV files in the folder that is open.${type ? '' : ' Another folder can only be opened at the mixer.'}`;
   });
-  bind(path, (v) => { where.textContent = v; });
+  bind(path, (v) => { where.textContent = v || (type ? 'at the top' : ''); if (up) up.hidden = !v; });
   bind(count, (max) => {
     while (made.length < Math.min(max, 999)) {
-      const n = made.length + 1, a = at(n), text = h('b'), play = order('Play', 'Asked for that file.', () => ['file', n, vals.get(a)]), line = h('div', { class: 'row', hidden: true }, h('span', {}, text), play);
+      const n = made.length + 1, a = at(n), text = h('b'), play = order('Play', 'Asked for that file.', () => ['file', n, vals.get(a), ...open()], when), enter = type && order('Open', 'Opening that folder…', () => ['folder', n, vals.get(a), ...open()], when);
+      const line = h('div', { class: 'row', hidden: true }, h('span', {}, text), play, enter);
       box.append(line);
-      made.push(() => { const name = vals.get(a) ?? '', ok = n <= vals.get(count) && /\.wav$/i.test(name); text.textContent = name; play.setAttribute('aria-label', `Play ${name}`); line.hidden = !ok; return ok; });
+      made.push(() => {
+        const name = vals.get(a) ?? '', kind = type ? vals.get(type(n)) : 0, ok = n <= vals.get(count) && !!name && (kind === 1 || (kind === 0 && /\.wav$/i.test(name)));
+        text.textContent = name; play.setAttribute('aria-label', `Play ${name}`); play.hidden = kind === 1; line.hidden = !ok;
+        if (enter) { enter.setAttribute('aria-label', `Open ${name}`); enter.hidden = kind !== 1; }
+        return ok;
+      });
       bind(a, draw);
+      if (type) bind(type(n), draw);
     }
     draw();
   });
-  return h('div', { class: 'files' }, h('p', { class: 'dim' }, 'Folder ', where), box);
+  return h('div', { class: 'files' }, h('p', { class: 'dim' }, 'Folder ', where), up, box);
 }
 /** On a line of their own in a panel. */
 const together = (...kids) => h('div', { class: 'tiles own' }, ...kids);
@@ -1210,7 +1259,7 @@ function monitorPage() {
     on.classList.add('danger', 'talk');
     return panel(`Talk ${x}`, on, ...tiles(`/config/talk/${x}/`, S.TALK), h('p', { class: 'dim' }, 'Heard in buses'), bitButtons(`/config/talk/${x}/destmap`, S.TALKDEST));
   };
-  return h('div', { class: 'live page' }, h('div', { class: 'panels' }, S.MONITOR.length ? panel('Monitor and headphones', ...tiles('', S.MONITOR)) : null, S.SOLO.length ? panel('Solo', ...tiles('', S.SOLO)) : null, ...S.RECORDERS.map(recorder), ...S.PANELS.map(([title, list]) => panel(title, ...tiles('', list))),
+  return h('div', { class: 'live page' }, h('div', { class: 'panels' }, S.MONITOR.length ? panel('Monitor and headphones', S.MONITORMETER ? levelNow('Level now', S.MONITORMETER, 60) : null, ...tiles('', S.MONITOR)) : null, S.SOLO.length ? panel('Solo', ...tiles('', S.SOLO)) : null, ...S.RECORDERS.map(recorder), ...S.PANELS.map(([title, list]) => panel(title, ...tiles('', list))),
     ...(!S.TALKS ? [S.TALKBACK.length ? panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Talk itself is only at the desk, because the desk doesn’t tell whether its microphone is open.')) : null] : [panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Tap a Talk button to open the microphone and tap again to close it.')), ...[...S.TALKS].map(talk)])));
 }
 
@@ -1348,7 +1397,8 @@ function saveCard(kind) {
     const n = slot.value;
     if (!used(n)) return;
     [name.value, note.value] = [get('name') ?? '', get('notes') ?? ''];
-    if (kind === 'snippet') for (const k in snip) bind(`${slotAt(kind, n)}/${k}`, (v) => { if (slot.value === n) { snip[k] = v; draw(); } });
+    const taken = new Set(); // once each: the mixer telling them again must not undo what was chosen since
+    if (kind === 'snippet') for (const k in snip) bind(`${slotAt(kind, n)}/${k}`, (v) => { if (slot.value === n && !taken.has(k)) { taken.add(k); snip[k] = v; draw(); } });
   } }, ...Array.from({ length: 100 - first }, (_, k) => {
     const n = k + first, o = h('option', { value: n }, `${n}`);
     for (const f of ['hasdata', 'name']) bind(`${slotAt(kind, n)}/${f}`, () => { o.textContent = used(n) ? `${n} (in use)` : `${n}`; });
@@ -1425,21 +1475,27 @@ const CHANNEL_SAFES = /\/(chan16|chan32|return|buses|lrmtxdca)$/;
 const safes = (which) => [h('p', { class: 'dim' }, 'Lit parts stay as they are when a scene loads.'), ...S.SAFES.filter(([, a]) => which(a)).map(([title, a, names]) => panel(title, bitButtons(a, names)))];
 const SCENE_NAME = 16; // how long the SQ lets it be
 const sceneName = (i) => `/-snap/${S.nn(i)}/name`;
+/** An Edit button for a stored scene. It opens a box at the end of its line to rename or delete it. */
+function nameEditor(what, i, longest, rename, remove) {
+  const edit = h('button', { 'aria-label': `Edit ${what} ${i}`, 'aria-expanded': 'false', onclick: () => (box ? close() : open()) }, 'Edit');
+  let box;
+  const close = () => { box?.remove(); box = null; edit.setAttribute('aria-expanded', false); };
+  const open = () => {
+    const old = vals.get(sceneName(i)), name = nameBox(old, longest); // the mixer only acts if it still has this name
+    box = h('form', { class: 'save edit', onsubmit: (e) => { e.preventDefault(); rename(old, name.value); } }, field('Name', name),
+      h('div', { class: 'naming' }, h('button', {}, 'Rename'), h('button', { type: 'button', onclick: () => remove(old) }, 'Delete')));
+    edit.closest('.row').append(box);
+    edit.setAttribute('aria-expanded', true);
+  };
+  return { edit, close };
+}
 /** The scenes that have a name. The first `editable` of them can be renamed and deleted. */
 function namedScenes(count, load, editable = 0) {
   const none = h('p', { class: 'dim' }, 'Reading the list…'), all = upTo(count);
   return card('Scenes', h('div', { class: 'stored' }, none, ...all.map((i) => {
-    const text = h('b'), edit = i > editable ? h('span', {}) : h('button', { 'aria-label': `Edit scene ${i}`, 'aria-expanded': 'false', onclick: () => (box ? close() : open()) }, 'Edit');
+    const text = h('b'), { edit, close } = i > editable ? { edit: h('span', {}), close() {} } : nameEditor('scene', i, SCENE_NAME, (old, name) => command({ scene: ['rename', i, old, name] }, `Renaming scene ${i}…`),
+      async (old) => { if (await sure(`Delete scene ${i} “${old}”? It is gone for good.`)) command({ scene: ['delete', i, old] }, `Deleting scene ${i}…`); });
     const line = h('div', { class: 'row', hidden: true }, h('span', {}, text), edit, h('button', { 'aria-label': `Load scene ${i}`, onclick: () => load(i, null, vals.get(sceneName(i))) }, 'Load'));
-    let box;
-    const close = () => { box?.remove(); box = null; edit.setAttribute('aria-expanded', false); };
-    const open = () => {
-      const old = vals.get(sceneName(i)), name = nameBox(old, SCENE_NAME); // the desk only acts if it still has this name
-      box = h('form', { class: 'save edit', onsubmit: (e) => { e.preventDefault(); command({ scene: ['rename', i, old, name.value] }, `Renaming scene ${i}…`); } }, field('Name', name),
-        h('div', { class: 'naming' }, h('button', {}, 'Rename'), h('button', { type: 'button', onclick: async () => { if (await sure(`Delete scene ${i} “${old}”? It is gone for good.`)) command({ scene: ['delete', i, old] }, `Deleting scene ${i}…`); } }, 'Delete')));
-      line.append(box);
-      edit.setAttribute('aria-expanded', true);
-    };
     bind(sceneName(i), (v) => {
       if (text.textContent !== `${i} · ${v}`) close();
       text.textContent = `${i} · ${v}`;
@@ -1485,20 +1541,21 @@ function scopeCard(groups) {
 function snapshotsPage() {
   const scope = S.SNAPSHOTS.scope && scopeCard(S.SNAPSHOTS.scope), scopeOf = (i) => `/-snap/${S.nn(i)}/scope`;
   const at = sceneName, none = h('p', { class: 'dim' }), box = h('div', { class: 'stored' }, none), all = upTo(S.SNAPSHOTS.count);
-  const act = async (op, i, question, doing) => {
+  const act = async (op, i, question, doing, name) => {
     const what = `snapshot ${i} “${vals.get(at(i))}”`, parts = op === 'load' && scope ? scope.text() : null, known = vals.has(scopeOf(i));
     if (parts === undefined) return;
     if (parts && !known && !scope.every()) return say('The mixer has not said yet that it can load only a part. Try again in a moment.');
-    if (await sure(question(what, parts && !scope.every()))) command({ snap: [op, i, ...(parts && known ? [parts] : [])] }, `${doing} ${what}…`);
+    if (await sure(question(what, parts && !scope.every()))) command({ snap: [op, i, ...(name ? [name] : parts && known ? [parts] : [])] }, `${doing} ${what}…`);
   };
   for (const i of all) {
-    const text = h('b'), now = h('small', {}, 'Loaded last'), line = h('div', { class: 'row', hidden: true }, h('span', {}, text, now),
-      h('button', { 'aria-label': `Delete snapshot ${i}`, onclick: () => act('delete', i, (what) => `Delete ${what}? It is gone for good.`, 'Deleting') }, 'Delete'),
+    const text = h('b'), now = h('small', {}, 'Loaded last'), { edit, close } = nameEditor('snapshot', i, S.NAMES, (old, name) => command({ snap: ['rename', i, name, old] }, `Renaming snapshot ${i}…`), (old) => act('delete', i, (what) => `Delete ${what}? It is gone for good.`, 'Deleting', old));
+    const line = h('div', { class: 'row', hidden: true }, h('span', {}, text, now), edit,
       h('button', { 'aria-label': `Load snapshot ${i}`, onclick: () => act('load', i, (what, part) => `Load ${part ? 'the chosen parts of ' : ''}${what}? It changes the mixer at once.`, 'Loading') }, 'Load'));
     box.append(line);
     bind('/-snap/index', (v) => { now.hidden = v !== i; });
     if (scope) bind(scopeOf(i), () => {});
     bind(at(i), (v) => {
+      if (text.textContent !== `${i} · ${v}`) close();
       text.textContent = `${i} · ${v}`;
       line.hidden = !v;
       none.hidden = all.some((k) => vals.get(at(k)));
@@ -1633,7 +1690,7 @@ function connectPage() {
 
 // ---- Shell ----
 const PAGES = { Mix: mixPage, Meters: metersPage, Effects: fxPage, Scenes: scenesPage, Routing: routingPage, Monitor: monitorPage, Connect: connectPage };
-const view = { page: 'Mix', layer: '', bus: 0, fine: false, mutes: true, strip: null, stage: 'Overview', band: 1, fx: 0, route: 'Outputs 1–16', out: 1, show: 'Scenes', picking: false, copying: false, rta: '', layering: null, held: null, editing: null, adding: null, joining: null, snip: { eventtyp: 0, channels: 0, auxbuses: 0, maingrps: 0 } };
+const view = { page: 'Mix', layer: '', bus: 0, fine: false, mutes: true, cueB: false, strip: null, stage: 'Overview', band: 1, fx: 0, route: 'Outputs 1–16', out: 1, show: 'Scenes', picking: false, copying: false, rta: '', layering: null, held: null, editing: null, adding: null, joining: null, snip: { eventtyp: 0, channels: 0, auxbuses: 0, maingrps: 0 } };
 const ICONS = {
   Meters: 'M5 20v-7M10 20V4M15 20v-10M20 20V8', copy: 'M9 9h11v11H9zM15 9V4H4v11h5',
   Effects: 'M6 3v18M12 3v18M18 3v18M3 8h6M9 15h6M15 6h6', Scenes: 'M3 6h7l2 3h9v10H3z', Routing: 'M3 6h5l8 12h5M3 18h5l8-12h5', Monitor: 'M4 16v-3a8 8 0 0 1 16 0v3M4 14h3v6H4zM17 14h3v6h-3z',
@@ -1676,7 +1733,11 @@ function header() {
     : Object.keys(PAGES).filter((p) => p !== 'Mix' && hasPage(p)).map((p) => tool(p, pageName(p), () => go({ page: p, strip: null, fx: 0, layering: null, adding: null, editing: null }), { 'aria-current': p === view.page && 'page' }))));
 }
 const $ = (id) => document.getElementById(id);
-function go(change) { Object.assign(view, change); render(); }
+function go(change) {
+  if (change.page) unlocked = false;
+  Object.assign(view, change);
+  render();
+}
 
 function drawStatus() {
   document.body.classList.toggle('online', online());
@@ -1688,12 +1749,6 @@ function render() {
   subs.clear();
   meters = [];
   header();
-  const soloed = new Set();
-  $('solo').onclick = () => { for (const a of [...soloed]) set(a, 0); };
-  for (const i of upTo(S.SOLOS)) {
-    const a = `/-stat/solosw/${S.nn(i)}`;
-    bind(a, (v) => { v ? soloed.add(a) : soloed.delete(a); $('solo').hidden = !soloed.size; $('solo').textContent = `Clear solo (${soloed.size})`; });
-  }
   const talking = new Set();
   $('talk').onclick = () => { for (const a of [...talking]) set(a, 0); };
   for (const x of S.TALKS) {
@@ -1703,10 +1758,21 @@ function render() {
   for (const e of $('main').querySelectorAll('[data-keep]')) scrolls[e.dataset.keep] = [e.scrollLeft, e.scrollTop];
   const at = document.activeElement?.dataset.at;
   $('main').replaceChildren(PAGES[view.page]());
+  // Only now, because the mixer is asked in this order and there can be hundreds: first what is on the screen.
+  const soloed = new Set();
+  $('solo').hidden = true; // until one is known
+  $('solo').onclick = () => { for (const a of [...soloed]) set(a, 0); };
+  for (const i of upTo(S.SOLOS)) {
+    const a = `/-stat/solosw/${S.nn(i)}`;
+    if (view.page === 'Connect' && !vals.has(a)) continue; // or they would hold up the strips that come next
+    bind(a, (v) => { v ? soloed.add(a) : soloed.delete(a); $('solo').hidden = !soloed.size; $('solo').textContent = `Clear solo (${soloed.size})`; });
+  }
   if (at) $('main').querySelector(`[data-at="${at}"]`)?.focus({ preventScroll: true });
   for (const e of $('main').querySelectorAll('[data-keep]')) [e.scrollLeft, e.scrollTop] = scrolls[e.dataset.keep] ?? [0, 0];
   drawStatus();
 }
+// A held Enter clicks a button again and again, and would flip a mute many times a second.
+document.body.addEventListener('keydown', (e) => { if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault(); });
 document.body.insertAdjacentHTML('beforeend', `<svg class="shades" aria-hidden="true"><defs>${P.SHADES}</defs></svg>`);
 render();
 connect();
