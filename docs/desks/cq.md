@@ -19,7 +19,7 @@ Of the 410 numbers in its tables, 392 were compared with the pretend mixer by a 
 - **Only one such connection at a time. Confirmed** (P 1.1). While Allen & Heath's MIDI Control is connected over the network, OpenFOH can't be. After a lost connection the mixer may keep the old one for a while, and OpenFOH keeps trying (**guess** that it lets go by itself).
 - The MIDI channel is always 1. **Confirmed** (P 1.3).
 - It reports every change made on the mixer or in a connected app, as far as the setting has a number. **Confirmed** (P 1.2).
-- This connection tells no name, model or firmware version. **Confirmed** as far as P lists everything. Whether it can be searched for is **unknown**. We treat it as one that can't be found.
+- This connection tells no name, model or firmware version. **Confirmed** as far as P lists everything. It can be searched for on UDP port 51320: see [quold.md](quold.md#connection).
 
 ## Models
 

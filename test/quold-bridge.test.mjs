@@ -57,13 +57,16 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
   /** Everything is read again. */
   const again = async (what, act) => { const was = pages.map((p) => p.resets); act(); await until(() => pages.every((p, i) => p.resets > was[i]), what); await ready(); };
   const settings = settingsOf('Qu-32');
-  /** The page's value for a byte of the desk, worked out from the document. */
+  /** The page's value for a byte of the desk, worked out from docs/desks/quold.md. */
   const shown = (name, va) => {
     if (/^(Fader|Send Level)/.test(name)) return S.level.from({ 0: -Infinity, 0x3f: -10, 0x62: 0, 0x7f: 10 }[va]);
     if (/^Mute (?!MG)/.test(name)) return 1 - va;
     const max = settings.get(name)?.max ?? 127;
-    if (/ Type /.test(name) && max === 6) return va / 6;
-    if (max === 1 || /Comp (Type|Ratio)/.test(name)) return va;
+    if (/^[LH]F Type/.test(name)) return +(va > 0);
+    if (/^Comp Ratio/.test(name)) return Math.round((va * 16) / 127);
+    if (/^[LH]F Width/.test(name)) return (Math.round((va * 25) / 127) - 1) / 24;
+    if (/^(LM|HM) Width/.test(name)) return Math.round((va * 24) / 127) / 24;
+    if (max === 1 || /^Comp Type/.test(name)) return va;
     if (/^((LF|LM|HM|HF) Gain|GEQ|Digital|Stereo)/.test(name)) return va <= 64 ? va / 128 : 0.5 + (va - 64) / 126;
     return va / max;
   };
@@ -94,7 +97,7 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
       desk.heard.length = 0;
       const want = new Map();
       for (let i = 0; i < rows.length; i += 200) {
-        const part = rows.slice(i, i + 200).map(([a, spec]) => { const v = spec.kind === 'enum' ? end * (spec.names.length - 1) : end, [name] = deskName(a, S.ALL); want.set(name, /^Mute (?!MG)/.test(name) ? 1 - v : spec.kind === 'enum' && spec.names.length > 2 ? v : v * settings.get(name).max); page.v[a] = v; return [a, v]; });
+        const part = rows.slice(i, i + 200).map(([a, spec]) => { const v = spec.kind === 'enum' ? end * (spec.names.length - 1) : end, [name] = deskName(a, S.ALL); want.set(name, /^Mute (?!MG)/.test(name) ? 1 - v : !end && /^[LH]F Width/.test(name) ? 5 : end * settings.get(name).max); page.v[a] = v; return [a, v]; });
         page.send({ set: part, t: page.stamp });
         await sleep(20);
       }
@@ -112,7 +115,7 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
   });
   await t.test('changes at the desk show on both pages', async () => {
     await sleep(400);
-    for (const [name, va] of [['Fader Ip1', 0x3f], ['Mute Ip1', 1], ['Mute MG2', 1], ['LF Type Mix9-10', 6], ['Pan Ip4 Mix5-6', 0x4a], ['PAFL LR', 1], ['Comp Ratio Ip3', 80], ['Local Gain Ip7', 127], ['Mix Pre FXRet2 Grp1-2', 1]]) {
+    for (const [name, va] of [['Fader Ip1', 0x3f], ['Mute Ip1', 1], ['Mute MG2', 1], ['LF Type Mix9-10', 6], ['HF Type Mix9-10', 7], ['HF Width Ip3', 0x7f], ['LM Width Ip3', 0x35], ['Pan Ip4 Mix5-6', 0x4a], ['PAFL LR', 1], ['Comp Ratio Ip3', 80], ['Local Gain Ip7', 127], ['Mix Pre FXRet2 Grp1-2', 1]]) {
       const [a] = all().find(([x]) => deskName(x, S.ALL)[0] === name);
       desk.change(name, va);
       await until(() => pages.every((p) => near(p.v[a], shown(name, va), 0.001)), `${name} ${page.v[a]}`);
@@ -122,7 +125,7 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
     page.log = []; other.log = [];
     for (let k = 0; k <= 40; k++) { page.press(FADER, k / 40); await sleep(15); }
     await sleep(900);
-    assert.deepEqual([desk.desk['Fader Ip1'], page.v[FADER], other.v[FADER], page.log], [0x7f, 1, 1, []]);
+    assert.deepEqual([desk.desk['Fader Ip1'], page.v[FADER], other.v[FADER], page.log], [0x7f, 1, 1, [1]]); // told once where it ended, in case two people moved it
     assert.ok(other.log.every((v, i) => !i || v >= other.log[i - 1]), `the other page was told ${other.log}`);
   });
   await t.test('DCA assigns made on both sides add up', async () => {
@@ -242,11 +245,13 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
     const before = structuredClone(small.desk);
     S.use('quold', 'Qu-16');
     list = watch();
+    small.desk['PAFL Ip2'] = before['PAFL Ip2'] = 1;
     pick(SMALL);
     await until(() => page.status.ip === SMALL && page.status.model === 'Qu-16', 'the other desk');
     await ready();
     assert.deepEqual([small.heard, small.strays, small.asked, small.desk], [[], [], 1, before]);
     assert.equal(desk.busy, false);
+    assert.deepEqual(pages.map((p) => S.ALL.filter((s) => p.v[`/-stat/solosw/${S.nn(s.solo)}`] !== 0).map((s) => s.base)), [['/ch/02'], ['/ch/02']]); // known at once, all of them
     page.log = [];
     for (let k = 0; k <= 20; k++) { page.press(FADER, k / 20); await sleep(15); }
     await sleep(700);

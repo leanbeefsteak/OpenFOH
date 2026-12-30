@@ -15,6 +15,9 @@ The first part is about the DM3, DM5 and DM7. What differs on the CL, QL and TF 
 | **CM** | How that module talks and parses | Second hand |
 | **TF** | [hass-yamaha-tf](https://github.com/Geoffery10/hass-yamaha-tf), checked by its author on a real TF1 | Second hand, another model |
 | **CH** | [Yamaha RCP module for Chataigne](https://github.com/vk0eppel/Yamaha-RCP-Chataigne-Module) and [its OSC sister](https://github.com/vk0eppel/DM7-OSC-Chataigne-Module), partly checked by their author on a real DM7 | Second hand |
+| **C39** | A DM3 owner's log in [Companion's issue 39](https://github.com/bitfocus/companion-module-yamaha-rcp/issues/39), 2024 | A real DM3 |
+| **C41** | [A thread in the forum of Companion's author](https://discourse.checkcheckonetwo.com/t/yamaha-rcp-change-meter-scope/4197), 2024: two owners' meter readings on real DM7s, and what Yamaha told him | Real DM7s, and the maker second hand |
+| **SK** | [yamaha-dm3-protocol](https://github.com/saukoa/yamaha-dm3-protocol) by saukoa (no licence, so only facts), from a real DM3 with firmware 3.10. Its list of what RCP does not offer was made with other names than the desk's, so it isn't used here | A real DM3 |
 | **RE** | [Remora's guide](https://stoatworks-labs.com/software/remora/guide/), run on a real DM3 | Second hand |
 | **FW** | DM3 firmware 3.10, TF 4.56, CL and QL 5.91: our own reading, on 2026-12-30, of the texts and tables inside the maker's published firmware. Only facts are written down here, and no firmware or code. A setting that is in there can still be refused by a real desk | Reported from firmware, not tried |
 
@@ -26,16 +29,16 @@ Yamaha documents OSC over UDP 49900, for at most four remotes (Y3, Y7). That way
 
 | Fact | Status |
 |---|---|
-| TCP port 49280, no login, each line ends in LF | **Confirmed** (CM, TF, CH, RE on a DM3) |
-| `get <parameter> <x> <y>` and `set <parameter> <x> <y> <value>`, counted from 0 | **Confirmed** (CM, TF) |
-| Answers `OK get <parameter> <x> <y> <value> "<text>"`. The text can be missing, and for −∞ it isn't plain text | **Confirmed** (TF) |
-| `OKm` instead of `OK`: the value was changed to one that fits | **Confirmed** on a TF (TF) |
-| `ERROR get WrongFormat`: which setting it was about isn't said | **Confirmed** on a TF (TF) |
-| `NOTIFY set …` arrives by itself when somebody else changes something, without subscribing | **Confirmed** on a DM7 (CH) and a TF (TF). DM3, DM5: **guess** |
+| TCP port 49280, no login, each line ends in LF | **Reported** (CM, TF, CH, RE on a DM3) |
+| `get <parameter> <x> <y>` and `set <parameter> <x> <y> <value>`, counted from 0 | **Reported** (CM, TF) |
+| Answers `OK get <parameter> <x> <y> <value> "<text>"`. The text can be missing, and for −∞ it isn't plain text | **Reported** (TF) |
+| `OKm` instead of `OK`: the value was changed to one that fits | **Reported** on a TF (TF) |
+| `ERROR get WrongFormat`: which setting it was about isn't said | **Reported** on a TF (TF) |
+| `NOTIFY set …` arrives by itself when somebody else changes something, without subscribing | **Reported** on a DM7 (CH), a DM3 (SK) and a TF (TF). DM5: **guess** |
 | We are not told about our own changes. So everything written is read back | **Guess** (CH). Works either way |
-| `devinfo productname` gives the model in quotes | **Confirmed** (CM, CH) |
+| `devinfo productname` gives the model in quotes | **Reported** (CM, CH) |
 | The exact words: we expect `DM3`, `DM5` or `DM7` in it, and a C after that for the Compact | **Guess**. For the other series see the end. Any answer that fits no model counts as "not this mixer" |
-| `devinfo devicename` gives the desk's own name | **Confirmed** to exist (CH). If it fails, the model is shown |
+| `devinfo devicename` gives the desk's own name | **Reported** to exist (CH). If it fails, the model is shown |
 | Names are in double quotes. What happens to a quote inside a name | **Guess**. We never send one |
 | How many RCP connections a desk takes | **Unknown**. OpenFOH uses one, however many pages are open |
 | A pace of about 200 questions a second is fine | **Guess**. Companion sends one every 5 ms or faster |
@@ -82,6 +85,8 @@ Paths start with `MIXER:Current/` unless they say `IO:`. X is the strip and Y wh
 | `…/LPF/On`, `Freq`, `Slope` | 0 | Hz × 10, 200 to 200000. Slope 6 or 12 | DM5, DM7 |
 | `IO:Current/InCh/HAGain` | 0 | dB, 0 to 64. X is the **local input**, not the channel (Y) | DM3 |
 | `IO:Current/InCh/48VOn` | 0 | 0, 1. X is the local input (Y) | DM3 |
+| `MuteGrpCtrl/Label/Name` | 0 | text, 8 characters (Y; PL says 64). Only read, for the buttons of the mute groups | all |
+| `Mix/Out/Balance`, `Mtrx/…`, `St/…` | 0 | −63 for left to 63 for right, as pan (Y, table 2). On the page under Config. A mix also has `ToSt/Pan`, which is another setting. What the balance of a mono mix or matrix does isn't said | all |
 | `MuteGrpCtrl/On` | 0 | 1 mutes everything in the group. It doesn't change the strips' own On (YS, StageMix guide) | all |
 | `Cue/<strip>/On` | 0 is cue A. The DM7 also has 1, for cue B. The page has "Solo to cue B" for that, and Clear solo clears both | 0, 1 | all |
 | `Monitor/On`, `Fader/Level`, `CueInterruption` | 0 | X is the monitor. On the DM5 and DM7 Y7 ends the levels of the monitors and cues at 0 dB and PL at +10. The desk itself limits what it gets, and that is read back | all |
@@ -91,13 +96,25 @@ Paths start with `MIXER:Current/` unless they say `IO:`. X is the strip and Y wh
 | `InCh/Port/HA/Gain` | 0 | mic gain per channel, see below | DM5, DM7 |
 | `InCh/Phase` | 0 | 0, 1. We take 1 for inverted (**guess**). Only in Y7 | DM5, DM7 |
 | `<InCh, Mix, Mtrx>/PEQ/On`, `LowShelving/On`, `HighShelving/On` | 0 | 0, 1. The shelves are the types of the first and last band on the page | DM5, DM7 |
-| `…/PEQ/Band/Freq`, `Gain`, `Q`, `Bypass` | band: 4 on inputs, 8 on the others | Hz × 10, 200 to 200000. dB × 100, ±1800. × 1000, 100 to 16000. 0, 1. The matrices' `Freq` is in Y7 and missing in PL | DM5, DM7 |
+| `…/PEQ/Band/Freq`, `Gain`, `Q`, `Bypass` | band: 4 on inputs, 8 on the others | Hz × 10, 200 to 200000. dB × 100, ±1800 (Y7 prints 10 as the scale, but that would be ±180 dB). × 1000, 100 to 16000. 0, 1. The matrices' `Freq` is in Y7 and missing in PL | DM5, DM7 |
+| `Mix/PEQ/On`, `Mtrx/PEQ/On`, and `PEQ/Band/Freq`, `Gain`, `Q` | 0, and band: 4 | The same limits as on the DM5 and DM7. PL gives no units for the DM3, and Y3 leaves this EQ out, so the units are taken from Y7. PL's starting values fit: 1250 would be 125 Hz, and 700 a Q of 0.7. **Reported**, not tried. There is no bypass per band | DM3 |
 
 Whether the desk tells us what else moved after a move of ours is unknown. So after each, the neighbouring strip (1 and 2, 3 and 4) and the send to the neighbouring mix or matrix are read again too, in case they are a pair.
 
-**Mic gain on the DM5 and DM7.** The sources disagree on the unit. A real DM7 lists −6 to 66 (PL), so whole dB. Y7 says −600 to 6600 (0 to 6400 on the DM5), so dB × 100. With the wrong one a small move could open a preamp all the way. So OpenFOH reads every gain on connecting: one that isn't 0 and is below 100 means whole dB, and 100 or more means hundredths. Until one has told, no gain is shown and none can be changed. If all of them are at 0 dB, turn one up at the desk.
+**Mic gain on the DM5 and DM7.** The sources disagree on the unit. A real DM7 lists −6 to 66 (PL), so whole dB. Y7 says −600 to 6600 (0 to 6400 on the DM5), so dB × 100. With the wrong one a small move could open a preamp all the way. So OpenFOH reads every gain on connecting: one that isn't 0 and is below 100 means whole dB, and 100 or more means hundredths. Until one has told, no gain is shown and none can be changed. If all of them are at 0 dB, turn one up at the desk. A recording of a real DM7 has −600, 100 and 1800 (CH), so at least that one counted in hundredths.
 
-**Scenes** are loaded with `ssrecall_ex scene_a 5` on the DM3 (0 to 99) and `ssrecallt_ex scene_a "4.00"` on the others (1.00 to 499.99), each with a list A and B. The commands are **confirmed** (Y3, Y7) for OSC. That RCP takes the same words is a **guess**. If not, the desk answers with an error and nothing happens.
+**Scenes** are loaded with `ssrecall_ex scene_a 5` on the DM3 (0 to 99) and `ssrecallt_ex scene_a "4.00"` on the others (1.00 to 499.99), each with a list A and B. The commands are **confirmed** (Y3, Y7) for OSC. The DM3 takes the same over RCP: **reported** (C39), where `"1.00"` got the answer `ERROR ssrecall_ex WrongFormat`. On the DM5 and DM7 it is a **guess**. If it is wrong, the desk answers with an error and nothing happens.
+
+**The names of scenes** aren't shown yet. How to ask for them:
+
+| Question | Answer | Status |
+|---|---|---|
+| DM3: `ssinfo_ex scene_a 20` | `OK ssinfo_ex scene_a 20 "A20" "GAME" "" user`: list, number, number as text, name, comment, kind | **Reported** (C39) |
+| DM7: `sscurrentt_ex scene_a`, then `ssinfot_ex scene_a <number>` | list, number, `modified` or not. Then list, number, number, name, comment, kind | **Reported** for OSC (CH). RCP: **guess** |
+| CL, QL: `ssinfo_ex MIXER:Lib/Scene <number>` | nobody has written one down | **Guess** (CM) |
+| Which scenes exist, without asking for each | | **Unknown**. What an empty place answers isn't known either |
+
+The page's list of named scenes counts from 1 and knows a single list, while the DM3 has 0 to 99 twice. Until that is changed in ui/app.js, a name from list A could stand beside a scene of list B, so none are shown.
 
 **Muted by a DCA.** A DCA that is off mutes its channels (Yamaha's CL5 manual). Where the desk tells who is in it (DM5, DM7, CL, QL), the page then writes `DCA 1` on the Mute button of a channel that is otherwise open. That the channel's own switch stays on is a **guess**. Who is in a mute group isn't told, so those can't be shown.
 
@@ -105,21 +122,38 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 
 **Colours.** DM3: Blue, Orange, Yellow, Purple, Cyan, Magenta, Red, Green, Off (CH, CM). Others: Blue, Orange, Yellow, Purple, SkyBlue, Pink, Red, Green, LightGreen, White, Off, and the desk itself says `OFF` (seen on a DM7, CH). The page has the X32's eight, so the nearest one is shown. The DM3 has no white, so the page doesn't offer it there.
 
-**Scenes.** `NOTIFY sscurrent…` comes when a scene is recalled (seen on a DM7, CH), sometimes under a neighbouring name and with another number than the desk shows. OpenFOH then refuses moves for 1.5 seconds and reads everything again. It may do the same when a scene is only stored. That such a line ending in `modified` only means "changed since the recall" is a **guess**. It is ignored, or the first fader moved after a recall would freeze every page.
+**Scenes.** `NOTIFY sscurrent…` comes when a scene is recalled (seen on a DM7, CH; a DM3 sends `ssrecall_ex scene_a 20` and then `sscurrent_ex scene_a 20 unmodified`, C39), sometimes under a neighbouring name and with another number than the desk shows. OpenFOH then refuses moves for 1.5 seconds and reads everything again. It may do the same when a scene is only stored. That such a line ending in `modified` only means "changed since the recall" is a **guess**. It is ignored, or the first fader moved after a recall would freeze every page.
 
 **Meters.** `mtrstart MIXER:Current/InCh/PreFader 100` asks for levels every 100 ms, for about 10 seconds. They arrive as `NOTIFY mtr MIXER:Current/InCh/PreFader level 5A 3C …`, two hexadecimal digits per strip.
 
 | Fact | Status |
 |---|---|
-| The two lines, and the 10 seconds | **Confirmed** on a TF (TF). DM: **guess** |
-| The points `PreFader` and `PostOn`, and values from 0 to 127 | **Confirmed** (PL) |
-| Level in dB = value − 126 | **Guess**, from how Companion turns dB into values. It only moves the drawing |
+| The two lines, and the 10 seconds | **Reported** on a TF (TF). DM: **guess** |
+| The points `PreFader` and `PostOn`, and values from 0 to 127 | **Confirmed** (PL), but on the DM7 the values must go higher, see below |
+| DM3: level in dB = value − 126 | **Reported**: Companion's author compares it with his own DM3 (C41) |
+| DM7: the full byte, on a curve of its own, see below | **Reported**, see below. It only moves the drawing |
+| DM5: the same as the DM7 | **Guess**. Companion has one setting for both |
+
+The DM7's curve, as straight lines between these points. It gives the same as Companion's table (`wtMtrTable.json`):
+
+| Value | 0 | 4 | 7 | 11 | 21 | 36 | 66 | 231 | 237 | 243 | 254 | 255 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| dB | −190 | −130 | −100 | −80 | −60 | −45 | −30 | 3 | 6 | 12 | 34 | over |
+
+So 0 dB is 216 (D8), and each step from −30 to 3 dB is 0.2 dB. What speaks for it (C41):
+
+- Two owners saw `value − 126` go wrong on a real DM7 and a DM7 Compact in the same way: the first sign of a signal at −29 dB, orange up to −21 and full from −17. On this curve −29 dB is 71, −21 is 111 and −17.8 is 127, which would then have been taken for −55, −15 and +1 dB. That fits.
+- Yamaha confirmed to Companion's author that the DM7's meters differ from the other desks'. He then changed only the DM7 (version 3.5.3).
+- Against it: the desk's own list says the highest value is 127 (PL), as for all others, and nobody has written that the new curve is right.
+
+**What to look for:** send the desk's oscillator to a channel at −20 dB. A DM5 or DM7 should send 74 (116), and any other desk 6A (106).
 
 ## Before or after the fader
 
-`PrePost` of a send is 0 for after the fader and 1 for before it, on the **DM3 and TF only**. Yamaha doesn't say so. It follows from two things that don't depend on each other:
+`PrePost` of a send is 0 for after the fader and 1 for before it, on the **DM3 and TF only**. Yamaha doesn't say so. It follows from three things that don't depend on each other:
 
 - FW: the desk ties this address to a setting that is called "Pre", in the same way as it ties `On` to the switch of the send.
+- SK: in the protocol of the DM3 Editor, on another port, the switch of the send from stereo to matrix 1 is 0 for post and 1 for pre. Seen on a real DM3, but not over RCP.
 - PL and PT: when new, sends to mixes and matrices are 1 and sends to effects are 0. Monitors normally come from before the fader and effects from after it.
 
 It is still a **guess** until somebody tries it, so listen before you rely on it for a singer's monitor. A send is found at `<strip>/ToMix/PrePost`, `ToMtrx/PrePost` (not on the TF) or `ToFx/PrePost`.
@@ -129,12 +163,15 @@ It is still a **guess** until somebody tries it, so listen before you rely on it
 | Part | Models | Why not |
 |---|---|---|
 | `PEQ/Type` (PRECISE, AGGRESSIVE, SMOOTH, LEGACY), `PEQ/BankSelect` | DM5, DM7 | No place on the page, and the numbers of the types are unknown |
-| Mix and matrix EQ, HPF and LPF switches | DM3 | Not in Y3, and PL has no frequency for the filters |
-| Storing scenes, and their names | all | The names need `ssinfo_ex`, whose answer isn't documented. Without them it is too easy to overwrite the wrong scene |
+| Mix and matrix HPF and LPF switches | DM3 | PL has no frequency for them |
+| `PEQ/Band/Type` of mixes and matrices | DM3 | A word of up to 6 letters, of which only `Bell` is known (PL). The page draws every band as a bell, so the curve is wrong for a band that is something else |
+| Storing scenes | all | It overwrites without asking (CM). Without the names it is too easy to hit the wrong scene |
+| Scene names | all | See Scenes above |
 | `InCh/DigitalGain` (dB × 100, −9600 to 2400) | DM5, DM7 | Only in Y7. Left for when somebody asks |
-| Mute group names | all | Where they are isn't in any of the sources. The CL, QL and TF have them |
 | `PrePost` of every send | DM5, DM7 | Yamaha only says "0: OFF, 1: ON" (Y7). Which one is pre is unknown, and a wrong guess would put a singer's monitor behind the fader |
-| Pan of stereo strips, `Out/Balance`, `PanLink`, `PanMode`, `BusType` | all | Two halves have two pans. The rest has no place, and the words for `BusType` are unknown |
+| Pan of stereo strips, `PanMode`, `BusType` | all | Two halves have two pans. The rest has no place, and the words for `BusType` are unknown |
+| `Mix/PanLink`, `Mtrx/PanLink` (0, 1) | all | It seems to let the pans of all sends follow the channels. If the desk doesn't report those, the page would show old ones |
+| `IO:Current/Dev/48VActiveOn`, `SystemStatus`, `SyncStatus` | DM3 | Only to be read (PL), and the page has no place for that |
 | `Cue/CueMode`, `Cue/InCh/Point`, `Monitor/St/SourceSelect` and similar | all | The words or numbers they take are unknown |
 | 5.1 surround pan, monitor and downmix | DM5, DM7 | No place on the page |
 | `St/DCA/Assign` | DM5, DM7 | PL gives it 12 strips where there are 4, so something is wrong there |
@@ -160,6 +197,7 @@ Added on 2026-12-28, for the CL1, CL3, CL5, QL1, QL5, TF1, TF3, TF5 and TF-RACK.
 | **CM** | How [that module](https://github.com/bitfocus/companion-module-yamaha-rcp) talks and parses: `src/index.ts`, `paramFuncs.ts`, `actions.ts`, `channels.ts`, `rcpNames.json` | Second hand |
 | **BH** | [yamaha-rcp-docs](https://github.com/BrenekH/yamaha-rcp-docs) by BrenekH: `NOTIFY`, `ERROR` and −32768 for −∞, on a TF | Second hand |
 | **TF** | [hass-yamaha-tf](https://github.com/Geoffery10/hass-yamaha-tf), as in the first part | Second hand, on a real TF1 |
+| **YT** | Yamaha's [TF series](https://usa.yamaha.com/business/audio/products/mixers/tf/index.html) and [TF-RACK](https://usa.yamaha.com/products/proaudio/mixers/tf-rack/specs.html) pages | Maker |
 | **YC** | Yamaha's own "Specs" pages of the CL, QL and TF series on usa.yamaha.com. The exact links weren't kept | Maker |
 
 **FW** here is the same as in the first part. In PC and PT every line starts with `OK` or `--`, and says `r`, `rw` or `--` for reading and writing. Nobody explains the `--`. OpenFOH uses only `OK` lines with `rw`, and `r` for reading. The one exception is `InputChLink`, which is only asked for.
@@ -170,7 +208,7 @@ Added on 2026-12-28, for the CL1, CL3, CL5, QL1, QL5, TF1, TF3, TF5 and TF-RACK.
 
 | | CL1 | CL3 | CL5 | QL1 | QL5 | TF1, TF-RACK | TF3, TF5 | Source |
 |---|---|---|---|---|---|---|---|---|
-| Input channels | 48 | 64 | 72 | 32 | 64 | 32 | 40 | YC |
+| Input channels | 48 | 64 | 72 | 32 | 64 | 32 | 40 | YC, YT |
 | Stereo inputs (halves) | 8 (16) | 8 (16) | 8 (16) | 8 (16) | 8 (16) | 2 (4) | 2 (4) | YC, PC, PT |
 | Effect returns (halves) | – | – | – | – | – | 2 (4) | 2 (4) | YC, PT |
 | Mix buses | 24 | 24 | 24 | 16 | 16 | 20 | 20 | YC, PC, PT |
@@ -181,7 +219,7 @@ Added on 2026-12-28, for the CL1, CL3, CL5, QL1, QL5, TF1, TF3, TF5 and TF-RACK.
 | Mute groups | 8 | 8 | 8 | 8 | 8 | 6 | 6 | PC, PT |
 
 - PC and PT have one list per series, with the sizes of the biggest model. OpenFOH only asks for what the model has.
-- The TF-RACK's 32 channels are a **guess**: Yamaha sells it as a 40-channel mixer, as it does the TF1. If it has 40, the last eight are missing on the page.
+- The TF1 and TF-RACK have 32 input channels: **confirmed** (YT). The 40 that Yamaha also names are 32 mono, 2 stereo and 2 returns, where the TF3 and TF5 have 48. A real TF1 sends 32 levels for its inputs too (TF). TF's notes say that a TF1 has 40 `InCh`, but that is the size in the list of the whole series.
 - **The names of the models are a guess.** Nobody has written down what these desks answer to `devinfo productname`. We expect the names in the table. Capitals, spaces, dashes and a YAMAHA in front don't matter. Any other answer is refused: nothing is read or changed, and the page says which name the desk gave.
 
 ## Settings in use
@@ -199,6 +237,7 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 | `InCh/ToSt/Pan`, `Mix/ToSt/Pan` | 0 | −63 to 63 | both, but no `Mix` on the TF |
 | `InCh/DCA/Assign`, and `StInCh`, `Mix`, `Mtrx`, `St` | DCA | 0, 1 | CL/QL |
 | `InCh/Port/HA/Gain`, `StInCh/Port/HA/Gain` | 0 | dB × 100, −600 to 6600. No guessing here, unlike the DM5 and DM7 | CL/QL |
+| `Mix/Out/Balance`, `St/Out/Balance`, and `Mtrx`, `StInCh` on the CL/QL | 0 | −63 to 63. That −63 is left is known from the DM's documents. `St` has two, so the mono master has none | both |
 | `MuteMaster/On` | 0 | 0, 1 | both |
 | `MuteMaster/Label/Name` | 0 | text, 8 characters. Only read, for the buttons of the mute groups | both |
 | `Cue/<strip>/On` | 0 | 0, 1 | CL/QL |
@@ -217,7 +256,7 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 
 **Colours.** CL/QL: Blue, Orange, Yellow, Purple, Cyan, Magenta, Red, Green, Off. TF: SkyBlue and Pink instead of Cyan and Magenta (`rcpNames.json`). Neither has white, so the page doesn't offer it there.
 
-**Meters.** CL/QL only `Mix/PostOn` and `Mtrx/PostOn`. TF `PreFader` of the inputs and `PostOn` of the rest, `Mono` too. As on the DM, 0 to 127, and dB is that minus 126 (CM). The lines themselves are confirmed on a TF (TF) and a **guess** on a CL/QL.
+**Meters.** CL/QL only `Mix/PostOn` and `Mtrx/PostOn`. TF `PreFader` of the inputs and `PostOn` of the rest, `Mono` too. 0 to 127, and dB is that minus 126 (CM), as on the DM3. The lines themselves are confirmed on a TF (TF) and a **guess** on a CL/QL.
 
 **Scenes.** `ssrecall_ex MIXER:Lib/Scene 5` on the CL/QL (1 to 300) and `ssrecall_ex scene_a 5` or `scene_b` on the TF (1 to 100). The words are from CM, the numbers from PC and PT. **On many Yamaha desks scene 0 holds the factory settings, and loading it resets the whole mix.** That is from memory and not checked for these, so 0 can't be loaded from the page.
 
@@ -227,8 +266,8 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 |---|---|---|
 | `PrePost` of every send | CL/QL | The addresses are there, but it isn't said whether 0 or 1 is pre. In FW it is a type of its own, so what holds for the DM3 and TF needn't hold here |
 | Mic gain and 48 V | TF | FW has `IO:Current/InCh/HAGain`, `IO:Current/InCh/48VOn` and `IO:Current/Dev/48VMasterOn`, but the desk's own list (PT) has no `IO:` line at all, while the DM3's has. They may be for stage boxes. The range of the gain is unknown, and also whether they count channels or sockets, so 48 V could reach the wrong input. What a real TF answers to `get IO:Current/InCh/48VOn 0 0` would tell more |
-| `Dyna1/Threshold`, `Dyna2/Threshold` | CL/QL | A threshold without a switch or a type is no gate or compressor |
-| `Out/Balance`, `Mix/PanLink`, pans of stereo strips | both | No place, or two halves with a pan each |
+| `Dyna1/Threshold`, `Dyna2/Threshold` | CL/QL | A threshold in dB × 10: −720 to 0 for `Dyna1` of inputs, −540 to 0 for the others (PC). A threshold without a switch or a type is no gate or compressor. The page's Gate and Compressor always draw both and a curve, so they would show something the desk hasn't said |
+| `Mix/PanLink`, pans of stereo strips | both | As on the DM. PC marks `PanLink` with `--` |
 | `Cue/CueMode`, `Cue/FaderCueRelease`, `Surr/Div` | CL/QL | The words are unknown, or there is no place |
 | Changing the patch (`OmniOutPort/Patch` and more), custom faders, icons, categories | both | The words are unknown |
 | Storing scenes, and their names | both | As on the DM |
@@ -241,5 +280,6 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 1. Speakers off. Connect. If the page says it doesn't know the model, note the name it shows.
 2. Compare names, faders and mutes of the first and last strip of each kind.
 3. Move a fader at the desk: the page must follow without a reload. Then move it on the page. Then the same for a stereo input and an aux pair.
-4. TF: channel pan, Aux 9 and 10, Sub/Mono, and one send switched between before and after the fader. CL/QL: mic gain against the number on the desk, the socket shown above a channel, a link group, and a DCA assignment of a stereo input.
-5. Meters, then a scene with a number you know. Not scene 0.
+4. All: the balance of the main strip, under Config. Its direction, and whether both halves follow. DM3: the EQ of a mix, and what `get MIXER:Current/Mix/PEQ/Band/Type 0 0` answers for each type. DM5, DM7: the meters with the oscillator at −20 dB.
+5. TF: channel pan, Aux 9 and 10, Sub/Mono, and one send switched between before and after the fader. CL/QL: mic gain against the number on the desk, the socket shown above a channel, a link group, and a DCA assignment of a stereo input.
+6. Meters, then a scene with a number you know. Not scene 0.

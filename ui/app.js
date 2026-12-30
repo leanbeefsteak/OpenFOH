@@ -11,6 +11,7 @@ let meters = [];
 let ws, retry;
 let status = {};
 let heard = 0;
+let fresh = true; // nothing has come over this connection yet
 let stamp; // the server's clock, sent back so it can drop moves that got stuck on the way
 let offline = ''; // practice mode, as this model: the page answers itself and sends no moves
 let saving;
@@ -19,6 +20,7 @@ const online = () => offline || (ws?.readyState === 1 && !!status.online);
 function connect() {
   clearTimeout(retry); // waking from sleep closes the socket and trips the silence check below, and two sockets would echo our own moves
   heard = Date.now();
+  fresh = true;
   stamp = undefined;
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.binaryType = 'arraybuffer';
@@ -28,6 +30,7 @@ function connect() {
     const m = JSON.parse(data);
     if (m.t !== undefined) stamp = m.t;
     if (m.v && !offline) for (const [a, v] of Object.entries(m.v)) learn(a, v);
+    if (m.unasked) view.joining = null; // or it would be blamed for not answering
     if (m.say && !offline) say(m.say, 10000);
     if (m.show && !offline) {
       say(m.show.ok ? `${{ load: 'Loaded', save: 'Saved', copy: 'Copied', add: 'Added', delete: 'Deleted', rename: 'Renamed' }[m.show.done]} on the mixer.` : `The mixer could not ${m.show.done} it. Check the desk.`);
@@ -44,10 +47,13 @@ function connect() {
         if (m.stale) say('That list on the mixer has changed, so nothing was done. Check the list and try again.', 8000);
       }
     }
+    let again = m.reset;
     if (m.status) {
-      const first = !status.found, noted = status.note, same = JSON.stringify(status) === JSON.stringify(m.status);
+      const first = !status.found, back = m.status.online && (fresh || !status.online), noted = status.note, same = JSON.stringify(status) === JSON.stringify(m.status);
       const moved = !offline && (status.ip ?? '') !== (m.status.ip ?? '');
       status = m.status;
+      again ||= back || (status.online && moved);
+      fresh = false;
       const other = !offline && fitMixer(), emptied = !offline && status.note && status.note !== noted;
       if (emptied) say(status.note, 12000);
       if (moved) { // what was asked, copied over or unlocked was meant for the other mixer
@@ -55,24 +61,32 @@ function connect() {
         unlocked = false;
         for (const box of document.body.querySelectorAll('dialog')) box.close();
       }
+      if (moved || emptied) { // emptied: some controls no longer count, so they start grey again
+        vals.clear();
+        out.clear();
+      }
       if (first && !status.ip && !offline) view.page = 'Connect';
       if (status.online && status.ip === view.joining?.ip) {
         keepMixer(status.ip, { ...view.joining.change, model: status.model, family: status.family });
         $('said').hidden = true;
         go({ page: 'Mix', strip: null, adding: null, joining: null });
       } else if (first || other) render();
-      else if ((moved || emptied) && view.page !== 'Connect') { // emptied: some controls no longer count, so they start grey again
-        vals.clear();
-        out.clear();
-        render();
-      } else {
+      else if ((moved || emptied) && view.page !== 'Connect') render();
+      else {
         drawStatus();
         if (view.page === 'Connect' && !same) for (const f of onStatus) f(); // no full redraw: it would wipe an address being typed
       }
     }
-    if (!offline && (m.reset || m.status?.online)) { vals.clear(); out.clear(); ask(subs.keys()); }
+    if (!offline && again) {
+      vals.clear();
+      out.clear();
+      // What is on the screen is the state from before. It says so until the mixer has answered. No full redraw: it would drop a fader being held.
+      for (const el of $('main').querySelectorAll('[role="slider"]')) el.classList.add('wait');
+      for (const b of $('main').querySelectorAll('button.mute')) b.disabled = true;
+      ask(subs.keys());
+    }
   };
-  ws.onclose = () => { drawStatus(); retry = setTimeout(connect, 1000); };
+  ws.onclose = () => { status = { ...status, online: false }; drawStatus(); retry = setTimeout(connect, 1000); };
 }
 /** Uses the tables of the mixer that answered. If that is another kind, everything that pointed at the old one's strips starts again. */
 function fitMixer() {
@@ -88,6 +102,7 @@ function fitMixer() {
 }
 // A phone that leaves Wi-Fi keeps its socket "open" for minutes. The server sends its time 5 times a second, so silence means it's gone.
 setInterval(() => {
+  if (metered && Date.now() - metered > 1000) emptyMeters();
   if (Date.now() - heard < (ws?.readyState === 0 ? 4000 : 2000)) return;
   ws.onmessage = ws.onclose = null;
   ws.close();
@@ -96,7 +111,7 @@ setInterval(() => {
   connect();
   drawStatus();
 }, 500);
-const send = (o) => ws?.readyState === 1 && ws.send(JSON.stringify({ ...o, t: stamp }));
+const send = (o) => ws?.readyState === 1 && ws.send(JSON.stringify({ ...o, t: stamp, s: status.session }));
 
 const offlineValue = (a) => vals.get(a) ?? S.start(a, offlineValue);
 const mixKey = () => (offline === 'X32' ? 'offline' : `offline-${offline}`);
@@ -113,7 +128,7 @@ function goOffline(on) {
   if (on) {
     // Once: mixes saved while mic gain still started at 0 dB hold that as if it was chosen.
     const old = on !== 'X32' || localStorage.getItem('gain-at-bottom') ? undefined : S.HEADAMP.gain[1].from(0);
-    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if ((!a.endsWith('/gain') || v !== old) && !a.endsWith('/config/linked')) vals.set(a, v); // that one can't be changed, and once started wrong
+    for (const [a, v] of JSON.parse(localStorage.getItem(mixKey()) ?? '[]')) if ((!a.endsWith('/gain') || v !== old) && !a.endsWith('/config/linked') && !(S.FAMILY === 'quold' && a.endsWith('/dyn/ratio') && v > 16)) vals.set(a, v); // linked can't be changed, and once started wrong; a Qu's ratio used to be another number
     save();
     if (on === 'X32') localStorage.setItem('gain-at-bottom', 1);
   }
@@ -202,17 +217,22 @@ function h(tag, props = {}, ...kids) {
 const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
 const press = (el, on) => el.setAttribute('aria-pressed', !!on);
 
-/** Dragging is relative, so touching a control never makes it jump. Shift or Fine drags finely. A second finger is ignored. */
+const SLOP = 8;
+/** Dragging is relative, so touching a control never makes it jump. Shift or Fine drags finely. A second finger is ignored.
+ *  A finger first has to move a little: one that rests, or starts to scroll the page, must not turn anything up. */
 function draggable(el, moves) {
-  let id = -1, x, y;
+  let id = -1, x, y, wide, going;
   el.onpointerdown = (e) => {
     if (e.button || el.hasPointerCapture(id) || el.closest('fieldset:disabled')) return;
     id = e.pointerId;
     el.setPointerCapture(id);
-    [x, y] = [e.clientX, e.clientY];
+    [x, y, wide, going] = [e.clientX, e.clientY, innerWidth, e.pointerType !== 'touch'];
   };
   el.onpointermove = (e) => {
     if (e.pointerId !== id || !el.hasPointerCapture(id)) return;
+    const turned = innerWidth !== wide; // the screen was turned under the finger, so the way it seems to have moved isn't one
+    if (!going && !turned && Math.hypot(e.clientX - x, e.clientY - y) < SLOP) return;
+    if (!going || turned) { [x, y, wide, going] = [e.clientX, e.clientY, innerWidth, going || !turned]; return; }
     const k = e.shiftKey || view.fine ? 0.2 : 1;
     moves((e.clientX - x) * k, (y - e.clientY) * k, e.pointerType === 'touch');
     [x, y] = [e.clientX, e.clientY];
@@ -245,7 +265,8 @@ function fader(a, spec, label, marks = []) {
     m.style.bottom = `calc(${v} * (100% - var(--cap, 40px)) + var(--cap, 40px) / 2)`;
     return m;
   }), cap);
-  draggable(el, (_, dy) => nudge(a, dy / (el.clientHeight - cap.offsetHeight)));
+  // On a screen so low that a pixel would be most of a decibel, the cap moves less than the finger.
+  draggable(el, (_, dy) => nudge(a, dy / Math.max(200, el.clientHeight - cap.offsetHeight)));
   return slider(el, a, spec, label, (v) => { cap.style.bottom = `calc(${v} * (100% - var(--cap, 40px)))`; });
 }
 function hslider(a, spec, label, cls = '', onStrip = false) {
@@ -290,7 +311,7 @@ function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger 
     return el.isConnected;
   };
   if (spec.kind === 'num') return hslider(a, spec, label);
-  const fixed = !!S.fixedAt(a), title = fixed ? 'This can only be changed at the desk' : undefined;
+  const fixed = !!(spec.look || S.fixedAt(a)), title = fixed ? 'This can only be changed at the desk' : undefined;
   if (spec.kind === 'toggle') {
     const el = h('button', { class: danger ? 'tog danger' : 'tog', disabled: true, title, 'aria-label': label, onclick: async () => {
       const v = vals.get(a) ? 0 : 1;
@@ -308,8 +329,13 @@ function control(a, label, spec, { confirmOn, confirmOff, confirmChange, danger 
     bind(a, (v) => { el.disabled = fixed; el.selectedIndex = v; });
     return el;
   }
-  const el = h('input', { disabled: true, maxlength: S.NAMES, 'aria-label': label, onchange: () => set(a, el.value) });
-  bind(a, (v) => { el.disabled = false; el.value = v; });
+  const el = h('input', { disabled: true, maxlength: S.NAMES, 'aria-label': label, onchange: () => set(a, el.value), onblur: () => { el.value = vals.get(a) ?? el.value; } }); // what came while it was in use wasn't drawn
+  let was = '';
+  bind(a, (v) => {
+    el.disabled = false;
+    if (document.activeElement !== el || el.value === was) el.value = v; // or it would wipe what is being typed
+    was = v;
+  });
   return el;
 }
 /** A control with its name above it, and a frame around the ones that belong together. */
@@ -347,6 +373,14 @@ function drawMeters(buf) {
     m.v = Math.max(now, (m.v || 0) * 0.82); // fast up, slower down
     const pos = Math.min(1, Math.max(0, (20 * Math.log10(m.v || 1e-9) + 60) / 60));
     m.el.style.transform = `scaleY(${1 - pos})`;
+  }
+}
+/** No levels come any more, and a bar left standing looks like sound. */
+function emptyMeters() {
+  for (const m of meters) {
+    if (m.draw) { m.clear(); continue; }
+    m.v = 0;
+    if (m.gr) m.el.style.height = '0%'; else m.el.style.transform = 'scaleY(1)';
   }
 }
 /** Level meter, or with gr a gain reduction meter that is full at gr dB. */
@@ -628,7 +662,8 @@ async function snapshot(s, name, names) {
 /** The strip a part came from, or one of its kind if this mixer has fewer of them. */
 const origin = (c) => { const kind = (id) => id.replace(/\d+$/, ''); return S.ALL.find((x) => x.id === c.from) ?? S.ALL.find((x) => kind(x.id) === kind(c.from)); };
 const familyOf = (c) => c.family ?? (c.xair ? 'xair' : 'x32'); // presets saved before there were more than two
-const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s)) : []); // the families scale and number things differently
+const inList = (c, s, p) => S.COPYABLE(s)[p].every(([path, , spec]) => !(c.v[p][path] >= spec.names?.length)); // a preset from before a list was corrected can point past its end
+const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s) && inList(c, s, p)) : []); // the families scale and number things differently
 const spoken = (names) => names.map((p) => (p === 'EQ' ? p : p.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function paste(c, s) {
   const names = fitting(c, s);
@@ -726,7 +761,7 @@ function levelNow(label, at, span) {
     const db = 20 * Math.log10(Math.max(f[at[1]] ?? 1, f[at[2]] ?? 0, 1e-4));
     fill.style.width = `${Math.min(100, Math.max(0, 100 + (db / span) * 100))}%`;
     text.textContent = `${db.toFixed(1).replace('-0.0', '0.0').replace('-', '−')} dB`;
-  } });
+  }, clear: () => { fill.style.width = '0%'; text.textContent = '–'; } });
   return h('div', { class: 'tile num' }, h('span', {}, label), h('div', { class: 'bar-ctl gain' }, fill, text));
 }
 /** Only to look at. */
@@ -828,13 +863,15 @@ const eqY = (s) => () => {
 /** The mixer's spectrum analyser behind the EQ curve. The whole desk shares it, so it only moves here when someone asks for it. */
 function spectrum(s) {
   const area = svgPath(), svg = document.createElementNS(NS, 'svg'), note = h('p', { class: 'whose', role: 'status' }), want = S.rtaAt(s, view.rta === 'After EQ');
-  const known = () => want.every(([a]) => vals.has(a)), mine = () => want.every(([a, v]) => vals.get(a) === v);
+  const known = () => want.every(([a]) => vals.has(a)), only = want[0][1] === undefined; // some desks can only be asked what they listen to
+  const mine = () => only || want.every(([a, v]) => vals.get(a) === v);
   svg.setAttribute('viewBox', '0 0 100 80'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'spectrum');
   svg.append(area);
   let asked = false, last = [];
   if (!known()) note.textContent = 'The mixer hasn’t said yet what its analyser shows.';
-  meters.push({ at: [S.SPECTRUM], draw: (f) => {
-    if (!mine()) return;
+  const clear = () => { last = []; area.removeAttribute('d'); };
+  meters.push({ at: [S.SPECTRUM], clear, draw: (f) => {
+    if (!known() || !mine()) return;
     last = f.map((d, i) => Math.max(d, (last[i] ?? -128) - 1.5)); // fast up, slower down
     area.setAttribute('d', `M0 80${last.map((d, i) => `L${i} ${Math.min(80, Math.max(0, -d)).toFixed(1)}`).join('')}L99 80Z`);
   } });
@@ -842,8 +879,8 @@ function spectrum(s) {
     if (!known()) return;
     // Asked once per page. Answering every change would make two phones fight over it.
     if (!asked) { asked = true; if (!mine()) { for (const [a, v] of want) set(a, v); return; } }
-    note.textContent = mine() ? '' : `The analyser now shows ${S.rtaName(vals.get(want[0][0]))}. Tap “${view.rta}” to bring it back.`;
-    if (!mine()) { last = []; area.removeAttribute('d'); }
+    note.textContent = only ? `The desk’s analyser listens to ${S.rtaName(...want.map(([a]) => vals.get(a)))}, whichever strip is open here. Choose another at the desk.` : mine() ? '' : `The analyser now shows ${S.rtaName(vals.get(want[0][0]))}. Tap “${view.rta}” to bring it back.`;
+    if (!mine()) clear();
   });
   return [svg, note];
 }
@@ -881,7 +918,7 @@ function eqBody(s, graphic) {
   };
   if (n) choose(Math.min(view.band, n));
   const step = (d, text, label) => h('button', { 'aria-label': label, onclick: () => choose(((view.band - 1 + d + n) % n) + 1) }, text);
-  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.pluginOf(s, 'eq') ? tile(`${b}/model`, 'Model', S.pluginOf(s, 'eq').spec) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, ...tiles(`${s.base}/`, S.eqMoreFor(s)), offline || !S.SPECTRUM || !S.rtaAt(s).length ? null : h('div', { class: 'tile', title: 'Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser, so its own screen follows.' }, h('span', {}, 'Spectrum'),
+  return h('div', { class: graphic ? 'proc graphic' : 'proc' }, h('div', { class: 'modes' }, S.EQSWITCH ? control(`${b}/on`, 'EQ', S.toggle('On', 'Off')) : null, S.pluginOf(s, 'eq') ? tile(`${b}/model`, 'Model', S.pluginOf(s, 'eq').spec) : null, S.hasGeq(s) ? tile(`${s.base}/${S.EQMODE[0]}`, ...S.EQMODE.slice(1)) : null, ...tiles(`${s.base}/`, S.eqMoreFor(s)), offline || !S.SPECTRUM || !S.rtaAt(s).length ? null : h('div', { class: 'tile', title: `Top of the graph is 0 dBFS, bottom is −80. The mixer has one analyser${S.rtaAt(s)[0][1] === undefined ? '' : ', so its own screen follows'}.` }, h('span', {}, 'Spectrum'),
     h('div', { class: 'choices' }, ...['', ...S.RTATAPS].map((x) => h('button', { 'aria-pressed': view.rta === x, onclick: () => go({ rta: x }) }, x || 'Off'))))), box,
     graphic ? h('div', { class: 'geq', 'data-keep': 'bands' }, ...S.GEQBANDS.map(([a, label, spec]) => slide(`${s.base}/${a}`, label, spec, [15, 10, 5, 0, -5, -10, -15])))
       : h('div', { class: 'band-bar' }, step(-1, '‹', 'Previous band'), ...sets, step(1, '›', 'Next band')));
@@ -1190,7 +1227,7 @@ function recorder({ id, title, state, states, rec, hold, play: plays = true, ask
   };
   /** Buttons that aren't settings. They work while nothing is recorded, only while it is stopped, or only while it isn't. */
   const others = [], allow = ([b, when, chosen]) => { b.disabled = (chosen && !chosen()) || !(is(1) || is(2)) || at() === undefined || { stopped: !!at(), running: !at() }[when ?? ''] || (!when && recording()); };
-  const order = (label, text, act, when, chosen) => { const b = button(label, () => { const o = act(); if (o) command({ play: [id, ...o] }, text, true); }); others.push([b, when, chosen]); allow(others.at(-1)); return b; };
+  const order = (label, text, act, when, chosen) => { const b = button(label, () => { const o = act(); if (o) command({ play: [id, ...o], seen: at() }, text, true); }); others.push([b, when, chosen]); allow(others.at(-1)); return b; };
   const length = (v) => { const s = Math.floor(v / perSecond); return `${Math.floor(s / 60)}:${S.nn(s % 60)}`; }, tell = () => {
     const more = vals.get(left) ?? 0, lost = -1 - more;
     clock.textContent = [time, total].filter((a) => vals.has(a)).map((a) => length(vals.get(a))).join(' of ') + (recording() ? (lost > 0 && more !== NO_FILE ? ` · ${lost} dropout${lost > 1 ? 's' : ''}` : '') : at() && more > 0 ? ` · ${length(more)} left` : '');
@@ -1543,11 +1580,13 @@ function scopeCard(groups) {
 function snapshotsPage() {
   const scope = S.SNAPSHOTS.scope && scopeCard(S.SNAPSHOTS.scope), scopeOf = (i) => `/-snap/${S.nn(i)}/scope`;
   const at = sceneName, none = h('p', { class: 'dim' }), box = h('div', { class: 'stored' }, none), all = upTo(S.SNAPSHOTS.count);
+  // The mixer keeps for each number which parts take part, and one that is stored narrow would load or save only those.
+  const unsure = (i) => (scope && !vals.has(scopeOf(i)) ? ' The mixer hasn’t said which parts of this number take part, so it may be only some.' : '');
   const act = async (op, i, question, doing, name) => {
     const what = `snapshot ${i} “${vals.get(at(i))}”`, parts = op === 'load' && scope ? scope.text() : null, known = vals.has(scopeOf(i));
     if (parts === undefined) return;
     if (parts && !known && !scope.every()) return say('The mixer has not said yet that it can load only a part. Try again in a moment.');
-    if (await sure(question(what, parts && !scope.every()))) command({ snap: [op, i, ...(name ? [name] : parts && known ? [parts] : [])] }, `${doing} ${what}…`);
+    if (await sure(question(what, parts && !scope.every()) + (op === 'delete' ? '' : unsure(i)))) command({ snap: [op, i, ...(name ? [name] : parts && known ? [parts] : [])] }, `${doing} ${what}…`);
   };
   for (const i of all) {
     const text = h('b'), now = h('small', {}, 'Loaded last'), { edit, close } = nameEditor('snapshot', i, S.NAMES, (old, name) => command({ snap: ['rename', i, name, old] }, `Renaming snapshot ${i}…`), (old) => act('delete', i, (what) => `Delete ${what}? It is gone for good.`, 'Deleting', old));
@@ -1565,10 +1604,10 @@ function snapshotsPage() {
     });
   }
   return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, card('Snapshots', box, S.SNAPSHOTS.note ? h('p', { class: 'dim' }, S.SNAPSHOTS.note) : null),
-    saveWhole('snapshot', all, S.NAMES, ' If the mixer holds one there without a name, it is replaced.', (n, name) => ({ snap: ['save', n, name, ...(scope && vals.has(scopeOf(n)) ? ['+'.repeat(S.SNAPSHOTS.scope.flatMap(([, names]) => names).length)] : [])] })), scope?.el));
+    saveWhole('snapshot', all, S.NAMES, ' If the mixer holds one there without a name, it is replaced.', (n, name) => ({ snap: ['save', n, name, ...(scope && vals.has(scopeOf(n)) ? ['+'.repeat(S.SNAPSHOTS.scope.flatMap(([, names]) => names).length)] : [])] }), unsure), scope?.el));
 }
 /** Saves the whole mixer in a numbered place of a plain list. Gives order() the number, the new name and the one that was there. */
-function saveWhole(what, all, longest, doubt, order) {
+function saveWhole(what, all, longest, doubt, order, unsure = () => '') {
   const slot = h('select', { 'aria-label': `${what[0].toUpperCase()}${what.slice(1)} number`, onchange: () => { name.value = vals.get(sceneName(slot.value)) || name.value; } }, ...all.map((i) => {
     const o = h('option', { value: i }, `${i}`);
     bind(sceneName(i), (v) => { o.textContent = v ? `${i} (in use)` : `${i}`; });
@@ -1579,7 +1618,7 @@ function saveWhole(what, all, longest, doubt, order) {
     e.preventDefault();
     const n = +slot.value, old = vals.get(sceneName(n));
     if (old === undefined) return say('Still reading that slot from the mixer. Try again in a moment.');
-    if (await sure(old ? `Replace ${what} ${n} “${old}”? The old one is gone for good.` : `Save ${what} ${n}?${doubt}`)) command(order(n, name.value, old), `Saving ${what} ${n}…`);
+    if (await sure((old ? `Replace ${what} ${n} “${old}”? The old one is gone for good.` : `Save ${what} ${n}?${doubt}`) + unsure(n))) command(order(n, name.value, old), `Saving ${what} ${n}…`);
   } }, field('Number', slot), field('Name', name), h('button', {}, `Save ${what}`)));
 }
 function scenesPage() {
@@ -1622,17 +1661,17 @@ function foundList(skip, none, change) {
   const box = h('div', { class: 'found' });
   onStatus.push(() => {
     const list = (status.found ?? []).filter((m) => !skip(m.ip));
-    box.replaceChildren(...(list.length ? list.map((m) => h('button', { onclick: () => join(m.ip, change(m)) }, h('strong', {}, `${m.model} ${m.name}`), h('br'), m.ip)) : [h('p', { class: 'dim' }, none)]));
+    box.replaceChildren(...(list.length ? list.map((m) => h('button', { onclick: () => join(m.ip, change(m)) }, h('strong', {}, `${m.model} ${m.name}`.trim()), h('br'), m.ip)) : [h('p', { class: 'dim' }, none)]));
   });
   return box;
 }
 const offlinePicks = (models) => h('div', { class: 'picks' }, ...models.map((m) => h('button', { 'data-at': `offline-${m}`, 'aria-pressed': offline === m, onclick: () => goOffline(m) }, m)));
 /** First the brand, then the model, then how to reach it. Models that don't work yet end at a page saying so. */
 function addPage({ brand, model }) {
-  const tile = (a, name, works, kind, label = 'Works now') => h('button', { 'data-at': `add-${name}`, onclick: () => { go({ adding: a }); if (a.model && works) send({ scan: true }); } }, kind ? consoleArt(kind) : null, h('b', {}, name), h('small', { class: works === true ? 'works' : '' }, works === true ? label : works || 'Not supported yet'));
+  const tile = (a, name, works, kind) => h('button', { 'data-at': `add-${name}`, onclick: () => { go({ adding: a }); if (a.model && works) send({ scan: true }); } }, kind ? consoleArt(kind) : null, h('b', {}, name), h('small', {}, works || 'Not supported yet'));
   if (!brand) {
     return h('div', { class: 'page' }, h('h2', {}, 'Which brand is your mixer?'),
-      h('div', { class: 'consoles' }, ...S.BRANDS.map(([name, models]) => { const on = models.find((m) => m[2]); return tile({ brand: name }, name, on?.[2] ?? false, null, on && `${on[0]} works now`); })));
+      h('div', { class: 'consoles' }, ...S.BRANDS.map(([name, models]) => tile({ brand: name }, name, models.find((m) => m[2])?.[2]))));
   }
   const models = S.BRANDS.find(([name]) => name === brand)[1], [, kind, works, practice, more] = models.find(([name]) => name === model) ?? [];
   const bar = tabs(S.BRANDS.map(([name]) => name), brand, (name) => go({ adding: { brand: name } }));
@@ -1646,8 +1685,8 @@ function addPage({ brand, model }) {
   return h('div', { style: 'display:contents' }, bar, h('div', { class: 'page' }, h('div', { class: 'cards' },
     card(`${brand} ${model}`, consoleArt(kind), field('Name', name), h('p', { class: 'dim' }, `You can leave the name empty. ${about}`),
       steps ? h('h3', {}, 'First, at the desk') : null, steps ? h('ol', {}, ...steps.map((x) => h('li', {}, x))) : null,
-      works !== true ? h('p', {}, 'Untested: this was built without a real one to try it on. Try it with the speakers off before you rely on it.') : null),
-    card('Connect', ...(search ? [h('h3', {}, 'On this network'), foundList(() => false, 'Nothing found yet.', (m) => ({ name: name.value.trim() || m.name, model: m.model })), h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search again')] : []),
+      h('p', {}, 'Untested: this was built without a real one to try it on. Try it with the speakers off before you rely on it.')),
+    card('Connect', ...(search ? [h('h3', {}, 'On this network'), foundList(() => false, 'Nothing found yet.', (m) => ({ name: name.value.trim() || m.name, model: m.model, family: m.family })), h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search again')] : []),
       h('h3', { class: 'or' }, search ? 'Or type the address' : 'Type the address'), h('form', { onsubmit: (e) => { e.preventDefault(); join(ip.value.trim(), { family, ...(name.value.trim() && { name: name.value.trim() }) }); } }, ip, h('button', {}, 'Connect')),
       h('p', { class: 'dim' }, `${address} Connecting only reads the mixer’s settings. Nothing changes until you move a control.`)),
     card('Offline', h('p', {}, `Practise or plan without a mixer.${practice.length > 1 ? ' Which model?' : ''}`), offlinePicks(practice), h('p', { class: 'dim' }, 'Works on this screen only, and each model keeps its own mix in this browser. Scenes need a mixer.')))));
@@ -1679,7 +1718,7 @@ function connectPage() {
   const page = view.adding ? addPage(view.adding) : h('div', { class: 'page' }, h('div', { class: 'cards' },
     list(h('button', { class: 'add', 'data-at': 'add', onclick: () => go({ adding: {} }) }, '+ Add a mixer or work offline'), note,
       h('div', { class: 'stored mixers' }, ...own.map(mixerRow)),
-      h('h3', {}, own.length ? 'Others on this network' : 'On this network'), foundList((ip) => ownMixers().some((m) => m.ip === ip), 'Nothing found yet.', (m) => ({ name: m.name, model: m.model })),
+      h('h3', {}, own.length ? 'Others on this network' : 'On this network'), foundList((ip) => ownMixers().some((m) => m.ip === ip), 'Nothing found yet.', (m) => ({ name: m.name, model: m.model, family: m.family })),
       h('button', { onclick: () => { send({ scan: true }); say('Searching…'); } }, 'Search the network')),
     offline ? card(`Offline ${offline}`, h('p', {}, 'You are practising without a mixer. Nothing is sent to one, and meters stay still.'), h('button', { onclick: () => goOffline('') }, 'Leave offline mode'),
       h('button', { style: 'margin-left:.4rem', onclick: async () => { if (await sure(`Clear your offline ${offline} mix and start again?`)) { vals.clear(); save(); go({ page: 'Mix' }); } } }, 'Clear offline mix')) : null,
@@ -1747,7 +1786,10 @@ function drawStatus() {
   $('link').textContent = offline ? `Offline ${offline}` : ws?.readyState !== 1 ? 'No link to OpenFOH' : status.online ? `${status.model} ${status.name}` : status.stranger ? `${status.stranger} isn’t supported` : status.ip ? `No answer from ${status.ip}` : 'No mixer';
 }
 const scrolls = {}; // where each scrolling part was, since drawing again starts at the edge
+/** What a screen reader says for a button. */
+const labelOf = (b) => b.getAttribute('aria-label') ?? b.textContent;
 function render() {
+  const held = document.activeElement, at = held?.dataset?.at, name = !at && held?.closest?.('button') ? labelOf(held) : '';
   subs.clear();
   meters = [];
   header();
@@ -1758,7 +1800,6 @@ function render() {
     bind(a, (v) => { v ? talking.add(a) : talking.delete(a); $('talk').hidden = !talking.size; $('talk').textContent = 'Talkback is on'; });
   }
   for (const e of $('main').querySelectorAll('[data-keep]')) scrolls[e.dataset.keep] = [e.scrollLeft, e.scrollTop];
-  const at = document.activeElement?.dataset.at;
   $('main').replaceChildren(PAGES[view.page]());
   // Only now, because the mixer is asked in this order and there can be hundreds: first what is on the screen.
   const soloed = new Set();
@@ -1769,7 +1810,9 @@ function render() {
     if (view.page === 'Connect' && !vals.has(a)) continue; // or they would hold up the strips that come next
     bind(a, (v) => { v ? soloed.add(a) : soloed.delete(a); $('solo').hidden = !soloed.size; $('solo').textContent = `Clear solo (${soloed.size})`; });
   }
-  if (at) $('main').querySelector(`[data-at="${at}"]`)?.focus({ preventScroll: true });
+  // Who works with a keyboard goes on from the button they pressed, not from the top. Only if there is one of that name: the next Enter must not press another.
+  const same = at ? [$('main').querySelector(`[data-at="${at}"]`)] : name ? [$('nav'), $('main')].flatMap((p) => [...p.querySelectorAll('button')]).filter((b) => labelOf(b) === name) : [];
+  if (same.length === 1) same[0]?.focus({ preventScroll: true });
   for (const e of $('main').querySelectorAll('[data-keep]')) [e.scrollLeft, e.scrollTop] = scrolls[e.dataset.keep] ?? [0, 0];
   drawStatus();
 }

@@ -6,7 +6,7 @@
   font-variant-numeric: tabular-nums;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; } /* a pull or swipe must not reload the page or leave it in the middle of a show */
 body { display: flex; flex-direction: column; height: 100dvh; background: var(--bg); color: var(--ink); overflow: hidden; -webkit-tap-highlight-color: transparent; }
 button, select, input { font: inherit; color: inherit; min-height: 40px; min-width: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--key); padding: 0 .7rem; touch-action: manipulation; }
 button { cursor: pointer; user-select: none; -webkit-user-select: none; }
@@ -470,7 +470,6 @@ body:not(.online) .live[style*=contents] > * { opacity: .35; pointer-events: non
 .consoles button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; min-height: 96px; padding: .6rem; }
 .consoles .art { width: min(100%, 220px); }
 .consoles small { color: var(--dim); }
-.consoles .works { color: var(--on); }
 .found { display: flex; flex-direction: column; gap: .4rem; margin-bottom: .8rem; }
 .found button { text-align: left; min-height: 52px; }
 form { display: flex; gap: .4rem; }

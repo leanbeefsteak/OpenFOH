@@ -1,20 +1,29 @@
 # Allen & Heath Qu-16, Qu-24, Qu-32, Qu-Pac and Qu-SB
 
-Family `quold`: the older Qu, with firmware 1.9 or later. Not the Qu-5, Qu-6 and Qu-7, which speak differently. Written 2026-12-28 from one document. **Nobody has tried it on a real desk.**
+Family `quold`: the older Qu, with firmware 1.9 or later. Not the Qu-5, Qu-6 and Qu-7, which speak differently. Written 2026-12-28 from one document, and corrected 2026-12-30 after what others measured on real desks. **Nobody has tried OpenFOH itself on a real one.**
 
-Each fact is **confirmed** (in the maker's document) or a **guess** (ours). Facts without a mark are confirmed.
+Each fact is **confirmed** (in the maker's document), **measured** (on a real desk, by the author named), **reported** (by someone who hasn't tried it) or a **guess** (ours). Facts without a mark are confirmed. Where the document and a real desk disagree, we do what the real desk does.
 
 ## Source
 
 Allen & Heath, *Qu Mixer MIDI Protocol, Firmware V1.9+*, Issue 2, October 2021, from [allen-heath.com](https://www.allen-heath.com). Read in full, from its text: its pages couldn't be shown as pictures here, so the tables were read in two differently ordered text versions and compared. All bytes below are hexadecimal.
 
+| | Other people's work, facts only | |
+|---|---|---|
+| **A** | [frnno967/qu-sb-remote](https://github.com/frnno967/qu-sb-remote), `HANDOFF.md`, `qu_protocol.py`, `qu_link.py` (no licence) | Measured on a Qu-SB with firmware 1.97, compared with the screen of Qu-Pad |
+| **C** | [myticalruben/qu-16](https://github.com/myticalruben/qu-16), `docs/` and a recording of its meters (no licence) | Measured on a Qu-16 with firmware 1.97 |
+| **FW** | Our own reading of the Qu-16's firmware 1.99 | Never sent to a desk, so only **reported** |
+
+A and C each had one model. That the other models do the same is a **guess**, but they share the document.
+
 ## Connection
 
-- MIDI messages over TCP, port 51325. The desk can't be searched for: **guess**, the document names no way.
-- **The desk allows one network MIDI connection at a time.** A&H MIDI Control or another program that holds it keeps OpenFOH out. Whether the Qu-Pad app takes the same place is **unknown**.
-- The document says that a connection needs A&H MIDI Control or a BomeBox. That any other program can connect in the same way is a **guess**.
+- MIDI messages over TCP, port 51325. The document names no way to search for the desk. There is one: it answers a broadcast of the text `QU Find` on UDP port 51320 (**measured**, A). The answer is a name, `Qu-16` with C.
+  The SQ and the CQ listen on the same port, each for a word of its own, and also answer with a name: `SQ Find` gets `SQ-5` ([Remora](https://github.com/JosuaDoering/remora), MIT), `CQ Find` gets `CQ12T_2225` ([cq_mixpad_protocol](https://github.com/markoboskoauroville/cq_mixpad_protocol), MIT), both **measured**. That a desk stays silent on another one's word, and what a Qu-5, 6 or 7 does with `QU Find`, is **unknown**. So the name in the answer has to decide which desk it is, and not the word or the port. OpenFOH sends all three words, only when somebody taps **Search the network**, and goes by the name.
+- **The desk allows one network MIDI connection at a time.** A&H MIDI Control or another program that holds it keeps OpenFOH out. Qu-Pad has a connection of its own and can run alongside (**measured**, A).
+- The document says that a connection needs A&H MIDI Control or a BomeBox. Any other program can too (**measured**, A). C got no answer from a Qu-16, but asked in the language of the Qu-5, 6 and 7.
 - Active Sense (`FE`): the desk sends one on connecting and then about every 300 ms when it has nothing else to say. If it has ever received one, it closes the connection after 12 seconds without data.
-- State: `F0 00 00 1A 50 11 01 00 7F 10 <flag> F7`. The flag 1 means "I am a Qu-Pad", and then the desk insists on an Active Sense within 5 seconds. We send 0.
+- State: `F0 00 00 1A 50 11 01 00 7F 10 <flag> F7`. The flag 1 means "I am a Qu-Pad", and then the desk insists on an Active Sense within 5 seconds. We send 0. A sends 1, so that the state also comes after a 0 is a **guess**.
 - The answer: `F0 00 00 1A 50 11 01 00 0N 11 <model> <major> <minor> F7`, with N the MIDI channel, and 1 Qu-16, 2 Qu-24, 3 Qu-32, 4 Qu-Pac, 5 Qu-SB. Then "NRPN messages to update current state", and at the end `… 14 F7`, End Sync.
 - MIDI channel N is for the mix, N + 1 for the MIDI fader strips, which use the same controllers. After 16 comes 1.
 
@@ -41,10 +50,12 @@ The header is the one of the state messages, with the MIDI channel at its end.
 
 - The desk sends a setting when someone changes it.
 - **Guess:** the state also holds the mutes, although they are notes and the document only speaks of NRPN messages. If it doesn't, mute buttons stay grey until each mute has been used once at the desk.
-- **Guess:** the desk doesn't repeat our own changes to us. OpenFOH works either way.
-- **Unknown:** whether a changed name, a stereo link or a mute by a mute group or DCA is reported.
+- **Guess:** the desk doesn't repeat our own changes to us. OpenFOH works either way. Solos it does repeat (**measured**, A).
+- **Solos:** the state only names the ones that are on (**measured**, A). So after End Sync, and not before, every solo that wasn't named counts as off. When a solo switches another one off, the desk says so.
+- **A stereo link** is never told. When someone links two inputs, the desk sends its whole state again, but the same one for linked and unlinked (**measured**, A).
+- **Unknown:** whether a changed name or a mute by a mute group or DCA is reported.
 - A channel's own mute and a mute by a group or DCA are two things: the desk's Mute key flashes briefly for only a group or DCA, and long when its own is on as well ([Qu-32 manual](https://www.manualsdir.com/manuals/645605/allenheath-qu-32.html?page=33)). So the page writes `DCA 1` or `Group 2` on the Mute button of a channel that is open itself, worked out from the groups it is in.
-- **Guess:** 1.5 seconds after a scene everything can be read. Whether the desk sends the scene's values by itself is unknown.
+- **Guess:** 1.5 seconds after a scene everything can be read. A's program followed a scene without asking again, so the desk sends the values by itself (**measured**). We ask anyway.
 - **Guess:** a name has 8 characters. A name that was sent is read back, so the page shows what the desk made of it.
 
 ## Strips
@@ -73,7 +84,7 @@ The header is the one of the state messages, with the MIDI channel at its end.
 
 ## Settings
 
-`Even` is an even scale over 00 to 7F. `Curve` is a logarithmic one, which is a **guess**: the document gives the ends and not the way between. Its delay time table (100 ms = 4431, 200 ms = 5422, 400 ms = 6405, 800 ms = 7370) is exactly logarithmic, which speaks for it.
+`Even` is an even scale over 00 to 7F. `Curve` is a logarithmic one, which the document doesn't say: it gives the ends and not the way between. For the HPF, the EQ, the gate and the compressor it is **measured** (A). Its delay time table (100 ms = 4431, 200 ms = 5422, 400 ms = 6405, 800 ms = 7370) is exactly logarithmic, which speaks for it.
 
 | Setting | ID | VX | VA | Our address |
 |---|---|---|---|---|
@@ -94,29 +105,43 @@ The header is the one of the state messages, with the MIDI channel at its end.
 | USB trim, stereo trim | 52, 54 | 07 | −24 to +24 dB, 40 is 0 | `preamp/usbtrim`, `preamp/trim` |
 | Polarity | 6A | 07 | 1 is reversed | `preamp/invert` |
 | Insert | 6B | 07 | 0, 1 | `insert/on` |
-| HPF | 13, on 14 | 07, 00 | curve 20 Hz to 20 kHz | `preamp/hpf`, `preamp/hpon` |
-| EQ gain | 01, 05, 09, 0D | 07 | −12 to +12 dB, 40 is 0 | `eq/1/g` |
+| HPF | 13, on 14 | 07, 00 | curve 20 Hz to 2 kHz (**measured**) | `preamp/hpf`, `preamp/hpon` |
+| EQ gain | 01, 05, 09, 0D | 07 | −15 to +15 dB (**measured**), 40 is 0 | `eq/1/g` |
 | EQ frequency | 02, 06, 0A, 0E | 07 | curve 20 Hz to 20 kHz | `eq/1/f` |
-| EQ width | 03, 07, 0B, 0F | 07 | curve 1.5 to 1/9 octave | `eq/1/q` |
-| EQ type | 04 low, 10 high | 07 | 00 bell, 06 shelf | `eq/1/type`, `eq/4/type` |
+| EQ width | 03, 07, 0B, 0F | 07 | 25 steps from 1.5 to 1/9 octave (**measured**, below) | `eq/1/q` |
+| EQ type | 04 low, 10 high | 07 | 00 bell. Shelf is 06 for the low one and 07 for the high one (**measured**) | `eq/1/type`, `eq/4/type` |
 | EQ in | 11 | 00 | 0, 1 | `eq/on` |
 | Graphic EQ | 70, in 71 | band 00–1B, 00 | −12 to +12 dB; 0, 1 | `geq/31.5` to `geq/16k`, `geq/on` |
 | Gate | 41 attack, 42 release, 43 hold | 07 | curves 0.05–300 ms, 10–1000 ms, 10–5000 ms | `gate/attack` … |
 | | 44 threshold, 45 depth, 46 in | 07, 07, 00 | even −72 to +18 dB, 0 to 60 dB; 0, 1 | `gate/thr`, `gate/range`, `gate/on` |
 | Compressor | 61 type | 07 | manual peak, manual RMS, auto slow opto, auto punchbag | `dyn/type` |
 | | 62 attack, 63 release | 07 | curves 0.3–300 ms, 100–2000 ms | `dyn/attack`, `dyn/release` |
-| | 64 knee, 65 ratio | 07 | 0 hard, 1 soft; 1:1 to ∞, 50 is 2.6:1 | `dyn/knee`, `dyn/ratio` |
+| | 64 knee, 65 ratio | 07 | 0 hard, 1 soft; 17 steps from 1:1 to ∞ (**measured**, below) | `dyn/knee`, `dyn/ratio` |
 | | 66 threshold, 67 gain, 68 in | 07, 07, 00 | even −46 to +18 dB, 0 to 18 dB; 0, 1 | `dyn/thr`, `dyn/mgain`, `dyn/on` |
 | Delay | 6C, in 6D | 07, 00 | even: inputs 00–40 is 0 to 85 ms, the others 00–7F is 0 to 170 ms | `delay/time`, `delay/on` |
+| Balance | 56 | 00, in the state 07 | 00 left, 25 centre, 4A right (**measured**, not in the document) | `mix/bal` |
 | Group mode | 5E | 00 | 0 group, 1 mix, only told | `config/mode` |
 
 Targets (VX): mix 00–06, LR 07, group 08–0B, matrix 0C and 0D, FX send 10–13.
 
 - **Level:** the document's table goes from −45 dB (0C) to +10 dB (7F), with 62 at 0 dB and straight lines between its rows. 00 is off. Below −45 dB the rows are a **guess**, taken from the maker's table for the SQ, which is the same where both have rows.
-- **The HPF** going up to 20 kHz looks like a slip in the document, but it is what it says.
-- **Ratio** between the three given points is a **guess**: a straight line for 1 divided by the ratio.
-- **The middle of the graphic EQ** isn't written down: **guess** 40, as in the other EQ.
+- **Where the document and the real desk differ** (A, on a Qu-SB, by the numbers on Qu-Pad's screen):
+
+| | Document | Real desk |
+|---|---|---|
+| Shelf of the high band | 06 | 07. We understand both, and send 07 |
+| EQ gain | −12 to +12 dB | −15 to +15 dB. 7F showed +15.0. The graphic EQ really is ±12 |
+| HPF | 20 Hz to 20 kHz | 20 Hz to 2 kHz |
+| Ratio 2.6:1 | 50 | 4F. We take the nearest step, so both are 2.6:1 |
+| Order of a level's two bytes | high one first | low one first, see Meters |
+
+- **Ratio** (**measured**, A): step i of 0 to 16 is round(i × 127 / 16), and the steps are 1, 1.05, 1.1, 1.2, 1.3, 1.4, 1.6, 1.8, 2, 2.2, 2.6, 3.2, 4, 5, 6, 10 and ∞.
+- **Width** (**measured**, A), in octaves: 1.5, 1.4, 1.3, 1.2, 1.1, 1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 2/3, 0.6, 0.55, 0.5, 0.45, 0.4, 1/3, 0.3, 0.25, 0.2, 1/6, 0.13 and 1/9. Step i of 0 to 24 is round(i × 127 / 24) for the two middle bands and round((i + 1) × 127 / 25) for the low and the high one. So those two start at 05. What 00 to 02 do there is **unknown**, and we never send them.
+- **The middle of the graphic EQ** is 40 (**measured**, A). The desk keeps it as +0.09 dB.
+- **VX** of the EQ, gate, compressor and delay settings is 07 in the document. A sends 00 and the desk takes that as well, so it seems to ignore it. We do what the document says.
 - **Assign to LR** has an ID of its own (18), but 55 with VX 07 is listed as "LR" too. We send 18 and understand both.
+- **Balance** is reported by a real Qu-SB for the stereo mixes, LR, groups and matrices, and A changed the one of mix 5–6. On the others only reading it is measured.
+- **HPF and delay of FX returns:** a real Qu-SB reports both (**measured**, A). That the delay ends at 85 ms there, as on inputs, is a **guess**, but a step is the same 1.33 ms on every strip. A desk that doesn't report them shows them grey.
 - **DCA assign:** the document says "Mute Grp" in that place as well. Taken as a slip.
 - **A group** has levels, pans and taps to it only in mix mode. In group mode it only has assigns, and the rest stays grey. When someone changes the mode, everything is read again.
 - **Which strips have what** is only told in broad terms. The page offers: gate and HPF on inputs; EQ also on FX returns (**guess**, because their meters have "Pre PEQ" and "Post PEQ"); EQ, compressor, delay and insert on inputs, mixes, LR, groups and matrices; graphic EQ on the same without inputs; sends from inputs to mixes, groups and FX, from FX returns to mixes and groups, and from mixes, groups and LR to matrices (**guess**). Whatever the desk doesn't report stays grey and can't be moved.
@@ -132,12 +157,22 @@ An input plays USB (12), its own socket on the desk (57 = 0) or a dSNAKE socket 
 
 ## Meters
 
-"Signed dB values": 16 bits, high byte first, 8000 is 0 dB and 0100 is 1 dB, packed as 7 bytes in 8. The order of the blocks per model is in the document. Together: Qu-16 590 values, Qu-24 830, the others 790. If a message has another length, no meter is shown, because a level in the wrong place is worse than none.
+"Signed dB values": 16 bits, **low byte first** (**measured**), 8000 is 0 dB and 0100 is 1 dB, packed as 7 bytes in 8. The order of the blocks per model is in the document. Together: Qu-16 590 values, Qu-24 830, the others 790. If a message has another length, no meter is shown, because a level in the wrong place is worse than none.
+
+**The order of the two bytes.** The document's example unpacks to `7C 80` and reads it as 7C80, −3.5 dB: high byte first. Real desks do the opposite:
+
+- A read them high byte first at first, got wrong levels, and turned them round. Then silence was −110 dB, the meters agreed with Qu-Pad, and an EQ band of +6.9 dB moved the spectrum by 6 to 7 dB.
+- C recorded one set of the levels that a Qu-16 sends to Qu-Pad. A found those to be the same values as in the MIDI message, and there are indeed 590 of them, in the document's order. Low byte first, all of them lie between −128 and +18 dB, silence is −110 dB as with A, the loudest input reads −41 dB and LR −54 dB. High byte first, 65 of them would be above +18 dB, up to +124 dB.
+- On a desk: play a steady tone into input 1. The meter here must stand still at the desk's level, and with nothing playing it must be dark. A meter that flickers between empty and full means the wrong order.
+
+What is shown and what isn't:
 
 - Shown: inputs after the preamp, FX returns after the EQ, FX sends at the effect, mixes, groups, LR and matrices after the fader, and gain reduction of gate and compressor.
 - **Unknown:** what 0 dB is. Thresholds go up to +18 dB, so 0 may be 18 dB below the top. We show the desk's number as it is, so a meter that is full may still have room.
-- **Unknown:** how often they come, and whether one request is enough. We ask again every 4 seconds.
-- **Guess:** gain reduction can be written as a positive or negative number. Both are shown as reduction.
+- **Unknown:** how often they come, and whether one request is enough. We ask again every 2 seconds.
+- **Gain reduction** is negative: in C's recording the gates of the silent inputs say −19.9 dB, and the compressors +0.1 dB. We show either sign as reduction.
+- **The spectrum** is in the same message: 31 bands from 20 Hz to 20 kHz, left and then right, in the last 62 values of the monitor block. Counted from 0 they start at 656 and 687 on a Qu-32, Qu-Pac and Qu-SB (**measured** on the Qu-SB, A), and by the document's order at 456 and 487 on a Qu-16 and 696 and 727 on a Qu-24. The desk has one analyser. It hears what PAFL hears: main LR while nothing is soloed, otherwise the soloed strip, and always after the EQ (**measured**, A).
+  **Not shown yet.** The page's EQ screen offers "Before EQ" and "After EQ" and moves the mixer's analyser to the strip that is open. Here there is no "before", and moving it means soloing the strip, which changes what the operator hears. It needs a form that only shows, says what is heard at the moment, and touches nothing.
 
 ## Left out
 
@@ -145,17 +180,67 @@ An input plays USB (12), its own socket on the desk (57 = 0) or a dSNAKE socket 
 |---|---|
 | Remote shutdown (5F) | Never sent. It switches the desk off, and only a person at the desk can switch it on again |
 | Tap tempo and link of a delay effect (48, 49) | The desk doesn't say which effect is loaded. In a reverb the same numbers may be something else. The document also doesn't say which CH they use |
-| Everything else about effects | Not in the document |
-| Spectrum (31 bands) | The document doesn't say what it listens to |
-| Reading or saving scenes, colours, stereo links, output patching, talkback, monitor levels | Not in the document |
+| Everything else about effects | Not in the document, see Qu-Pad's connection |
+| Spectrum (31 bands) | Known, but the page can't show it truthfully yet, see Meters |
+| Reading or saving scenes, stereo links, ducker | Not in the document, see Qu-Pad's connection |
+| Colours, output patching, talkback, monitor levels | Not in the document, and nobody has found them |
 | MIDI fader strips, MMC | For recording software, not for the mix |
+
+## Qu-Pad's connection
+
+**Measured by A on a Qu-SB, and nothing of it is used by OpenFOH.** Qu-Pad uses TCP port 51326. Allen & Heath publishes nothing about it. It is a relative of the SQ's (see [sq.md](sq.md)), but the numbers are different ones, and a short message is one byte longer. Numbers of two bytes have the low one first. Strips and effect units count from 0.
+
+Two kinds of messages: `7F`, a type, the length in two bytes and the content; or `F7` and 8 bytes.
+
+| What | Bytes | Grade |
+|---|---|---|
+| Hello | `7F 00 02 00` and our UDP port. The desk answers with its own. No login | measured, A and C |
+| Stay connected | `7F 25 00 00` to the desk's UDP port every second. Without it the desk hangs up after about 6 seconds. It sends its levels to our UDP port by itself | measured, A |
+| Whole state | `7F 04 02 00 02 00`, and `7F 06` with 25,888 bytes comes back. Inputs 1 to 32 have 192 bytes each from C0 on | measured, A |
+| Stereo link | Read: byte 0 of an input's 192 is 1. Set: `7F 09 0A 00 <a> <b> <on> 00 00 00 FF FF FF FF`, with a even and b the next one | measured, A |
+| Scene names | `7F 04 02 00 0F 00`, and `7F 16` with 100 records of 40 bytes comes back: number, 1 if stored, 5 unknown bytes, name | measured, A |
+| Name a scene | `7F 17 28 00` and such a record. An empty scene then counts as stored, without a mix in it | measured, A |
+| Store or clear a scene | `F7 0F 0F <06 or 08> 00 00 00 <scene>`. No answer | measured, A |
+| Ducker | Read: bytes 24 to 38 (decimal) of an input's 192. Set: `F7 44 44 <setting> 00 <input> 00 <value>`: 06 in, 08 gang, 09 threshold, 0A depth, 0B attack, 0C hold, 0D release, 0E source | measured on inputs, A |
+| Ducker or insert | Byte 38. `F7 47 47 06 00 <input> 00 <0 insert, 1 ducker> 00` | measured, A |
+| Load an effect preset | `F7 11 11 09 00 <unit> 00 <preset>`, 0 to 82 | measured, A |
+| One setting of an effect | `F7 1A 1A 06 00 <unit> <setting> <value>` | measured, A |
+| Which effect is loaded | In the state at 11574 + 74 × unit (decimal): the preset's name, 20 bytes, then its settings. The byte before the name is the kind of effect | measured, A |
+| Fader | `F7 04 04 07 04 <strip> 00 <value>`. 00 is input 1. The desk reports it with 0A instead of 07 | measured on one input of a Qu-16, C |
+
+- **Levels** are 8000 + 256 × dB, as in the meters. C's own dB numbers for faders and meters don't fit that, its raw ones do.
+- **Times** of the ducker and the delay effect: 17877 + 5957 × log10(ms).
+
+**Dangers**
+
+- **Scene commands (0F):** only 06 (store), 08 (clear) and 0C (pick the next scene) are known here. FW reports a reset at 10, and 07 as a recall. An unknown one may reset the whole mix, so send nothing else.
+- **Effect presets:** FW reports 07 with 0 to 66 for the maker's presets, and 09 for something else. A loaded 23 presets with 09, of every kind, and got the right ones. So 09, and never the others.
+- **Linking** copies the settings of the first input to the second, and unlinking doesn't bring them back.
+- **Loading an effect preset** throws away the settings of that unit. Switching the ducker to gang resets its times and levels.
+- **Storing** over a scene can't be undone, and the list looks the same before and after.
+- **Changes by others** to the ducker and the scene names aren't told. A reads the state every 2 seconds and the names every 20.
+- `7F 04 02 00 00 01` ("I am Qu-Pad") isn't needed for any of this, and can push another client out. Don't send it.
+- The places in the state are A's, on a Qu-SB with 1.97. Another model or firmware can differ, so before anything is shown or sent, the length and every value must be checked for being possible.
+
+**What it could bring here**, best first. None of it is built.
+
+| | Verdict |
+|---|---|
+| Stereo links shown | Worth it: only reading, and MIDI can't tell them. First step, together with the names |
+| Scene names shown | Worth it: only reading. Loading stays with MIDI |
+| Ducker | Possible, with everything measured. On inputs only: ST1 to ST3 and linked pairs weren't tried |
+| Loading effect presets | Possible, with a question first, because the unit's settings are lost. The effect's own settings are a larger job, each kind has others |
+| Making and breaking links | Later, with a warning about the copying |
+| Storing, naming and clearing scenes | Last, because of the unknown neighbour |
+
+It would be a second connection beside MIDI, as for the SQ. The desk takes up to 8 of them (**reported**, FW).
 
 ## For the first person with a real one
 
 1. Close A&H MIDI Control and Qu-Pad, turn the speakers off, connect. Does it connect, with the right model?
 2. Is anything grey that shouldn't be? Mutes, mute group and DCA assigns first.
-3. Do the meters move, on the right strips? Compare with the desk's own.
-4. Compare HPF and EQ frequencies, widths, attack times and ratios with the desk's screen: those curves are guesses.
+3. Do the meters move, on the right strips? Compare with the desk's own: a steady tone must stand still at the same level, and silence must be dark.
+4. Compare HPF and EQ frequencies, widths, gains, both shelves, attack times and ratios with the desk's screen, above all on another model than the Qu-SB.
 5. Move a fader here and look at the desk, and the other way round.
 6. An input on dSNAKE: does the page name the right socket? Then patch it to another socket at the desk while connected: the page must show the new one before you touch 48 V. Only then try 48 V, with nothing plugged in.
 7. Load a scene from the page and from the desk.

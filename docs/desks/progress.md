@@ -18,7 +18,7 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Sends: level, on and off | ● | ● | ● | ● | ● | ● | ● |
 | Sends: before or after the fader | ● | ● | ● | ● | ● | ○ | ○ |
 | DCA and mute group masters | ● | ● | ● | ● | ● | ● | ● |
-| Which strips are in a DCA or mute group | ● | ● | ○ | ● | ● | ◐ | ◐ |
+| Which strips are in a DCA or mute group | ● | ● | ● | ● | ● | ◐ | ◐ |
 | Solo | ● | ● | ● | ● | ● | ● | ● |
 | Which input a channel uses | ● | ● | ● | ● | ● | ○ | ◐ |
 | Mic gain and 48 V | ● | ● | ● | ● | ● | ◐ | ◐ |
@@ -34,49 +34,49 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Load a scene | ● | ● | ● | ● | ● | ● | ● |
 | Save, rename and delete scenes | ● | ● | ○ | ◐ | ○ | ○ | ○ |
 | Monitor and talkback | ● | ● | ● | ◐ | ○ | ◐ | ◐ |
-| Linking strips | ● | ● | – | ◐ | ○ | ○ | ○ |
+| Linking strips | ● | ● | – | ◐ | ○ | ◐ | ◐ |
 | Automix | ● | ● | ● | ○ | ○ | ○ | ○ |
 | Recorder | ● | ● | ● | ○ | ○ | ○ | ○ |
-| **Total** | **100%** | **100%** | **90%** | **75%** | **65%** | **45%** | **40%** |
+| **Total** | **100%** | **100%** | **95%** | **75%** | **65%** | **45%** | **40%** |
 
 | | DM3 | TF | dLive | DiGiCo | Qu-5, 6, 7 | SQ+ | CQ |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Faders and mutes | ● | ● | ● | ● | ● | ● | ● |
-| Names and colours | ● | ● | ● | ◐ | ○ | ○ | ○ |
+| Names and colours | ● | ● | ● | ◐ | ○ | ○ | ◐ |
 | Pan | ● | ● | ○ | ● | ● | ● | ● |
 | Sends: level, on and off | ● | ● | ◐ | ◐ | ● | ● | ◐ |
 | Sends: before or after the fader | ● | ● | ○ | ○ | ○ | ○ | ○ |
 | DCA and mute group masters | ● | ● | ● | ◐ | ● | ● | ● |
-| Which strips are in a DCA or mute group | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Which strips are in a DCA or mute group | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Solo | ● | ○ | ○ | ● | ○ | ○ | ○ |
-| Which input a channel uses | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Mic gain and 48 V | ● | ○ | ● | ○ | ○ | ○ | ○ |
-| Low cut, polarity, delay | ○ | ○ | ◐ | ○ | ○ | ○ | ○ |
-| EQ | ○ | ○ | ◐ | ○ | ○ | ○ | ○ |
-| Gate | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Compressor | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Which input a channel uses | ○ | ○ | ○ | ○ | ○ | ○ | ◐ |
+| Mic gain and 48 V | ● | ○ | ● | ○ | ○ | ○ | ◐ |
+| Low cut, polarity, delay | ○ | ○ | ◐ | ○ | ○ | ○ | ◐ |
+| EQ | ◐ | ○ | ◐ | ○ | ○ | ○ | ◐ |
+| Gate | ○ | ○ | ○ | ○ | ○ | ○ | ● |
+| Compressor | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Inserts | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Level meters | ● | ● | ○ | ○ | ○ | ○ | ○ |
-| Gain reduction and spectrum | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Level meters | ● | ● | ○ | ○ | ○ | ○ | ◐ |
+| Gain reduction and spectrum | ○ | ○ | ○ | ○ | ○ | ○ | ◐ |
 | Effects | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Output routing | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Load a scene | ● | ● | ● | ○ | ● | ● | ● |
 | Save, rename and delete scenes | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Monitor and talkback | ◐ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Linking strips | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Linking strips | ◐ | ○ | ○ | ○ | ○ | ○ | ◐ |
 | Automix | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Recorder | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **40%** | **30%** | **25%** | **20%** | **20%** | **20%** | **20%** |
+| **Total** | **45%** | **30%** | **25%** | **20%** | **20%** | **20%** | **45%** |
 
 What the halves mean:
 
-- **WING**: gain reduction, but no spectrum. Its channels can be stereo by themselves, so there is nothing to link.
-- **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, FX returns and three matrices, and no spectrum. 18 kinds of effects can be adjusted, but not loaded. Only the first 12 local outputs can be patched. Scenes 257 to 300 can be loaded, but not changed. Talkback can be set up, but not switched on. Linked inputs are shown, but can't be changed.
-- **Qu-16 to SB**: no colours, no choice of where an insert goes, no spectrum.
-- **Yamaha**: mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices. The CL and QL show which socket an input plays, but it can't be changed from here.
-- **dLive**: most sends have a level but no switch. Low cut without polarity and delay. The EQ can't be switched on or off.
+- **WING**: the spectrum shows what the desk's own analyser listens to; it can't be pointed at a strip from here. No scene names. Its channels can be stereo by themselves, so there is nothing to link.
+- **SQ**: an insert can be switched but not sent somewhere else. No meters for groups, stereo inputs, FX returns and three matrices, and no spectrum. Whether the meters of the FX sends are in the right place is unproven. 18 kinds of effects can be adjusted, but not loaded. Local outputs 1 to 12 can be patched, the rest are only shown. Scenes 257 to 300 can be loaded, but not changed. Talkback can be set up, but not switched on. Linked inputs are shown, but can't be changed.
+- **Qu-16 to SB**: no colours, no choice of where an insert goes. The spectrum is known, but not shown. Linked strips, scene names, the ducker and effect presets are known over a second connection (port 51326), which isn't built.
+- **Yamaha**: mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. Linked strips are shown, but can't be changed. The DM3 has an EQ on its mixes and matrices, not on inputs. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices. The CL and QL show which socket an input plays, but it can't be changed from here.
+- **dLive**: most sends have a level but no switch. The UFX sends and returns have a fader, mute, name and colour, but no sends. Low cut without polarity and delay. The EQ can't be switched on or off.
 - **DiGiCo**: no colours, sends only from inputs and groups and only to auxes, no mute groups.
-- **CQ**: sends have a level but no switch.
+- **CQ**: sends have a level but no switch. No colours, effects, patching or output delay. 48 V, links, the source of an input and the switch of an output's EQ are only shown. No gain reduction, and the spectrum only appears if the mixer says what its analyser listens to. All but the mix takes the one place for CQ-MixPad.
 - **X32**: scenes can be copied, snippets can't, because the desk has no command for it.
 - **X Air**: only the XR12, XR16 and MR12 have a recorder. The mixer itself has no on and off for sends, so nothing is taken off for that.
 
@@ -84,7 +84,7 @@ What the halves mean:
 
 A program that acts like a desk, so that you can test your own without one.
 
-**Other people's are scored from what they write about themselves and, for Maillot's, its code. We ran only Maillot's.** ○ can also mean that we didn't find it mentioned. If yours is here and a mark is wrong, tell us and we'll change it.
+**Other people's are scored from what they write about themselves and, for Maillot's, its code. We ran only Maillot's and xair-simulator.** ○ can also mean that we didn't find it mentioned. If yours is here and a mark is wrong, tell us and we'll change it.
 
 Ours start with `fake-`. They are made for our tests, so they are small on purpose: they know what the notes know, and a half in the first line means just that.
 
@@ -102,19 +102,19 @@ Ours start with `fake-`. They are made for our tests, so they are small on purpo
 | Passes real sound | ● | ○ | ○ | ○ | ○ |
 | **Total** | **100%** | **85%** | **70%** | **50%** | **80%** |
 
-| | fake-xair | fake-yamaha | fake-sq, fake-sqside | fake-wing | fake-quold | fake-dlive | fake-qu | fake-cq | fake-digico |
+| | fake-xair | fake-yamaha | fake-sq, fake-sqside | fake-wing | fake-quold | fake-dlive | fake-qu | fake-cq, fake-cqside | fake-digico |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Every setting of the desk can be read and changed | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ |
 | Keeps values to the desk's own limits and steps | ● | ● | ◐ | ● | ● | ● | ◐ | ◐ | ◐ |
 | Tells other programs about a change | ● | ● | ● | ◐ | – | ● | ● | ● | ○ |
 | Linked strips move together | ● | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Each effect has its own controls | ◐ | ○ | ◐ | ● | ○ | ○ | ○ | ○ | ○ |
-| Sends level meters | ● | ● | ● | ● | ● | ○ | ○ | ○ | ○ |
+| Sends level meters | ● | ● | ● | ● | ● | ○ | ○ | ● | ○ |
 | Meters follow the mix | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Saves and loads scenes or snapshots | ● | ◐ | ○ | ◐ | ○ | ○ | ○ | ○ | ○ |
 | Remembers its state after a restart | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Passes real sound | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **60%** | **50%** | **35%** | **45%** | **30%** | **25%** | **20%** | **20%** | **10%** |
+| **Total** | **60%** | **50%** | **35%** | **45%** | **30%** | **25%** | **20%** | **30%** | **10%** |
 
 - **[x32-emulator](https://github.com/nanocodium/x32-emulator)** (nanocodium) runs the desk's own firmware, so it does what the firmware does. You need Behringer's firmware file. 100% means everything in this list, not every part of the hardware.
 - **[tabula](https://github.com/yoda-jm/tabula)** (yoda-jm): X32 and M32. It keeps scenes in a folder. We didn't read that it keeps the mix itself. Its meters follow gate, compressor, faders, mutes, DCAs and sends, but not pan and EQ.

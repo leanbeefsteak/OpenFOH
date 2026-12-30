@@ -8,19 +8,19 @@ A new desk is two new files, `src/desk/<name>.rs` and `ui/<name>.js`, plus one l
 
 One Rust program serves a web page and bridges it to one mixer.
 
-| Family | Server part | Tables | How far it is checked |
-|---|---|---|---|
-| X32, M32 (UDP 10023) | `src/desk/x32.rs` | `ui/x32.js` | Against an X32 emulator and X32-Edit 4.4. Not on a real desk |
-| X Air, M Air (UDP 10024) | `src/desk/xair.rs` | `ui/xair.js` | Against a pretend mixer and X AIR Edit 1.8.1. Not on a real desk |
-| Allen & Heath SQ, SQ+ (TCP 51325, and 51326 for the SQ) | `src/desk/sq.rs`, `src/desk/sqside.rs` | `ui/sq.js` | Against a pretend mixer. Reading everything on the second connection also with data from a real SQ-5. Not on a real desk |
-| Allen & Heath Qu-5, 6, 7 (TCP 51325) | `src/desk/qu.rs`, uses `sq.rs` | `ui/qu.js` | Against a pretend mixer. Not on a real desk |
-| Allen & Heath CQ (TCP 51325) | `src/desk/cq.rs`, uses `sq.rs` | `ui/cq.js` | Against a pretend mixer. Not on a real desk |
-| Allen & Heath Qu-16, 24, 32, Pac, SB (TCP 51325) | `src/desk/quold.rs` | `ui/quold.js` | Against a pretend mixer. Not on a real desk |
-| Allen & Heath dLive (TCP 51325) | `src/desk/dlive.rs` | `ui/dlive.js` | Against a pretend mixer. Not on a real desk |
-| DiGiCo SD, Quantum (UDP 7001) | `src/desk/digico.rs` | `ui/digico.js` | Against a pretend mixer, and no document from the maker. Not on a real desk |
-| Yamaha DM3, DM5, DM7, CL, QL, TF (TCP 49280) | `src/desk/yamaha.rs` | `ui/yamaha.js` | Against a pretend mixer. Not on a real desk |
-| Behringer WING (UDP 2223) | `src/desk/wing.rs` | `ui/wing.js` | Against a pretend mixer. Not on a real desk |
-| Tiny (TCP 10099) | `src/desk/tiny.rs` | `ui/tiny.js` | Made up, for tests, and not in the menu. **Start by reading this one**: it is the smallest a desk can be |
+| Family | Server part | Tables |
+|---|---|---|
+| X32, M32 (UDP 10023) | `src/desk/x32.rs` | `ui/x32.js` |
+| X Air, M Air (UDP 10024) | `src/desk/xair.rs` | `ui/xair.js` |
+| Allen & Heath SQ, SQ+ (TCP 51325, and 51326 for the SQ) | `src/desk/sq.rs`, `src/desk/sqside.rs` | `ui/sq.js` |
+| Allen & Heath Qu-5, 6, 7 (TCP 51325) | `src/desk/qu.rs`, uses `sq.rs` | `ui/qu.js` |
+| Allen & Heath CQ (TCP 51325 and 51326) | `src/desk/cq.rs`, `src/desk/cqside.rs`, uses `sq.rs` | `ui/cq.js` |
+| Allen & Heath Qu-16, 24, 32, Pac, SB (TCP 51325) | `src/desk/quold.rs` | `ui/quold.js` |
+| Allen & Heath dLive (TCP 51325) | `src/desk/dlive.rs` | `ui/dlive.js` |
+| DiGiCo SD, Quantum (UDP 7001) | `src/desk/digico.rs` | `ui/digico.js` |
+| Yamaha DM3, DM5, DM7, CL, QL, TF (TCP 49280) | `src/desk/yamaha.rs` | `ui/yamaha.js` |
+| Behringer WING (UDP 2223) | `src/desk/wing.rs` | `ui/wing.js` |
+| Tiny (TCP 10099), made up for tests and not in the menu. **Start by reading this one**: it is the smallest a desk can be | `src/desk/tiny.rs` | `ui/tiny.js` |
 
 Shared by every family. Don't change these for one desk:
 
@@ -70,7 +70,7 @@ Addresses are the X32's names, for example `/ch/01/mix/fader`. Values are a whol
 | `port` | UDP or TCP. For TCP the shared code connects, connects again after a loss, and makes a new `Desk` each time. Several TCP families may share a port, because the menu says which one is meant |
 | `any_source` | Only for a UDP desk that sends its answers from another port than it listens on. A desk that sends to a fixed port of ours gets 7000, or `--udp-port N` |
 | `probe`, and `Event::Who` as the answer | Must never change anything, because UDP probes also go to unknown addresses. Without `Who` a mixer never counts as connected. `probe` is called and sent every 400 ms, and something has to come back each time. `Event::Stranger` is for a model you can recognise but don't support: the page then shows its name |
-| `keep_alive` | Every 4 seconds, for subscriptions that run out |
+| `keep_alive` | Every 2 seconds, for subscriptions that run out |
 | `read` or `read_all` | If the desk can't be asked for one setting, `read` gives `None` and `read_all` asks for everything. Such a desk must report every change made by others |
 | `write`, `decode` | From an address and value to bytes, and from bytes to events. On TCP a message can arrive in pieces: keep the rest in the struct |
 | `writable`, `readable` | The allowed settings |

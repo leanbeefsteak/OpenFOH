@@ -26,6 +26,8 @@ const KINDS: &[(&str, u16, u16, u16)] = &[
     ("main", 6, 4, 0x30),
     ("dca", 24, 4, 0x36),
     ("mute", 8, 4, 0x4e),
+    ("ufxsend", 8, 4, 0x56),
+    ("ufxrtn", 8, 4, 0x5e),
     ("headamp", 128, SOCKETS, 0x00),
 ];
 /// Preamps are numbered by socket and use the desk's own channel. Here they come after the five channels of the strips.
@@ -467,6 +469,9 @@ mod tests {
             (1, "/sbus/24/mix/on", Val::Int(0), hex("92 57 7F 92 57 00")),
             (1, "/dca/24/on", Val::Int(0), hex("94 4D 7F 94 4D 00")),
             (1, "/config/mute/8", Val::Int(1), hex("94 55 7F 94 55 00")),
+            (1, "/ufxsend/01/mix/on", Val::Int(0), hex("94 56 7F 94 56 00")),
+            (1, "/ufxsend/08/mix/fader", level(0.0), hex("B4 63 5D B4 62 17 B4 06 6B")),
+            (12, "/ufxrtn/08/mix/fader", level(-10.0), hex("BF 63 65 BF 62 17 BF 06 57")),
             (1, "/config/mute/1", Val::Int(0), hex("94 4E 3F 94 4E 00")),
             (2, "/ch/03/mix/fader", level(0.0), hex("B1 63 02 B1 62 17 B1 06 6B")),
             (1, "/smtx/12/mix/fader", level(10.0), hex("B3 63 4B B3 62 17 B3 06 7F")),
@@ -508,6 +513,7 @@ mod tests {
             (1, "/headamp/065/pad", "00 07 41"),
             (1, "/headamp/065/phantom", "00 0A 41"),
             (1, "/fxsend/08/config/name", "04 01 07"),
+            (1, "/ufxrtn/01/config/name", "04 01 5E"),
             (1, "/grp/01/config/color", "01 04 00"),
             (1, "/ch/01/eq/2/q", "00 05 0B 20 00"),
             (1, "/ch/01/preamp/hpf", "00 05 0B 30 00"),
@@ -523,7 +529,7 @@ mod tests {
             assert!(d.writable(good), "{good}");
         }
         for bad in ["/ch/129/mix/on", "/ch/1/mix/on", "/ch/01", "/ch/01/", "/ch/01/eq/on", "/ch/01/eq/2/type", "/ch/01/eq/5/f", "/ch/01/mix/pan", "/ch/01/to/fxsend/01/on", "/ch/01/to/mtx/01/level", "/ch/01/to/ch/02/level", "/ch/01/to/bus/01", "/ch/01/tobus/01/on",
-            "/grp/01/mix/st", "/grp/01/to/bus/01/on", "/bus/01/to/bus/02/level", "/mtx/01/to/mtx/02/level", "/fxrtn/01/eq/1/f", "/dca/01/mix/on", "/dca/25/on", "/config/mute/9", "/config/mute/1/config/name", "/headamp/128/gain", "/headamp/000/config/name",
+            "/grp/01/mix/st", "/grp/01/to/bus/01/on", "/bus/01/to/bus/02/level", "/mtx/01/to/mtx/02/level", "/fxrtn/01/eq/1/f", "/ufxrtn/01/eq/1/f", "/ufxrtn/01/to/bus/01/level", "/ch/01/to/ufxsend/01/level", "/ufxsend/09/mix/on", "/dca/01/mix/on", "/dca/25/on", "/config/mute/9", "/config/mute/1/config/name", "/headamp/128/gain", "/headamp/000/config/name",
             "/ch/01/grp/dca", "/ch/01/grp/mute", "", "/", "//", "///"] {
             assert!(!d.writable(bad), "{bad}");
         }

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct Wing {
@@ -15,6 +16,8 @@ pub struct Wing {
     turn: usize,
     /// Addresses of models that were just changed from here. Until the desk says which one it has now, nobody knows what its controls are.
     changing: RefCell<HashSet<String>>,
+    /// The last tags sent to a strip, and when. The next change builds on them, also before the desk has confirmed them.
+    tags: RefCell<HashMap<String, (String, Instant)>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +43,8 @@ enum Kind {
     Delay(&'static str),
     Talk,
     GateMode,
+    /// The DCAs ('D') or mute groups ('M') a strip is in, as bits, with how many there are. All are tags in one text, next to tags of the user's own.
+    Member(char, usize),
     /// What a recorder does, as the page counts it: stop, pause, play, record, error. It is read where the row says. Orders go to this address, in these words, and an empty one is never sent.
     Does([&'static str; 5], &'static str, [&'static str; 4]),
     /// As it is.
@@ -104,11 +109,22 @@ const SCENE: &str = "/$ctl/lib/$actidx";
 /// The number that the next GO loads, and its name on the page, which only the server uses.
 const NEXT_SCENE: &str = "/$ctl/lib/$actionidx";
 const WANTED: &str = "/-snap/wanted";
+/// The file of the snapshot that was loaded last, also one that isn't in a show. Saving can change it too.
+const ACTIVE: &str = "/$ctl/lib/$active";
+/// Which strip the desk's one analyser listens to, and where in it. Only read: how the strips after channel 40 are counted isn't certain.
+const ANALYSER: [&str; 2] = ["/cfg/rta/$src", "/cfg/rta/$tap"];
+const TAPS: [&str; 15] = ["IN", "POST", "FILT", "PREEQ", "POSTEQ", "PREFDR", "GATEK", "DYNK", "DYNXO", "PRETAP", "SOLO", "MON.PH", "MON.SPK", "FXIN", "FXOUT"];
+/// The desk's limit for the tags of a strip, in bytes.
+const TAGS_LONGEST: usize = 80;
+/// What the desk says about tags so soon after they were changed here may be older than the change. No answer counts then, and it is asked again.
+const TAGS_SETTLE: Duration = Duration::from_millis(600);
 
 /// Everything with meters, in the page's order: how the desk's own protocol calls it, and how many there are.
 const METERED: [(u8, usize, &str); 5] = [(0xa0, 40, "ch"), (0xa1, 8, "aux"), (0xa2, 16, "bus"), (0xa3, 4, "main"), (0xa4, 8, "mtx")];
 const STRIPS: usize = 76;
 const RACKS: usize = 16;
+/// The spectrum: 12 bands to an octave, from 20 Hz up, in 1/128 dB.
+const BANDS: usize = 120;
 /// The desk's own protocol: channel 3 is for meters, and afterwards back to 2 as in the document's examples. DF starts a change of channel,
 /// so where the data itself looks like one, DE goes between.
 fn on_meter_channel(data: &[u8]) -> Vec<u8> {
@@ -191,6 +207,8 @@ fn table() -> Table {
             put(format!("{p}/mix/silent"), format!("{d}/$mute"), Switch, None, true); // also 1 or 2 when a DCA or mute group silences it
             let mut at = |page: &str, desk: &str, kind: Kind| put(format!("{p}/{page}"), format!("{d}/{desk}"), kind, None, false);
             at("mix/pan", "pan", lin(-100.0, 100.0));
+            at("grp/dca", "tags", Member('D', 16));
+            at("grp/mute", "tags", Member('M', 8));
             if input {
                 at("config/name", "$name", Shown(Box::new(Text(16))));
                 at("config/color", "$col", Shown(Box::new(Colour)));
@@ -457,6 +475,8 @@ fn table() -> Table {
     }
     put("/config/alt".into(), "/io/altsw".into(), Switch, None, true);
     put(WANTED.into(), NEXT_SCENE.into(), Number, None, true);
+    put("/-stat/rta/source".into(), ANALYSER[0].into(), Number, None, true);
+    put("/-stat/rta/pos".into(), ANALYSER[1].into(), list(&TAPS), None, true);
     t
 }
 /// Of the USB recorder and player: what is only looked at.
@@ -565,6 +585,7 @@ impl Kind {
             Number => Val::Int(said.number()? as i32),
             Does(states, ..) => Val::Int(states.iter().position(|s| !s.is_empty() && s.eq_ignore_ascii_case(&said.text))? as i32),
             Text(_) => Val::Text(said.text.clone()),
+            Member(kind, n) => Val::Int(said.text.split(',').filter_map(|t| group(t, *kind, *n)).fold(0, |bits, i| bits | 1 << i)),
             Colour => Val::Int(*SEEN_AS.get((said.number()? as usize).checked_sub(1)?).unwrap_or(&7)),
             _ => return None,
         })
@@ -584,6 +605,11 @@ impl Kind {
             _ => return None,
         })
     }
+}
+
+/// Which group a tag stands for: "#D3" is the third DCA. The count starts at 0.
+fn group(tag: &str, kind: char, n: usize) -> Option<usize> {
+    (0..n).find(|i| tag.trim() == format!("#{kind}{}", i + 1))
 }
 
 /// The page's number for a source: 0 is off, and one past the last is something it can't name.
@@ -704,7 +730,7 @@ impl Wing {
     /// True if everything has to be read again: another scene, or another model, whose controls have the same names but mean something else.
     fn keep(&mut self, addr: &str, text: &str) -> bool {
         self.changing.get_mut().remove(addr);
-        self.seen.insert(addr.into(), text.into()).is_some_and(|old| (addr.ends_with("/mdl") || addr == SCENE) && old != text)
+        self.seen.insert(addr.into(), text.into()).is_some_and(|old| (addr.ends_with("/mdl") || addr == SCENE || addr == ACTIVE) && old != text)
     }
 }
 /// /fx/3/par/07 is rack 3, control 7. The count starts at 0.
@@ -731,7 +757,9 @@ impl Desk for Wing {
         Port::Udp(2223)
     }
     /// Once connected, this also reads a tenth of what must not be out of date for long, so all of it every 4 seconds:
-    /// which preamp feeds each input, for its 48 V, and whose name it shows. All at once would be too many messages.
+    /// which preamp feeds each input, for its 48 V, and whose name it shows. Also the tags that were shown, or a change here would put old ones back,
+    /// and at once those that were changed here, because what the desk said right after that didn't count.
+    /// All at once would be too many messages.
     fn probe(&self) -> Vec<Vec<u8>> {
         let mut out = vec![osc::message("/?", vec![])];
         if !self.seen.is_empty() {
@@ -740,6 +768,9 @@ impl Desk for Wing {
                 let (what, all) = [("in/conn", "*"), ("in/set", "*"), ("clink", "")][i % 3];
                 osc::message(&format!("{input}/{what}"), if all.is_empty() { vec![] } else { vec![osc::text(all)] })
             }));
+            let tags = METERED.iter().flat_map(|(_, n, name)| (1..=*n).map(move |i| format!("/{name}/{i}/tags")));
+            out.extend(tags.skip(self.turn % 10).step_by(10).filter(|a| self.seen.contains_key(a)).map(|a| osc::message(&a, vec![])));
+            out.extend(self.tags.borrow().iter().filter(|(_, (_, at))| at.elapsed() > TAGS_SETTLE).map(|(a, _)| osc::message(a, vec![])));
         }
         out
     }
@@ -748,7 +779,7 @@ impl Desk for Wing {
         // What the recorders do is asked again, so that a lost message can't leave the page saying that it records. Nor is it known if the desk tells the time by itself.
         let shown = RECORDERS_SHOWN.iter().map(|(_, desk, _)| desk.to_string()).chain(["/rec/$actstate".into(), "/play/$actstate".into()]);
         let cards = (1..3).flat_map(|n| ["state", "etime", "sdstate", "sessions", "sessionpos", "sessionlen", "markers", "markerpos"].map(|k| format!("/cards/wlive/{n}/$stat/{k}")));
-        let must = ["/*s", "/cfg/solo/mode", "/io/altsw", SCENE].map(String::from);
+        let must = ["/*s", "/cfg/solo/mode", "/io/altsw", SCENE, ACTIVE, ANALYSER[0], ANALYSER[1]].map(String::from);
         must.into_iter().chain(shown).chain(cards).map(|a| osc::message(&a, vec![])).collect()
     }
     /// Only which models are loaded, because without that the rest of a section can't be read. Everything else is asked for when it is shown.
@@ -793,6 +824,19 @@ impl Desk for Wing {
                 let ducker = self.is(&format!("{desk}/mdl"), "DUCK").then(|| one(&format!("{desk}/mdl"), osc::text("GATE")));
                 ducker.into_iter().chain([one(&format!("{desk}/ratio"), ratio)]).collect()
             }
+            (Member(kind, n), Val::Int(bits)) if (0..1 << n).contains(bits) => {
+                let mut sent = self.tags.borrow_mut();
+                let Some(now) = sent.get(&desk).map(|(t, _)| t).or_else(|| self.seen.get(&desk)) else { return vec![] };
+                let mut tags: Vec<String> = now.split(',').filter(|t| !now.is_empty() && group(t, *kind, *n).is_none_or(|i| bits >> i & 1 == 1)).map(String::from).collect();
+                let new = (0..*n).filter(|i| bits >> i & 1 == 1 && !tags.iter().any(|t| group(t, *kind, *n) == Some(*i))).map(|i| format!("#{kind}{}", i + 1)).collect::<Vec<_>>();
+                tags.extend(new);
+                let tags = tags.join(",");
+                if tags.len() > TAGS_LONGEST {
+                    return vec![];
+                }
+                sent.insert(desk.clone(), (tags.clone(), Instant::now()));
+                vec![one(&desk, osc::text(tags))]
+            }
             // Solo in place mutes everything else for the audience.
             (Solo, Val::Int(1)) if !self.is("/cfg/solo/mode", "LIVE") && !self.is("/cfg/solo/mode", "STUDIO") => vec![],
             (Shown(kind), _) => {
@@ -818,11 +862,18 @@ impl Desk for Wing {
             self.turn += who.is_some() as usize;
             return Some(who.into_iter().collect());
         }
+        if let Some((sent, at)) = self.tags.get_mut().get(&msg.addr) {
+            if at.elapsed() > TAGS_SETTLE {
+                self.tags.get_mut().remove(&msg.addr);
+            } else if *sent != said.text {
+                return Some(vec![]);
+            }
+        }
         let mut out = vec![];
         let mut other_model = false;
-        if !TABLE.desk.contains_key(&msg.addr) && said.real.is_none() && said.text.contains('=') {
+        if !TABLE.desk.contains_key(&msg.addr) && msg.addr != ACTIVE && said.real.is_none() && said.text.contains('=') {
             // All settings of a node as one text. They are remembered first, because some only make sense together.
-            let parts: Vec<(String, &str)> = said.text.split(',').filter_map(|p| p.split_once('=')).map(|(k, v)| (format!("{}/{k}", msg.addr), v.trim_matches(['\'', '"']))).collect();
+            let parts: Vec<(String, &str)> = said.text.split(',').filter_map(|p| p.split_once('=')).filter(|(k, _)| *k != "tags").map(|(k, v)| (format!("{}/{k}", msg.addr), v.trim_matches(['\'', '"']))).collect();
             for (a, v) in &parts {
                 other_model |= self.keep(a, v);
             }
@@ -835,7 +886,8 @@ impl Desk for Wing {
             self.events(&msg.addr, &said, false, &mut out);
         }
         if other_model {
-            out.push(Event::Reload { hold: false });
+            // After a scene, a move from an old value could open a closed fader. Another model only changes its own section.
+            out.push(Event::Reload { hold: [SCENE, ACTIVE].contains(&msg.addr.as_str()) });
         }
         Some(out)
     }
@@ -890,50 +942,54 @@ impl Desk for Wing {
     fn meter_port(&self) -> Option<u16> {
         Some(2222)
     }
-    /// Report 1 is for all strips, 2 for the effects. Asking only for the report's number again makes the desk go on.
+    /// All in one report: on firmware 3.1 a new request replaces the one before it, whatever its number. Asking only for the report's number again makes the desk go on.
+    /// The effects come last, because nobody has checked their size on a desk, and a wrong one would shift what follows.
     fn ask_meters(&self, to: u16, first: bool) -> Vec<u8> {
         let mut data = vec![];
         if first {
             data.push(0xd3);
             data.extend(to.to_be_bytes());
         }
-        for (report, parts) in [(1u8, &METERED[..]), (2, &[(0xa6, RACKS, "fx")])] {
-            data.extend([0xd4, 0, 0, 0, report]);
-            if first {
-                data.push(0xdc);
-                for (kind, n, _) in parts {
-                    data.push(*kind);
-                    data.extend(0..*n as u8);
-                }
-                data.push(0xde);
+        data.extend([0xd4, 0, 0, 0, 1]);
+        if first {
+            data.push(0xdc);
+            for (kind, n, _) in METERED.iter().chain(&[(0xaa, 0, "rta"), (0xa6, RACKS, "fx")]) {
+                data.push(*kind);
+                data.extend(0..*n as u8);
             }
+            data.push(0xde);
         }
         on_meter_channel(&data)
     }
-    /// Set 1: left and right of every strip, before the fader for inputs. Set 2: what the 40 gates take away, then every compressor. Set 3: in and out of the racks.
+    /// Set 1: left and right of every strip, before the fader for inputs. Set 2: what the 40 gates take away, then every compressor. Set 3: in and out of the racks. Set 4: the spectrum.
+    /// One packet has 1780 bytes, so it travels in two pieces, which the system puts together again. Losing one costs a picture of 50 ms.
     fn meters(&self, packet: &[u8]) -> Vec<Vec<u8>> {
         let Some((report, data)) = packet.split_first_chunk::<4>() else { return vec![] };
         let words: Vec<i16> = data.chunks_exact(2).map(|w| i16::from_be_bytes([w[0], w[1]])).collect();
         let set = |id: u8, list: &mut dyn Iterator<Item = i16>| [id, 1, 0, 0].into_iter().chain(list.flat_map(i16::to_le_bytes)).collect::<Vec<u8>>();
-        match (u32::from_be_bytes(*report), data.len()) {
-            (1, len) if len == STRIPS * 16 => {
-                let strips: Vec<(&[i16], &str, usize)> = words.chunks(8).zip(METERED.iter().flat_map(|(_, n, name)| (1..=*n).map(move |i| (*name, i)))).map(|(w, (name, i))| (w, name, i)).collect();
-                // 256 is the most that the loaded model takes away: 60 dB for the standard gate, 20 for most others. The document doesn't say if it counts down, so the sign doesn't matter.
-                let taken = |w: i16, full: i32| (-(w as i32).abs() * full).clamp(i16::MIN as i32, 0) as i16;
-                let gate = |i: usize| if ["GATE", "DUCK"].iter().any(|m| self.is(&format!("/ch/{i}/gate/mdl"), m)) { 60 } else { 20 };
-                vec![
-                    set(1, &mut strips.iter().flat_map(|(w, name, _)| if matches!(*name, "ch" | "aux") { [w[0], w[1]] } else { [w[2], w[3]] })),
-                    set(2, &mut strips.iter().take(40).map(|(w, _, i)| taken(w[5], gate(*i))).chain(strips.iter().map(|(w, ..)| taken(w[7], 20)))),
-                ]
-            }
-            (2, len) if len == RACKS * 20 => vec![set(3, &mut words.chunks(10).flat_map(|w| w[..4].iter().copied()))],
-            _ => vec![],
+        let Some((strips, rest)) = words.split_at_checked(STRIPS * 8).filter(|_| u32::from_be_bytes(*report) == 1) else { return vec![] };
+        let strips: Vec<(&[i16], &str, usize)> = strips.chunks(8).zip(METERED.iter().flat_map(|(_, n, name)| (1..=*n).map(move |i| (*name, i)))).map(|(w, (name, i))| (w, name, i)).collect();
+        // 256 is the most that the loaded model takes away: 60 dB for the standard gate, 20 for most others. Seen on a desk: more is taken away as the number goes up. The sign doesn't matter here.
+        let taken = |w: i16, full: i32| (-(w as i32).abs() * full).clamp(i16::MIN as i32, 0) as i16;
+        let gate = |i: usize| if ["GATE", "DUCK"].iter().any(|m| self.is(&format!("/ch/{i}/gate/mdl"), m)) { 60 } else { 20 };
+        let mut sets = vec![
+            set(1, &mut strips.iter().flat_map(|(w, name, _)| if matches!(*name, "ch" | "aux") { [w[0], w[1]] } else { [w[2], w[3]] })),
+            set(2, &mut strips.iter().take(40).map(|(w, _, i)| taken(w[5], gate(*i))).chain(strips.iter().map(|(w, ..)| taken(w[7], 20)))),
+        ];
+        let Some((bands, racks)) = rest.split_at_checked(BANDS) else { return sets };
+        // The page wants 100 points from 20 Hz to 20 kHz. Each takes the highest of the bands nearest to it, so that no peak gets lost.
+        let wide = 12.0 * 1000f32.log2() / 100.0;
+        let nearest = |i: usize| ((i as f32 - 0.5) * wide).ceil().max(0.0) as usize..=if i == 99 { BANDS - 1 } else { ((i as f32 + 0.5) * wide) as usize };
+        sets.push(set(4, &mut (0..100).filter_map(|i| bands.get(nearest(i))?.iter().max()).map(|w| w.saturating_mul(2))));
+        if racks.len() == RACKS * 10 {
+            sets.push(set(3, &mut racks.chunks(10).flat_map(|w| w[..4].iter().copied())));
         }
+        sets
     }
     /// Another source brings another name and colour along, and a mute can silence more than its own strip.
     fn also_changes(&self, changed: &str, other: &str) -> bool {
         if let Some(strip) = other.strip_suffix("/mix/silent") {
-            return changed.starts_with("/config/mute/") || changed.starts_with("/dca/") && changed.ends_with("/on") || changed.strip_suffix("/mix/on") == Some(strip);
+            return changed.starts_with("/config/mute/") || changed.starts_with("/dca/") && changed.ends_with("/on") || ["/mix/on", "/grp/dca", "/grp/mute"].iter().any(|s| changed.strip_suffix(s) == Some(strip));
         }
         let base = |a: &str, names: [&str; 2]| names.iter().find_map(|n| a.strip_suffix(n).map(String::from));
         base(changed, ["/config/source", "/config/link"]).is_some_and(|b| base(other, ["/config/name", "/config/color"]) == Some(b))
@@ -945,7 +1001,7 @@ fn who(text: &str) -> Option<Event> {
     let p: Vec<&str> = text.strip_prefix("WING,")?.split(',').collect();
     let model = p.len().checked_sub(3).filter(|m| *m > 0)?;
     let shown = match p[model] {
-        "ngc-full" | "wing" | "wing-bk" => "WING",
+        "ngc-full" | "wing" | "wing-fullsize" | "wing-bk" => "WING",
         "wing-compact" => "WING Compact",
         "wing-rack" => "WING Rack",
         other => other,
@@ -986,9 +1042,12 @@ mod tests {
         assert_eq!(on_meter_channel(&[0xd7, 2, 0xdf, 0xd1, 0x0e, 2])[2..9], [0xd7, 2, 0xdf, 0xde, 0xd1, 0x0e, 2]);
         assert_eq!(on_meter_channel(&[0xd3, 0x12, 0xdf]), [0xdf, 0xd3, 0xd3, 0x12, 0xdf, 0xde, 0xdf, 0xd1]);
         let w = Wing::default();
-        assert_eq!(w.ask_meters(0, false), [0xdf, 0xd3, 0xd4, 0, 0, 0, 1, 0xd4, 0, 0, 0, 2, 0xdf, 0xd1]);
+        assert_eq!(w.ask_meters(0, false), [0xdf, 0xd3, 0xd4, 0, 0, 0, 1, 0xdf, 0xd1]);
         let first = w.ask_meters(0x3737, true);
         assert_eq!((&first[..13], &first[first.len() - 4..]), (&[0xdf, 0xd3, 0xd3, 0x37, 0x37, 0xd4, 0, 0, 0, 1, 0xdc, 0xa0, 0][..], &[15, 0xde, 0xdf, 0xd1][..]));
+        // Only one collection, because on a desk a second one replaces the first. The spectrum has no number behind it.
+        assert_eq!(first.iter().filter(|b| **b == 0xdc).count(), 1);
+        assert!(first.windows(4).any(|w| w == [7, 0xaa, 0xa6, 0]));
     }
 
     #[test]
@@ -1004,10 +1063,23 @@ mod tests {
         assert_eq!((sets.len(), &sets[0][..4], sets[0].len(), sets[1].len()), (2, &[1, 1, 0, 0][..], 4 + 76 * 4, 4 + (40 + 76) * 2));
         assert_eq!((at(&sets[0], 2), at(&sets[0], 3), at(&sets[0], 96), at(&sets[0], 97)), (-2560, -5120, -256, -512));
         assert_eq!((at(&sets[1], 1), at(&sets[1], 2), at(&sets[1], 41)), (-30 * 256, -10 * 256, -10 * 256));
+        // The spectrum: 1/128 dB in, 1/256 dB out, and every band shows up near where it belongs.
+        let whole = |bands: &[i16]| packet(1, &words.iter().copied().chain(bands.iter().copied()).chain(0..160).collect::<Vec<_>>());
+        let sets = w.meters(&whole(&[-1280; BANDS]));
+        assert_eq!((sets.len(), sets[2][0], sets[2].len(), at(&sets[2], 0), at(&sets[2], 99)), (4, 4, 4 + 200, -2560, -2560));
+        assert_eq!((sets[3][0], at(&sets[3], 3), at(&sets[3], 4)), (3, 3, 10));
+        for band in 0..BANDS {
+            let mut bands = [i16::MIN; BANDS];
+            bands[band] = -128;
+            let sets = w.meters(&whole(&bands));
+            let peak: Vec<usize> = (0..100).filter(|i| at(&sets[2], *i) == -256).collect();
+            let hz = 20.0 * 2f32.powf(band as f32 / 12.0);
+            assert!(peak.len() == 1 && (20.0 * 1000f32.powf(peak[0] as f32 / 100.0) / hz).log2().abs() < 0.06, "{band} {peak:?}");
+        }
+        // Effects of another size than documented don't cost the rest.
+        assert_eq!(w.meters(&whole(&[0; BANDS])[..1800 - 100]).iter().map(|s| s[0]).collect::<Vec<_>>(), [1, 2, 4]);
         let racks: Vec<i16> = (0..160).collect();
-        let sets = w.meters(&packet(2, &racks));
-        assert_eq!((sets.len(), sets[0][0], at(&sets[0], 3), at(&sets[0], 4)), (1, 3, 3, 10));
-        for bad in [vec![], vec![0, 0], packet(1, &racks), packet(3, &words), packet(1, &words)[..100].to_vec()] {
+        for bad in [vec![], vec![0, 0], packet(1, &racks), packet(2, &words), packet(1, &words)[..100].to_vec()] {
             assert!(w.meters(&bad).is_empty());
         }
     }
@@ -1031,6 +1103,7 @@ mod tests {
         let mut w = Wing::default();
         assert_eq!(hear(&mut w, "/?", vec![osc::text("WING,192.168.1.71,PGM,ngc-full,NO_SERIAL,1.07.2-40-g1b1b292b:develop")]), who("PGM", "WING"));
         assert_eq!(hear(&mut w, "/*", vec![osc::text("WING,10.0.0.1,Left, right,wing-rack,S1,3.1")]), who("Left, right", "WING Rack"));
+        assert_eq!(hear(&mut w, "/*", vec![osc::text("WING,10.0.1.5,FOH,wing-fullsize,0000,3.1-0-g9f314617:release")]), who("FOH", "WING"));
         for no in ["OK", "NODE NOT FOUND", "WING,", "WING,1,2", ""] {
             assert_eq!(hear(&mut w, "/*", vec![osc::text(no)]), vec![], "{no}");
         }
@@ -1092,8 +1165,70 @@ mod tests {
     fn another_scene_means_reading_everything_again() {
         let mut w = Wing::default();
         let mut heard = |n: &str| hear(&mut w, SCENE, vec![osc::text(n), OscType::Float(0.0), OscType::Int(0)]);
-        assert_eq!([heard("3"), heard("3"), heard("4")], [vec![], vec![], vec![Event::Reload { hold: false }]]);
+        assert_eq!([heard("3"), heard("3"), heard("4")], [vec![], vec![], vec![Event::Reload { hold: true }]]);
         assert!(!w.writable(SCENE));
+        // A snapshot that isn't in the show leaves that number alone.
+        let mut heard = |file: &str| hear(&mut w, ACTIVE, vec![osc::text(file)]);
+        assert_eq!([heard("I:/a.snap"), heard("I:/a.snap"), heard("I:/Band=2.snap")], [vec![], vec![], vec![Event::Reload { hold: true }]]);
+        assert!(w.keep_alive().contains(&osc::message(ACTIVE, vec![])));
+    }
+
+    #[test]
+    fn groups_are_tags_and_the_users_own_tags_stay() {
+        let mut w = Wing::default();
+        let tags = |t: &str| vec![osc::text(t)];
+        let (dca, mute) = ("/ch/01/grp/dca", "/ch/01/grp/mute");
+        let both = |d, m| vec![Event::Value(dca.into(), Val::Int(d)), Event::Value(mute.into(), Val::Int(m))];
+        assert!(sent(&w, dca, Val::Int(1)).is_empty()); // not read yet
+        // Tags that only look like groups are the user's own.
+        assert_eq!(hear(&mut w, "/ch/1/tags", tags("Vox #D2,#D7,TALKA.ON,#M1,#D17,#M9,#D16")), both(1 << 6 | 1 << 15, 1));
+        assert_eq!(sent(&w, dca, Val::Int(1 << 15 | 1)), [msg("/ch/1/tags", osc::text("Vox #D2,TALKA.ON,#M1,#D17,#M9,#D16,#D1"))]);
+        // The next one builds on what was just sent, not on what was read.
+        assert_eq!(sent(&w, mute, Val::Int(0b10)), [msg("/ch/1/tags", osc::text("Vox #D2,TALKA.ON,#D17,#M9,#D16,#D1,#M2"))]);
+        // An answer from before that doesn't count, and one that knows of it does.
+        assert_eq!(hear(&mut w, "/ch/1/tags", tags("Vox #D2,TALKA.ON,#M1,#D17,#M9,#D16,#D1")), vec![]);
+        assert_eq!(hear(&mut w, "/ch/1/tags", tags("Vox #D2,TALKA.ON,#D17,#M9,#D16,#D1,#M2")), both(1 << 15 | 1, 2));
+        assert_eq!(hear(&mut w, "/ch/1/tags", tags("")), vec![]);
+        assert_eq!(sent(&w, mute, Val::Int(0)), [msg("/ch/1/tags", osc::text("Vox #D2,TALKA.ON,#D17,#M9,#D16,#D1"))]);
+        // Later the desk is right again, whatever was sent. It is asked without waiting for its turn.
+        let asked = |w: &Wing| w.probe().contains(&osc::message("/ch/1/tags", vec![]));
+        w.turn = 1;
+        assert!(!asked(&w));
+        w.tags.get_mut().get_mut("/ch/1/tags").unwrap().1 -= TAGS_SETTLE * 2;
+        assert!(asked(&w));
+        assert_eq!(hear(&mut w, "/ch/1/tags", tags("")), both(0, 0));
+        assert_eq!(sent(&w, dca, Val::Int(0b100)), [msg("/ch/1/tags", osc::text("#D3"))]);
+        assert_eq!(sent(&w, dca, Val::Int(0)), [msg("/ch/1/tags", osc::text(""))]);
+        for (a, bits) in [(dca, 1 << 16), (mute, 1 << 8), (dca, -1)] {
+            assert!(sent(&w, a, Val::Int(bits)).is_empty(), "{a} {bits}");
+        }
+        // 80 bytes fit, one more doesn't, and an accent counts for two.
+        for (own, fits) in [("x".repeat(76), true), ("x".repeat(77), false), ("é".repeat(38), true), ("é".repeat(39), false)] {
+            let w = wing(&[("/mtx/8/tags", &own)]);
+            let want = if fits { vec![msg("/mtx/8/tags", osc::text(format!("{own},#D1")))] } else { vec![] };
+            assert_eq!(sent(&w, "/mtx/08/grp/dca", Val::Int(1)), want);
+        }
+        assert!(!w.readable("/dca/01/grp/mute") && w.also_changes(dca, "/ch/01/mix/silent") && !w.also_changes(dca, "/ch/02/mix/silent"));
+        // Only tags that were shown are read again, but all of those.
+        let mut w = wing(&[("/ch/1/tags", ""), ("/bus/16/tags", ""), ("/mtx/8/tags", "")]);
+        let mut asked = HashSet::new();
+        for _ in 0..10 {
+            asked.extend(w.probe());
+            hear(&mut w, "/?", vec![osc::text("WING,1.2.3.4,A,wing,B,C")]);
+        }
+        assert!(["/ch/1/tags", "/bus/16/tags", "/mtx/8/tags"].iter().all(|a| asked.contains(&osc::message(a, vec![]))));
+        assert_eq!(asked.len(), 1 + 48 * 3 + 3);
+    }
+
+    #[test]
+    fn the_analyser_is_only_looked_at() {
+        let mut w = Wing::default();
+        // A whole number comes with its lowest value taken off, so the text counts.
+        assert_eq!(hear(&mut w, "/cfg/rta/$src", vec![osc::text("2"), OscType::Float(0.0133), OscType::Int(1)]), value("/-stat/rta/source", Val::Int(2)));
+        assert_eq!(hear(&mut w, "/cfg/rta/$tap", vec![osc::text("POSTEQ")]), value("/-stat/rta/pos", Val::Int(4)));
+        for a in ["/-stat/rta/source", "/-stat/rta/pos"] {
+            assert!(w.readable(a) && !w.writable(a));
+        }
     }
 
     #[test]

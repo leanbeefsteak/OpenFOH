@@ -2,7 +2,7 @@
 
 What the desk offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from documents only. **Nobody has tried it on a real desk.**
 
-Each fact is **confirmed** (in a document of the maker) or a **guess** (ours).
+Each fact is **confirmed** (in a document of the maker), **FW** (we read it in the maker's firmware and never tried it) or a **guess** (ours).
 
 ## Sources
 
@@ -11,7 +11,6 @@ Each fact is **confirmed** (in a document of the maker) or a **guess** (ours).
 | **D** | Allen & Heath, dLive MIDI Over TCP/IP Protocol, firmware V2.0, 9 pages, from a saved PDF | In full, every table on the page itself. All numbers here come from it |
 | **D19** | The same for firmware V1.9 | Compared with D in its text only |
 | **A** | Allen & Heath, Avantis TCP/IP Protocol, a sister desk with nearly the same messages | Only the parts on names and on how many strips it has |
-
 | **FW** | MixRack firmware 2.12: our own reading, on 2026-12-30, of the texts and tables inside the maker's published firmware. Only facts are written down here, and no firmware or code. A setting that is in there can still be refused by a real desk | Only what is marked with it |
 
 Everything below without another mark is **confirmed** by D.
@@ -28,7 +27,7 @@ Everything below without another mark is **confirmed** by D.
 
 The desk uses five MIDI channels in a row. The first, N, is chosen on the desk under Utility, Control, MIDI, and can be 1 to 12. D doesn't say what it normally is, and the desk can't be asked. OpenFOH finds it, so nothing has to be set:
 
-1. It asks for the name of input 128 (number 7F) on channels 1 to 12. Only N has inputs, and nothing on the other four has a number above 55 or 65 (hex), so only N should answer. That the desk is silent on the others is a **guess**.
+1. It asks for the name of input 128 (number 7F) on channels 1 to 12. Only N has inputs, and nothing on the other four has a number above 65 (hex), so only N should answer. That the desk is silent on the others is a **guess**.
 2. It believes the answer when the same channel, and no other, has answered twice. If several answer, it never connects.
 
 An Avantis has only 64 inputs (A), so it isn't mistaken for a dLive.
@@ -36,7 +35,7 @@ An Avantis has only 64 inputs (A), so it isn't mistaken for a dLive.
 ## Which buses there are
 
 - The desk has numbers for 62 mono and 31 stereo groups, auxes and matrices each, 16 mono and 16 stereo FX sends, 16 FX returns, 6 mains, 24 DCAs, 8 mute groups, and 8 UFX sends and returns. How many of the buses really exist depends on how the desk was set up, and D has no question for that.
-- **The page has a fixed layout**: 128 inputs, 12 mono and 12 stereo groups, 16 mono and 24 stereo auxes, 8 mono and 16 stereo FX sends, 16 FX returns, 12 mono and 12 stereo matrices, 6 mains, 24 DCAs, 8 mute groups. More targets than these 64 wouldn't fit beside the faders. A desk with more has buses that can't be reached from here.
+- **The page has a fixed layout**: 128 inputs, 12 mono and 12 stereo groups, 16 mono and 24 stereo auxes, 8 mono and 16 stereo FX sends, 16 FX returns, 12 mono and 12 stereo matrices, 6 mains, 24 DCAs, 8 mute groups, 8 UFX sends and 8 UFX returns. More targets than these 64 wouldn't fit beside the faders. A desk with more has buses that can't be reached from here.
 - While connecting OpenFOH asks each of these, except the inputs, for its mute, and each preamp socket for its 48 V. What doesn't answer isn't asked again until everything is read again, stays grey, and can't be moved. The strips themselves stay on the page. This only saves time: without it every page would wait for answers that never come.
 - What the desk says about a bus that isn't set up is **unknown**. If it answers anyway, that strip shows the answer and does nothing, and reading takes longer.
 - "Main 1" to "Main 6": which is left and right, mono or centre isn't in D.
@@ -61,7 +60,7 @@ All numbers are hexadecimal. The desk leaves out a message type that is the same
 | Preamp 48 V | `S N 0C MP v F7` | `S N 0A MP F7`, answer `0B` | `/headamp/000/phantom` |
 | Scene 1 to 500 | `BN 00 bank`, `CN SS` | – | |
 
-Strips, as C counted from N and the first CH: inputs 0, 00. Groups 1, auxes 2, matrices 3, each mono from 00 and stereo from 40. On 4: mono FX sends 00, stereo FX sends 10, FX returns 20, mains 30, DCAs 36, mute groups 4E. Our `sgrp`, `sbus`, `smtx` and `sfxsend` are the stereo ones.
+Strips, as C counted from N and the first CH: inputs 0, 00. Groups 1, auxes 2, matrices 3, each mono from 00 and stereo from 40. On 4: mono FX sends 00, stereo FX sends 10, FX returns 20, mains 30, DCAs 36, mute groups 4E, stereo UFX sends 56 (`ufxsend`), stereo UFX returns 5E (`ufxrtn`). Our `sgrp`, `sbus`, `smtx` and `sfxsend` are the stereo ones.
 
 Not clear in D, so **guesses**:
 
@@ -83,7 +82,7 @@ Not clear in D, so **guesses**:
 - **Preamp gain**: 5 to 60 dB in 127 steps. The table rounds sometimes up and sometimes down, so the page can differ from it by up to 0.4 dB.
 - **EQ gain**: −15 to +15 dB is 0 to 126. For +15 dB the table says 126 and 7F. We send 126 and read both as +15.
 - **EQ frequency**: 20 Hz to 20 kHz in 127 equal steps of an octave scale. The formula rounds down. We send the nearest step.
-- **Low cut frequency**: we use the printed formula, which goes from 20 Hz to 10 kHz. It looks wrong: 41314 is what the formula gives for 2 kHz before taking off 10699, while in the EQ's formula that number is a difference. If the desk really goes from 20 Hz to 2 kHz, our frequencies are shown too high, though the control sits in the right place. **Guess**, and easy to check. Each input also has a high cut, as a filter of its own (FW), for which D has no message.
+- **Low cut frequency**: 20 Hz to 2 kHz in 127 equal steps of an octave scale. **Our correction of D, not yet compared with a real desk.** As printed, D's formula would end at 10 kHz. But the number it divides by, 41314, is exactly what its own first half gives for 2 kHz, and 10699 is what it gives for 20 Hz. In the EQ's formula the same number is the difference of the two ends. So the low cut's should be 41314 − 10699. That the filter ends at 2 kHz is also what two other programs for the dLive say ([bitfocus/companion-module-allenheath-dlive](https://github.com/bitfocus/companion-module-allenheath-dlive), MIT, and [togrupe/dlive-midi-tools](https://github.com/togrupe/dlive-midi-tools), MIT), second hand. If we are wrong, the frequencies in the middle are shown too low: what we call 200 Hz would be about 450 Hz. The control sits in the right place either way. Each input also has a high cut, as a filter of its own (FW), for which D has no message.
 - **EQ width**: 25 steps from 1.5 to 1/9, taken as octaves (**guess** on the unit).
 - **EQ types**: band 1 bell, low shelf, high pass (0, 1, 4). Band 4 bell, high shelf, low pass (0, 2, 3). Bands 2 and 3 have none. The document counts bands from 0.
 - **Colours**: off, red, green, yellow, blue, purple, light blue, white, in the same order as on the page.
@@ -96,6 +95,7 @@ D gives the messages and doesn't say which combinations exist, so these are the 
 - Inputs, FX returns and groups: level to auxes and FX sends. Groups, auxes and mains: level to matrices.
 - A switch per send is only described for inputs to groups and auxes, so only there. The others have a level and no switch.
 - EQ on inputs, groups, auxes, matrices and mains, low cut and the main mix switch on inputs. D's messages would allow more strips.
+- UFX sends and returns have a fader, a mute, a name and a colour. D gives those for every strip in its list, and these two are in it. That they can be sent to or from isn't in D, so no sends.
 
 ## Preamps
 
@@ -103,10 +103,10 @@ They are numbered by socket, and the desk doesn't tell which channel plays which
 
 ## Speed
 
-- Finding the desk takes two rounds of 0.4 seconds, and asking which buses and sockets exist three more, 100 questions each.
+- Finding the desk takes two rounds of 0.4 seconds, and asking which buses and sockets exist four more, 100 questions each.
 - After that 2 questions go out every 10 to 16 ms, 125 to 200 a second or up to 2.8 kB. What the desk can take isn't in D. That it is this fast is a **guess**.
-- Measured against the pretend desk: 2.1 seconds until it counts as connected, then 2.8 seconds for the first screen (16 inputs and the main with their EQ, and the names of 24 sends: 354 settings). Each layer opened for the first time takes about as long.
-- On connecting and after each scene it also asks once, all in one go, for the buses and sockets that didn't answer: at most 294 questions, about 3.5 kB.
+- Measured against the pretend desk: 2.5 seconds until it counts as connected, then 2.8 seconds for the first screen (16 inputs and the main with their EQ, and the names of 24 sends: 354 settings). Each layer opened for the first time takes about as long.
+- On connecting and after each scene it also asks once, all in one go, for the buses and sockets that didn't answer: at most 310 questions, about 3.7 kB.
 - Everything would be about 26,000 settings if every bus existed. The page never asks for all of it, only for what is open.
 
 ## MIDI strips
@@ -121,7 +121,7 @@ The desk's own MIDI strips can send anything. As the maker sets them up they use
 | What | Why |
 |---|---|
 | Which channels are in a DCA or mute group | Can be set but not asked for, so the page couldn't show it |
-| UFX sends, returns, key, scale and units | Key, scale and units can only be set. The sends and returns could be added later |
+| UFX key, scale and units | Can only be set, not asked for |
 | Cues, Go, Next, Previous | Only at the surface's own port |
 | MIDI transport | For recording software |
 | Buses beyond the numbers above | No room |

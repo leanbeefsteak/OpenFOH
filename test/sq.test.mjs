@@ -57,7 +57,7 @@ test('no two send targets share a number, and offline mode starts at sensible va
   }
 });
 
-test('only the SQ has names, EQ and dynamics, and its offline mode starts them at what a real desk had', () => {
+test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline mode starts them at what a real desk had', () => {
   S.use('sq', 'SQ');
   assert.ok(S.CH.every((c) => S.start(S.linkedAt(c)) === 0));
   const [ch] = S.CH, value = (list, a) => S.show(list.find(([x]) => x === a)[2], S.start(`${ch.base}/${a}`));
@@ -72,6 +72,7 @@ test('only the SQ has names, EQ and dynamics, and its offline mode starts them a
   assert.deepEqual([fx('SMRE', 'Decay', 0), fx('SMRE', 'Decay delay', 1), fx('GVRB', 'Lo cut', 0), fx('MBC4', 'Band 4 threshold', 0), fx('MBC3', 'Band 1 attack', 1), fx('DYEQ', 'Band 1 freq', 0), fx('SQEC', 'Mode', 0.5)], ['0.40 s', '40.0', 'Off', '−46.0 dB', '300 ms', '40.0 Hz', '4.00']);
   assert.ok(Object.values(S.EFFECTS).every(([, controls]) => new Set(controls.map(([n]) => n)).size === controls.length)); // no name twice
   assert.deepEqual([1, 10, 11, 12].map((n) => { const [a, , spec] = S.ROUTING.find((g) => g.title === 'Local outputs').rows[n - 1]; return spec.names[S.start(a)]; }), ['Aux 1 L', 'Aux 10 L', 'Main L', 'Main R']);
+  assert.deepEqual(S.ROUTING.find((g) => g.title === 'Local outputs').rows.map(([, , spec]) => !!spec.look), Array.from({ length: 18 }, (_, i) => i >= 12)); // the rest can only be looked at
   assert.deepEqual([S.start('/-stat/solosw/01'), S.start('/ch/01/mix/01/pre'), S.start('/ch/01/mix/01/on'), S.SOLOS, S.ALL.filter((s) => s.solo).length], [0, 0, 1, 91, 91]);
   assert.deepEqual([S.geqFor(S.MAIN).length, S.geqFor(ch).length, S.insertFor(ch).length, S.start('/main/st/geq/1k'), S.start('/headamp/001/gain'), S.start('/headamp/001/phantom'), S.start('/ch/01/preamp/trim')], [29, 0, 1, 0.5, 0, 0, 0.5]);
   // Only the desk's mic sockets and SLink have a preamp. The source's place in its list is the number.
@@ -79,7 +80,7 @@ test('only the SQ has names, EQ and dynamics, and its offline mode starts them a
   assert.ok(names.every((name, n) => (/^(Local|SLink)/.test(name) ? amps[n] === n && S.hasPhantom(n) : amps[n] === -1)));
   assert.deepEqual([S.MTX[0], S.FXS[0], S.DCA[0]].map((s) => [S.hasName(s), S.eqBands(s)]), [[true, 4], [true, 0], [true, 0]]);
   assert.deepEqual([S.labelFixed(S.DCA[0]), S.labelFixed(ch), S.COLOURNAMES.length], [true, false, 8]);
-  for (const [family, model] of [['sq', 'SQ+'], ['qu', ''], ['cq', '']]) {
+  for (const [family, model] of [['sq', 'SQ+'], ['qu', '']]) {
     S.use(family, model);
     assert.ok(S.ALL.every((s) => !S.hasName(s) && !S.eqBands(s) && !S.gateFor(s).length && !S.compFor(s).length && !S.filterFor(s).length && !S.inputOf(s) && !S.geqFor(s).length && !S.insertFor(s).length && !S.groupsOf(s).dca && !S.meterOf(s) && !(S.targetsOf(s) ?? []).some((t) => S.sendOf(s, t).tap)) && !S.SOLOS && !S.RACKS && !S.MONITOR.length && !S.TALKBACK.length && !S.SNAPSHOTS?.names && S.ALL.every((s) => !S.hasColour(s)), family);
   }

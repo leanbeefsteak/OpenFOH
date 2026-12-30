@@ -2,7 +2,7 @@
 
 How digital mixers talk to other programs, for anyone who makes an app, a plugin, an emulator or anything else for them. You don't need OpenFOH to use it.
 
-Every file lists its sources and says how sure each fact is: **confirmed** (the maker says so), **reported** (someone saw it on a real desk) or a **guess**. Some files have a label or two more, and explain them at the top. Nobody here has tried OpenFOH on a real desk yet, so check before you rely on something, and never during a show.
+Every file lists its sources and says how sure each fact is: **confirmed** (the maker says so), **reported** (someone saw it, mostly on a real desk) or a **guess**. **FW** means that we read it in the maker's published firmware, and never tried it. Some files have a label or two more, and explain them at the top. Nobody here has tried OpenFOH on a real desk yet, so check before you rely on something, and never during a show.
 
 ## What is here
 
@@ -13,7 +13,7 @@ Every file lists its sources and says how sure each fact is: **confirmed** (the 
 | Allen & Heath SQ, SQ+ | [sq.md](sq.md) | MIDI over TCP, and the undocumented connection of SQ-MixPad | [fake-sq](../../test/fake-sq.mjs), [fake-sqside](../../test/fake-sqside.mjs) | 35% |
 | Allen & Heath Qu-5, 6, 7 | [qu.md](qu.md) | MIDI over TCP | [fake-qu](../../test/fake-qu.mjs) | 20% |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP | [fake-quold](../../test/fake-quold.mjs) | 30% |
-| Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP | [fake-cq](../../test/fake-cq.mjs) | 20% |
+| Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP, and the undocumented connection of CQ-MixPad | [fake-cq](../../test/fake-cq.mjs), [fake-cqside](../../test/fake-cqside.mjs) | 30% |
 | Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
 | Behringer WING | [wing.md](wing.md) | OSC | [fake-wing](../../test/fake-wing.mjs) | 45% |
 | DiGiCo SD, Quantum | [digico.md](digico.md) | OSC | [fake-digico](../../test/fake-digico.mjs) | 10% |
@@ -23,7 +23,7 @@ The pretend mixers only know what the notes know. They show that a program follo
 
 ## Emulators
 
-A stand-in for a desk, to test your program without one. The percentage is **from what each project writes about itself**, on one checklist of ten things such as links, meters, scenes and real sound. We only ran Maillot's. [Every mark](progress.md#emulators-and-pretend-mixers) is there to be corrected.
+A stand-in for a desk, to test your program without one. The percentage is **from what each project writes about itself**, on one checklist of ten things such as links, meters, scenes and real sound. We only ran Maillot's and xair-simulator. [Every mark](progress.md#emulators-and-pretend-mixers) is there to be corrected.
 
 | Emulator | Acts as | How complete it is | Good to know |
 |---|---|---|---|
@@ -42,6 +42,7 @@ Not checked by us, unless one of the notes names it as a source. Mind each proje
 | WING, its own binary protocol | [errere/my_wing_binary_protocol_research](https://github.com/errere/my_wing_binary_protocol_research) |
 | SQ, the connection of SQ-MixPad | [hrueger/allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools), [yurividal/Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls), [JosuaDoering/remora](https://github.com/JosuaDoering/remora), [wreutz/companion-module-allenheath-sq-mixpad](https://github.com/wreutz/companion-module-allenheath-sq-mixpad) |
 | CQ, the connection of CQ MixPad | [markoboskoauroville/cq_mixpad_protocol](https://github.com/markoboskoauroville/cq_mixpad_protocol) |
+| Qu-16 and Qu-SB, the connection of the Qu apps | [frnno967/qu-sb-remote](https://github.com/frnno967/qu-sb-remote), [myticalruben/qu-16](https://github.com/myticalruben/qu-16) |
 | Avantis | [Floslis/avantis-protocol](https://github.com/Floslis/avantis-protocol) |
 | iLive | [themusicnerd/ilive-ahnet-protocol](https://github.com/themusicnerd/ilive-ahnet-protocol), [PatrLind/ah_ace_protocol](https://github.com/PatrLind/ah_ace_protocol) |
 | Yamaha | [BrenekH/yamaha-rcp-docs](https://github.com/BrenekH/yamaha-rcp-docs), [saukoa/yamaha-dm3-protocol](https://github.com/saukoa/yamaha-dm3-protocol) |

@@ -227,8 +227,10 @@ export function parameters(model, unit = 1) {
   strips('Mix', mixes, 0); sends('Mix', mixes, 'ToMtrx', matrices);
   put('Mix/ToSt/On', mixes, halves / 2, SWITCH, 0); put('Mix/ToSt/Pan', mixes, 1, PAN, 0);
   strips('Mtrx', matrices, 0);
+  for (const [kind, n] of [['Mix', mixes], ['Mtrx', matrices], ['St', halves]]) put(`${kind}/Out/Balance`, n, 1, PAN, 0);
   strips('St', halves, -32768); sends('St', halves, 'ToMtrx', matrices);
   put('MuteGrpCtrl/On', small ? 6 : 12, 1, SWITCH, 0);
+  for (let x = 0; x < (small ? 6 : 12); x++) all[`MIXER:Current/MuteGrpCtrl/Label/Name ${x} 0`] = { v: `MUTE${x + 1}`, longest: 8 };
   const monitors = small || five ? 1 : 2;
   put('Monitor/On', monitors, 1, SWITCH, 1); put('Monitor/Fader/Level', monitors, 1, LEVEL, 0); put('Monitor/CueInterruption', monitors, 1, SWITCH, 1);
   if (small) {
@@ -236,6 +238,11 @@ export function parameters(model, unit = 1) {
     put('Monitor/St/MonoMonitor', 1, 1, SWITCH, 0);
     for (const [from, n] of [['Mix', 6], ['Mtrx', 2], ['Rec', 1], ['USB', 1]]) put(`Monitor/St/SourceCh/${from}`, n, 1, SWITCH, 0);
     put('Monitor/St/SourceCh/St', 2, 1, SWITCH, 1);
+    for (const [kind, n] of [['Mix', mixes], ['Mtrx', matrices]]) {
+      put(`${kind}/PEQ/On`, n, 1, SWITCH, 1);
+      put(`${kind}/PEQ/Band/Freq`, n, 4, [200, 200000], 1250); put(`${kind}/PEQ/Band/Gain`, n, 4, [-1800, 1800], 0); put(`${kind}/PEQ/Band/Q`, n, 4, [100, 16000], 700);
+      for (let x = 0; x < n; x++) for (let y = 0; y < 4; y++) all[`MIXER:Current/${kind}/PEQ/Band/Type ${x} ${y}`] = { v: 'Bell', words: ['Bell'] }; // the only word anyone has written down
+    }
     return all;
   }
   strips('DCA', five ? 12 : 24, 0);
@@ -344,11 +351,12 @@ export function fakeYamaha({ model = 'DM3', says = model, lacks = /^$/, name = '
       for (const line of lines) answer(c, line);
     });
   });
+  const scale = /^DM[57]/.test(model) ? [216, 116] : [126, 106]; // 0 dB and −20 dB
   const levels = setInterval(() => {
     for (const c of clients) for (const [bank, until] of c.banks) {
       if (until < Date.now()) { c.banks.delete(bank); continue; }
       const kind = bank.split('/')[0], out = [];
-      for (let x = 0; `MIXER:Current/${kind}/Fader/On ${x} 0` in desk; x++) out.push((x === 0 ? 126 : x === 1 ? 106 : 0).toString(16).toUpperCase().padStart(2, '0')); // 0 dB, −20 dB, silence
+      for (let x = 0; `MIXER:Current/${kind}/Fader/On ${x} 0` in desk; x++) out.push((scale[x] ?? 0).toString(16).toUpperCase().padStart(2, '0'));
       c.say(`NOTIFY mtr MIXER:Current/${bank} level ${out.join(' ')}\n`);
     }
   }, 100);

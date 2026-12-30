@@ -105,7 +105,7 @@ const PROC = 'GEDI, GEID, GIED, IGED, GDEI, GDIE, GIDE, IGDE, EGDI, EGID, EIGD, 
 function settings(size) {
   const d = {}, put = (base, o) => { for (const [k, v] of Object.entries(o)) d[`${base}/${k}`] = v; };
   const face = (long = 16) => ({ name: text(long), col: int(1, 12), icon: int(0, 999), led: sw(1) });
-  const mix = () => ({ mute: sw(), fdr: fdr(), pan: linf(-100, 100, 201), wid: linf(-150, 150, 61, 100), $solo: sw(), $fdr: ro(fdr()), $mute: ro(int(0, 2)), tags: text(80) });
+  const mix = () => ({ mute: sw(), fdr: fdr(), pan: linf(-100, 100, 201), wid: linf(-150, 150, 61, 100), $solo: sw(), $fdr: ro(fdr()), $mute: ro(int(0, 2)), tags: { ...text(80), bytes: true } });
   const plug = (base, kind, mdl, extra = {}) => { put(`${base}/${kind}`, { on: sw(), mdl: str(MDLS[kind], mdl), ...extra }); put(`${base}/${kind}`, MODELS[kind]?.[mdl] ? structuredClone(MODELS[kind][mdl]) : {}); };
   const side = (base, kind, src) => put(`${base}/${kind}`, { type: str('OFF, LP12, HP12, BP'), f: logf(20, 20000, 961, 1002.4), q: logf(0.44, 10, 181, 2), src: text(16, src) });
   const input = (base, grp, n, sends = 8) => {
@@ -180,14 +180,16 @@ function settings(size) {
     put(`/cards/wlive/${n}/$stat`, { state: ro(str('STOP, PPAUSE, PLAY, REC')), etime: ro(ms()), sdstate: ro(str('NONE, READY, PROTECT, ERASE, ERROR', n === 1 ? 'READY' : 'NONE')), sessions: ro(int(0, 100, n === 1 ? 3 : 0)), sessionpos: ro(int(0, 100)), sessionlen: ro(ms()),
       markers: ro(int(0, 100)), markerpos: ro(int(0, 100)), errormessage: ro(text(32)) });
   }
-  put('/$ctl/lib', { $actidx: ro(int(0, 999)), $actionidx: int(0, 16384), $action: str('IDLE, GOPREV, GONEXT, GO, PREV, NEXT, GOTAG') });
+  const taps = 'IN, POST, FILT, PREEQ, POSTEQ, PREFDR, GATEK, DYNK, DYNXO, PRETAP, SOLO, MON.PH, MON.SPK, FXIN, FXOUT';
+  put('/cfg/rta', { $src: ro(int(1, 76)), $tap: ro(str(taps, 'PREEQ')), rtasrc: int(0, 76), rtatap: str(taps) });
+  put('/$ctl/lib', { $active: ro(text(256)), $actidx: ro(int(0, 999)), $actionidx: int(0, 16384), $action: str('IDLE, GOPREV, GONEXT, GO, PREV, NEXT, GOTAG') });
   return d;
 }
 
 export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '127.0.0.1', port = 2223, whoAt = '/?' } = {}) {
-  const desk = settings(model === 'ngc-full' ? 8 : 24), udp = dgram.createSocket('udp4');
+  const desk = settings(/full/.test(model) ? 8 : 24), udp = dgram.createSocket('udp4');
   let listener; // one for the whole desk: the last to ask has it
-  const me = { desk, port, unknown: new Set(), wrote: [], silent: false, lose: 0, subscriptions: 0, members: {}, show: true, scenes: {}, deaf: undefined, meters: undefined }; // members: { '/dca/1': ['/ch/1'] }, as how the desk writes this down isn't known
+  const me = { desk, port, unknown: new Set(), wrote: [], silent: false, lose: 0, subscriptions: 0, show: true, scenes: {}, deaf: undefined, meters: undefined };
   const send = (msg, to) => me.silent || udp.send(msg, to.port, to.address);
   /** What a strip shows: its own name, or that of the source it follows. */
   const shown = (a) => {
@@ -212,7 +214,7 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
   /** Takes a value the way the desk would, or gives undefined if it wouldn't. */
   function fit(o, v) {
     if (o.t === 's') {
-      if (!o.list) return typeof v === 'string' && v.length <= o.max ? v : undefined;
+      if (!o.list) return typeof v === 'string' && (o.bytes ? Buffer.byteLength(v) : v.length) <= o.max ? v : undefined;
       return typeof v === 'number' ? o.list[v] : o.list.find((x) => x.toLowerCase() === v.toLowerCase());
     }
     const x = v === '-oo' ? -144 : +v, [low, high] = [Math.min(o.min, o.max), Math.max(o.min, o.max)];
@@ -235,13 +237,13 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
     for (const m of Object.values(models)) for (const k of Object.keys(m)) delete desk[`${base}/${k}`];
     for (const [k, o] of Object.entries(structuredClone(models[desk[a].v] ?? {}))) desk[`${base}/${k}`] = o;
   }
-  const put = (a, v) => { const o = desk[a], was = o.v; o.v = v; if (a.endsWith('/mdl') && was !== v) load(a); if (a.endsWith('/mute')) hush(a); };
-  /** $mute of the strips that a mute silences: 1 by their own, 2 by a DCA or mute group. Returns what changed. */
-  const hush = (a) => { const by = a.slice(0, -5); return [by, ...(me.members[by] ?? [])].filter((b) => desk[`${b}/$mute`]).filter((b) => {
-    const is = desk[`${b}/$mute`], was = is.v;
-    is.v = desk[`${b}/mute`].v ? 1 : Object.entries(me.members).some(([k, l]) => l.includes(b) && desk[`${k}/mute`].v) ? 2 : 0;
-    return is.v !== was;
-  }).map((b) => `${b}/$mute`); };
+  const put = (a, v) => { const o = desk[a], was = o.v; o.v = v; if (a.endsWith('/mdl') && was !== v) load(a); if (/\/(mute|tags)$/.test(a)) hush(); };
+  /** $mute of every strip: 1 if its own mute is on, 2 if a DCA or mute group silences it that it is in by its tags, #D1 to #D16 and #M1 to #M8. */
+  const strips = Object.keys(desk).filter((k) => k.endsWith('/$mute') && desk[k.replace('$mute', 'tags')]).map((k) => k.slice(0, -6));
+  const hush = () => { for (const b of strips) {
+    const by = desk[`${b}/tags`].v.split(',').map((t) => t.match(/^#([DM])(\d+)$/)).filter(Boolean).map(([, k, n]) => desk[`/${k === 'D' ? 'dca' : 'mgrp'}/${n}/mute`]);
+    desk[`${b}/$mute`].v = desk[`${b}/mute`].v ? 1 : by.some((m) => m?.v) ? 2 : 0;
+  } };
   /** Someone at the desk changes something. */
   me.change = (a, v) => {
     const seen = Object.fromEntries(Object.keys(desk).filter((k) => k.endsWith('/$mute')).map((k) => [k, desk[k].v]));
@@ -252,8 +254,11 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
     if (twin !== a && desk[twin]) { desk[twin].v = desk[a].v; tell(twin); }
   };
   me.shown = shown;
+  /** Loads a snapshot that isn't in the show, or with no values saves one: either way its name is all the library says. */
+  me.snap = (file, values = {}) => { for (const [a, v] of Object.entries(values)) me.change(a, v); desk['/$ctl/lib/$active'].v = file; tell('/$ctl/lib/$active'); };
   /** Another program takes the only subscription. */
   me.steal = () => { listener = undefined; };
+  me.listening = () => listener?.until > Date.now();
   udp.on('message', (b, from) => {
     if (me.silent || (me.lose && Math.random() < me.lose)) return;
     const [addr, o] = readText(b, 0), [tags, p] = o < b.length ? readText(b, o) : [',', o];
@@ -298,12 +303,13 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
     if (addr === '/$ctl/lib/$action' && x === 'GO') {
       const n = desk['/$ctl/lib/$actionidx'].v;
       desk['/$ctl/lib/$actidx'].v = n;
+      desk['/$ctl/lib/$active'].v = `I:/${n}.snap`;
       for (const [a, y] of Object.entries(me.scenes[n] ?? {})) put(a, y);
     }
   });
   me.ready = new Promise((done, fail) => { udp.once('error', fail); udp.bind(port, host, done); });
   // Meters. The control engine and the audio engine share this port; every message comes in one piece here.
-  const links = new Set(), SIZE = { 0xa0: 8, 0xa1: 8, 0xa2: 8, 0xa3: 8, 0xa4: 8, 0xa5: 4, 0xa6: 10 };
+  const links = new Set(), SIZE = { 0xa0: 8, 0xa1: 8, 0xa2: 8, 0xa3: 8, 0xa4: 8, 0xa5: 4, 0xa6: 10, 0xaa: 120 };
   const tcp = net.createServer((link) => {
     const reports = new Map();
     let to, channel = -1, escaped = false, data = [];
@@ -318,8 +324,9 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
         const id = long(), old = reports.get(id) ?? { list: [] };
         if (data[i] === 0xdc) {
           old.list = [];
+          reports.clear(); // on firmware 3.1 a new request replaces the one before it on the same connection, whatever its number
           let kind;
-          for (i++; data[i] !== 0xde; i++) if (data[i] >= 0xa0) kind = data[i]; else old.list.push([kind, data[i]]);
+          for (i++; data[i] !== 0xde; i++) if (data[i] === 0xaa) old.list.push([data[i], 0]); else if (data[i] >= 0xa0) kind = data[i]; else old.list.push([kind, data[i]]);
           i++;
         }
         reports.set(id, { ...old, until: Date.now() + 5000 });

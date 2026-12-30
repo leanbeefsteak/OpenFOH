@@ -69,6 +69,12 @@ test('the EQ is drawn with the filters the desk has', () => {
   names.forEach((n) => assert.ok(Number.isFinite(low(n, 50)), n));
 });
 
+test('the page doesn’t claim to know what the analyser listens to beyond channel 40', () => {
+  S.use('wing', 'WING');
+  assert.deepEqual([S.rtaName(40, 4), S.rtaName(49, 0), S.rtaName(77, 3), S.rtaName(0)].map((n) => n.replace(S.CH[39].short, 'Ch 40').replace(S.BUS[0].short, 'Bus 1')), ['Ch 40 (POSTEQ)', 'strip 49, probably Bus 1 (IN)', 'another source (PREEQ)', 'another source (?)']);
+  assert.ok(S.rtaAt(S.CH[0]).every(([, v]) => v === undefined));
+});
+
 test('one arrow key press moves every control', () => {
   S.use('wing', 'WING');
   const d = desk(), steps = (a) => 1 / (d[a].steps - 1);

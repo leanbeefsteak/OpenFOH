@@ -1,5 +1,6 @@
 // cargo build --release, then: node --test test/tiny-bridge.test.mjs
 // Starts OpenFOH against a made-up mixer on TCP that can't be asked for one setting, and checks that every page follows.
+import dgram from 'node:dgram';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -38,6 +39,7 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
     ws.onmessage = ({ data }) => {
       const m = JSON.parse(data);
       if (m.t !== undefined) p.stamp = m.t;
+      if (m.unasked) p.unasked = true;
       if (m.status) p.status = m.status;
       if (m.reset || m.status?.online) { p.v = {}; p.send({ get: [FADER, ON, NAME, '/main/st/mix/fader'] }); }
       Object.assign(p.v, m.v);
@@ -51,6 +53,18 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
   const page = await open(), other = await open();
   const connected = (p = page) => until(() => p.status.online && p.v[NAME] !== undefined, 'connected');
 
+  await t.test('an Allen & Heath desk that answers a search is listed with its family', async () => {
+    const say = async (host, text) => {
+      const desk = dgram.createSocket('udp4');
+      t.after(() => desk.close());
+      await new Promise((done, fail) => { desk.once('error', fail); desk.bind(51320, host, done); });
+      desk.send(text, page.status.udp, '127.0.0.1');
+    };
+    await until(() => page.status.udp, 'the port');
+    await say('127.0.0.41', 'Something'); await say('127.0.0.42', 'SQ-5');
+    await until(() => page.status.found.length, 'the desk');
+    assert.deepEqual(page.status.found, [{ ip: '127.0.0.42', name: '', model: 'SQ-5', family: 'sq' }]);
+  });
   await t.test('it is only reached when its family is picked', async () => {
     page.send({ connect: IP });
     await sleep(700);
@@ -87,6 +101,17 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
     page.press(FADER, 0.5);
     await sleep(900);
     assert.deepEqual([mixer.desk['fader 1'], page.v[FADER], other.v[FADER]], ['-10.0', 0.5, 0.5]);
+  });
+  await t.test('two people who move the same fader at once end up seeing the same', async () => {
+    for (const [one, two] of [[page, other], [other, page]]) {
+      await sleep(400);
+      one.press(FADER, 0.25); two.press(FADER, 0.75);
+      await sleep(900);
+      const [now] = Object.entries({ '-30.0': 0.25, '0.0': 0.75 }).filter(([db]) => mixer.desk['fader 1'] === db).map(([, v]) => v);
+      assert.deepEqual([page.v[FADER], other.v[FADER]], [now, now]);
+    }
+    page.press(FADER, 0.5);
+    await sleep(400);
   });
   await t.test('settings it doesn’t have, wrong types and late moves are never sent', async () => {
     const before = mixer.heard.length;
@@ -131,7 +156,13 @@ test('OpenFOH and a mixer on TCP stay in step', { timeout: 60000 }, async (t) =>
     await until(() => page.status.name === 'Other' && page.status.online && page.v[FADER] === 0, 'the second mixer');
     await until(() => mixer.clients.size === 0, 'the first is let go');
     const before = mixer.heard.length;
-    page.press(FADER, 0.5);
+    const old = page.status.session - 1;
+    page.send({ set: [[FADER, 0.25]], t: page.stamp, s: old }); // from a phone that still showed the first mixer
+    page.send({ connect: IP, family: 'tiny', t: page.stamp - 1500 }); // from a phone that was out of reach
+    await sleep(300);
+    assert.deepEqual([second.heard, page.status.name], [[], 'Other']);
+    assert.ok(page.unasked, 'and the phone is told that nobody was asked');
+    page.send({ set: [[FADER, 0.5]], t: page.stamp, s: page.status.session });
     await until(() => second.desk['fader 1'] === '-10.0', 'a move');
     assert.equal(mixer.heard.length, before);
     page.send({ connect: '127.0.0.7' }); // nobody there

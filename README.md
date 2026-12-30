@@ -2,11 +2,16 @@
 
 # OpenFOH
 
-Free, open-source remote control for Behringer X32 and Midas M32 mixers, and (untested) Behringer X Air and WING, Midas M Air, Allen & Heath dLive, SQ, Qu and CQ, DiGiCo SD and Quantum, and Yamaha CL, QL, TF and DM. One small program runs on a laptop; you mix from that laptop or from any phone or tablet browser on the same Wi-Fi.
+Free, open-source remote control for Behringer X32, X Air and WING, Midas M32 and M Air, Allen & Heath dLive, SQ, Qu and CQ, DiGiCo SD and Quantum, and Yamaha CL, QL, TF and DM mixers. None of them has been tried on a real desk yet. One small program runs on a laptop; you mix from that laptop or from any phone or tablet browser on the same Wi-Fi.
 
 The project is two things: this app, and a [library of how each mixer talks](docs/desks/README.md), for anyone who makes their own app, emulator or anything related.
 
-**Status: early.** Tested against an X32 emulator, side by side with X32-Edit 4.4, not yet on a real console. X Air support has only talked to a pretend mixer, but the official X AIR Edit 1.8.1 accepts that mixer, and it reads every setting and effect the same way. The others have only talked to pretend mixers, written from the makers' documents. For the DiGiCo there was no such document, only other people's open-source programs. Try any of them on a desk that isn't live first.
+**Status: early. Don't use it at a show yet.** When you try it, keep the desk itself, or the maker's own app, ready to take over. How far each part was checked:
+
+- **X32, M32:** against an X32 emulator, side by side with X32-Edit 4.4.
+- **X Air, M Air:** against somebody else's simulator, which was measured on a real XR18, and side by side with X AIR Edit 1.8.1.
+- **WING, dLive, Qu-5 to 7, CQ:** only against pretend mixers of our own, written mostly from the makers' documents.
+- **SQ, Qu-16 to SB, Yamaha, DiGiCo:** only against pretend mixers too. Large parts rest on what other open-source projects found out, some of it on real desks. For the DiGiCo there is no document from the maker at all.
 
 It is made by an audio engineering student, and most of the code was written with an AI (Claude). That is one more reason to test it before you trust it.
 
@@ -14,12 +19,12 @@ It is made by an audio engineering student, and most of the code was written wit
 
 ## Use it
 
-1. Download `openfoh.exe` for Windows from the [releases](https://github.com/leanbeefsteak/OpenFOH/releases), or [build it](#build-and-test). Windows may warn about an unknown publisher, because the file isn't signed.
-2. Put the laptop on the same network as the mixer and run it. Your browser opens.
+1. Download `openfoh.exe` for Windows from the [releases](https://github.com/leanbeefsteak/OpenFOH/releases), or [build it](#build-and-test). Windows may warn about an unknown publisher, because the file isn't signed. If you trust it, choose **More info**, then **Run anyway**.
+2. Put the laptop on the same network as the mixer and run it. Your browser opens. Leave its window open: closing it stops OpenFOH.
 3. Under **Connect**, tap **Add a mixer**, pick the brand and model, then choose it from the list or type its IP address (on the X32: Setup, Network; X AIR Edit shows an X Air's, and on its own Wi-Fi it is normally 192.168.1.1). It stays in your list of mixers for next time.
 4. On a phone or tablet, open the address shown under **Phones and tablets**. The first time, Windows Firewall asks about it: allow private networks. It asks again only for a new copy in another folder.
 
-To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only works for the X32, M32, X Air, M Air and WING. The others have to be picked in the menu. If another program uses port 8032, pick another one: `openfoh --port 8040`. A DiGiCo sends its answers to UDP port 7000 of the laptop; `--udp-port` picks another. With `--local` only this computer can open the page, and no mixer elsewhere is reached: for practice and tests, and the firewall doesn't ask.
+To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only works for the X32, M32, X Air, M Air and WING. The others have to be picked in the menu. If another program uses port 8032, pick another one: `openfoh --port 8040`. A DiGiCo sends its answers to UDP port 7000 of the laptop; `--udp-port` picks another. With `--local` (from version 0.3.0) only this computer can open the page, and no mixer elsewhere is reached: for practice and tests, and the firewall doesn't ask.
 
 ## What it does
 
@@ -28,7 +33,7 @@ To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only wor
 - **Edit layers** makes layers of your own, with just the channels, buses and DCAs you want, in your order. They are kept in that browser, so each phone can have its own
 - Tap a graph or a name to open that channel. Its settings are spread over an overview and pages for config, gate, EQ, compressor, insert, sends and main, with a small preview of each along the top. The arrows go to the next channel and the dots show all of them
 - Gate and compressor pages with a large graph: drag **T** for the threshold and **R** for the range or ratio, next to a numbered gain reduction meter
-- Spectrum behind the EQ, before or after it. It starts off, because the mixer has only one analyser: turning it on moves the desk's own analyser to that channel too
+- Spectrum behind the EQ, before or after it. It starts off, because the mixer has only one analyser: turning it on moves the desk's own analyser to that channel too (not on a WING)
 - Copy the gate, EQ or compressor from one channel to another, undo a paste, and save them as presets. A part only fits strips with the same controls, so a channel EQ can't go on a bus. On a WING, parts with another model than the usual one are left out, and it says so. Mic gain, 48 V, low cut, inserts, levels and mutes are never copied
 - **Meters** shows every level and all the gain reduction on one page. Tap one to open that channel
 - **Fine** slows every control down five times. Turn **Mute Enable** off to lock the mutes against stray taps
@@ -53,24 +58,25 @@ Not included on the X32: loading and saving presets, and opening another folder 
 
 All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all have mute groups and pan. How much more works depends on what the maker lets other programs do.
 
-**In the app** is how much of a desk's controls is built, from 0 to 100%, on [one checklist for all of them](docs/desks/progress.md). It doesn't say how well it works: no real desk has been tried yet.
+**In the app** is how much of a desk's controls is built, from 0 to 100%, on [one checklist for all of them](docs/desks/progress.md). It doesn't say how well it works.
 
 | | In the app | Names | Solo | EQ | Gate and compressor | Mic gain | 48 V | Effects | Meters | Load a scene by its number |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Behringer X32, Midas M32 | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 8 racks | Yes | Yes |
 | Behringer X Air, Midas M Air | **100%** | Yes | Yes | Yes | Yes | Yes | Yes | All 61 kinds, 4 racks | Yes | Yes, snapshots |
-| Behringer WING | **90%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
-| Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, main, 3 matrices | Yes |
+| Behringer WING | **95%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
+| Allen & Heath SQ | **75%** | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds, can't load them | Inputs, auxes, FX sends, main, 3 matrices | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **65%** | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
 | Yamaha DM5, DM7 | **45%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
-| Yamaha DM3 | **40%** | Yes | Yes | No | No | By input socket | By input socket | No | Yes | Yes |
+| Yamaha DM3 | **45%** | Yes | Yes | On mixes and matrices | No | By input socket | By input socket | No | Yes | Yes |
+| Allen & Heath CQ | **45%** | Yes | No | Yes | Yes | Yes | Only shown | No | Inputs, outputs, main | Yes |
 | Yamaha CL, QL | **40%** | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
 | Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
 | Allen & Heath dLive | **25%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
 | DiGiCo SD, Quantum | **20%** | Yes | Yes | No | No | No | No | No | No | No |
-| Allen & Heath SQ+, Qu-5, 6, 7 and CQ | **20%** | No | No | No | No | No | No | No | No | Yes |
+| Allen & Heath SQ+, Qu-5, 6, 7 | **20%** | No | No | No | No | No | No | No | No | Yes |
 
-### X Air and M Air (XR12, XR16, XR18, X18, MR12, MR18): untested
+### X Air and M Air (XR12, XR16, XR18, X18, MR12, MR18)
 
 OpenFOH sees which mixer answers and changes its screens to match. Most of the list above works the same way. What differs:
 
@@ -83,15 +89,16 @@ Automix works on all 16 channels, with a lock for each group. The XR12, XR16 and
 
 Left out on the X Air: the mixer's own network and Wi-Fi settings.
 
-### All other desks: untested
+### All other desks
 
-These can't be searched for, so type the desk's IP address.
+Search the network finds an SQ, a CQ and the older Qu, if they answer the way others saw. For every other desk, or if yours isn't found, type its IP address.
 
-- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Every gate, EQ and compressor model has its controls, but the maker's document has slips there, so some may stay empty. A scene loads by its place in the show that is open on the desk. The meters use a second connection, to port 2222. The USB recorder and player and the SD cards are under Monitor; open a playlist at the desk first. The spectrum is left out. It is the only one of these with nearly all effects and full routing.
+- **WING**: allow remote changes on the desk first (Setup, Remote, OSC). Only one OSC program at a time gets live updates. Every gate, EQ and compressor model has its controls, but the maker's document has slips there, so some may stay empty. A scene loads by its place in the show that is open on the desk. The meters use a second connection, to port 2222. The USB recorder and player and the SD cards are under Monitor; open a playlist at the desk first. The spectrum shows what the desk's own analyser listens to, and never moves it. Loading a scene counts from 1, which isn't certain: try it with a spare show first. It is the only one of these with nearly all effects and full routing.
 - **dLive**: needs firmware 2.0 or later, and the address of the MixRack, not of the surface. It has no pan here. Buses that aren't set up on the desk stay grey.
-- **SQ**: names, input sources, the first 12 local outputs, preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, linked inputs (only to look at), talkback and signal generator setup and the controls of 18 kinds of effects use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. The numbers of 15 of the effects only come from the desk's firmware, and some of their choices only show as 1, 2, 3. Loading effects, the settings of direct outs (they can be sent to an output), all other outputs, what an insert goes to, the talk key and scenes above 256 (except loading them) stay at the desk. Saving, renaming and deleting scenes hasn't been tried on a real desk, so back up your show first. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
+- **SQ**: names, input sources, local outputs (from 13 on only to look at), preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, linked inputs (only to look at), talkback and signal generator setup and the controls of 18 kinds of effects use a connection that Allen & Heath doesn't document. Three open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. The numbers of 15 of the effects only come from the desk's firmware, and some of their choices only show as 1, 2, 3. Loading effects, the settings of direct outs (they can be sent to an output), all other outputs, what an insert goes to, the talk key and scenes above 256 (except loading them) stay at the desk. Saving, renaming and deleting scenes hasn't been tried on a real desk, so back up your show first. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
 - **Qu-16, 24, 32, Pac and SB**: need firmware 1.9 or later. The desk takes one such connection at a time, so close A&H MIDI Control.
+- **CQ**: everything but the mix, from names and preamps to EQ and meters, takes the one place that the mixer has for CQ-MixPad. Whoever connects first keeps it, so close CQ-MixPad first. Without that place the mix still works.
 - **DiGiCo**: the least certain of all. The desk must first be told about this computer; the steps are in the menu. OpenFOH takes the place of the iPad app. A change made at the desk can take several seconds to show. Not for the S21 and S31.
 - **DM7**: tap **Solo to cue B**, and the Solo buttons press cue B instead of cue A. Clear solo clears both.
 - **DM5 and DM7**: mic gains appear once at least one of them isn't at 0 dB, because only that shows which unit the desk counts in.
@@ -102,13 +109,13 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 
 ## Safe to connect
 
-- Connecting only reads. Nothing is written until someone moves a control.
+- Connecting only reads. Nothing is written until someone moves a control. One exception: on an SQ, Qu-5 to 7 or CQ with firmware older than the menu asks for, the question for the balance of one FX return might move it, over and over. So update the desk first.
 - Faders move relative to your finger, so a tap never makes a level jump. Hold Shift or press **Fine** for fine moves. On a touch screen, drag gain and pan on the main screen up and down, because sideways scrolls the desk. Drag the round knobs sideways, because up and down scrolls the page.
 - If the mixer stops answering, the controls grey out and lock.
 - Routing starts locked, and locks again when you leave the page or switch to another mixer. A question that is still open then counts as No. Phantom power, changing an effect, linking a pair, starting the signal generator, pasting, undoing a paste, loading a preset and loading, replacing or deleting a scene, snippet or cue ask first. A deleted one can't be brought back, so save the show to USB on the desk before you tidy up.
 - Adding or deleting a cue moves the ones after it. The list is then read again, and a tap meant for the old order is refused, also when someone changed the cues at the desk itself.
 - While a scene or snapshot loads, moves are refused until the new values have been read.
-- Loading, replacing or deleting an X Air snapshot asks first too. Slots without a name are shown as empty, because the mixer gives no other sign.
+- X Air snapshots without a name are shown as empty, because the mixer gives no other sign.
 - If a phone drops off Wi-Fi, its controls lock within about two seconds, and late moves are thrown away.
 - Connect the laptop to the mixer's network by cable if you can. The mixer doesn't resend lost updates. After more than a second of silence OpenFOH reads everything again, but a shorter gap can leave a control showing an old value until you reload.
 - Presets, your own layers and your list of mixers stay in the browser that saved them. They are tied to the address in its address bar, so they seem to vanish if the laptop's address changes.
@@ -116,7 +123,7 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 
 ## First time on a real desk
 
-Mute the PA, then check these, because the emulator can't prove them:
+Save the show to USB, mute the PA, then check these, because the emulator can't prove them:
 
 - A fader, a mute and a name change on the desk show up in the browser, and the other way round.
 - Loading a scene, on the desk or from OpenFOH, changes the right things and updates the browser. If not, use **Reload from mixer**. The same goes for snippets and cues.
@@ -145,7 +152,7 @@ On any other desk, with the PA muted and nothing plugged into the preamps you tr
 - Move one fader and one mute at the desk, then the same ones here. Both sides must show the same dB. On an SQ or Qu-5, 6 or 7, do it again after changing the fader law.
 - Load a scene at the desk, and one from OpenFOH if it can. Everything on the page must follow within a few seconds.
 - Where the desk has them: a name, a send, an EQ band, a solo. Then mic gain, in small steps. 48 V last.
-- WING: the meters and gain reduction next to the desk's own. Load a scene of a spare show by its number, the first one too. Then one gate, EQ and compressor of another model: does every control show a value? Record and play a minute on a spare stick and card.
+- WING: the meters and gain reduction next to the desk's own. Load a scene of a spare show by its number, the first one too. Then one gate, EQ and compressor of another model: does every control show a value? Put a channel that has tags of its own in a DCA and a mute group, and compare the spectrum with the desk's. Record and play a minute on a spare stick and card.
 - WING and the older Qu: change a channel's source at the desk, then check that its mic gain here moves the new socket.
 - Yamaha: move one side of a linked pair, and compare the other.
 
@@ -171,4 +178,4 @@ To try the X Air screens without a mixer, run `node test/fake-xair.mjs XR18` and
 
 ## Credits
 
-Protocol details come from Maillot's [Unofficial X32/M32 OSC Remote Protocol](https://sites.google.com/site/patrickmaillot/x32). X Air details come from Behringer's X AIR parameter list, with facts checked against X AIR Edit, [xair-simulator](https://github.com/placidorevilla/xair-simulator) (measured on a real XR18) and Bitfocus Companion's X Air module. WING details come from Behringer's *WING Remote Protocols* by Maillot, Allen & Heath details from their MIDI protocol documents, the SQ's names, preamps, EQ and dynamics from [Remora](https://github.com/JosuaDoering/remora), [allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools) (both MIT) and [Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls) (GPL-3, so facts only), and Yamaha details from their OSC specifications and Companion's parameter lists. DiGiCo facts come from Companion's DiGiCo module and OSCWebMixer. No code from any other mixer app is used. Behringer, Midas, Allen & Heath, DiGiCo, Yamaha and the names of their mixers are trademarks of their owners, who are not involved in this project. MIT licence.
+Protocol details come from Maillot's [Unofficial X32/M32 OSC Remote Protocol](https://sites.google.com/site/patrickmaillot/x32). X Air details come from Behringer's X AIR parameter list, with facts checked against X AIR Edit, [xair-simulator](https://github.com/placidorevilla/xair-simulator) (measured on a real XR18) and Bitfocus Companion's X Air module. WING details come from Behringer's *WING Remote Protocols* by Maillot, Allen & Heath details from their MIDI protocol documents, the SQ's names, preamps, EQ and dynamics from [Remora](https://github.com/JosuaDoering/remora), [allen-heath-sq-tools](https://github.com/hrueger/allen-heath-sq-tools) (both MIT) and [Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls) (GPL-3, so facts only), those of the older Qu also from [qu-sb-remote](https://github.com/frnno967/qu-sb-remote) and [qu-16](https://github.com/myticalruben/qu-16), and Yamaha details from their OSC specifications and Companion's parameter lists. DiGiCo facts come from Companion's DiGiCo module and OSCWebMixer. No code from any other mixer app is used. Behringer, Midas, Allen & Heath, DiGiCo, Yamaha and the names of their mixers are trademarks of their owners, who are not involved in this project. MIT licence.

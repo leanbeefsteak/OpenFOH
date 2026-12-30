@@ -19,12 +19,15 @@ Each fact is **confirmed** (in a document of the maker), **reported** (by people
 | **D** | The first 41,880 bytes of a real SQ-5's state, which J publishes for its tests | Read with OpenFOH's own code: every setting has a value, except the preamps, which come after its end, and the names are right. The file isn't in this project. To repeat it: `SQ_STATE=file cargo test real_state` |
 | **Y** | The notes of [yurividal/Allen-Heath-SQ5-Controls](https://github.com/yurividal/Allen-Heath-SQ5-Controls), read 2026-12-29 | Its author recorded a real SQ-5 with firmware 1.6.0 and a stage box. GPL, so only facts were taken and no code |
 | **W** | Mixing Station 3.3.1, watched on 2026-12-29 while it was connected to a pretend desk that sent D | What it sent for each control, and what it showed when a byte of the state was changed. No real desk was involved |
+| **P** | [ipavlex/sq-router-control](https://github.com/ipavlex/sq-router-control) (MIT by its package.json), its notes and a whole state of its author's SQ-5, firmware 1.6, read 2026-12-30 | For facts only. The state isn't in this project. All the marks that we look for are in it, at the same places |
+| **S** | Allen & Heath's data sheets of the [SQ-5](https://www.markertek.com/Attachments/Specifications/ALLEN%20%26%20HEATH/AH-SQ-5-Specifications.pdf), [SQ-6](https://www.markertek.com/Attachments/Specifications/ALLEN%20%26%20HEATH/AH-SQ-6-Specifications.pdf) and [SQ-7](https://www.markertek.com/Attachments/Specifications/ALLEN%20%26%20HEATH/AH-SQ-7-Specifications.pdf), at a shop | How many outputs each has |
+| **T** | [wreutz/companion-module-allenheath-sq-mixpad](https://github.com/wreutz/companion-module-allenheath-sq-mixpad), used on a real SQ-6 | For facts only |
 | **F** | The firmware of the SQ-5, version 1.6.5, looked at on 2026-12-29 | For facts only: the number, name, controls and ranges of each effect. Nothing else of it is in this project. No desk was involved |
 
 ## Connection
 
 - MIDI messages over TCP, port 51325, at the desk's address. **Confirmed** (M 1.1).
-- The desk can't be searched for. Nothing in M says how. **Guess** that there is no way.
+- Nothing in M says how to search for the desk. There is a way: it answers a broadcast of the text `SQ Find` on UDP port 51320 with its name, such as `SQ-5`. **Reported** by [Remora](https://github.com/JosuaDoering/remora) from a real one. The CQ and the older Qu do the same with words of their own: see [quold.md](quold.md#connection).
 - It tells no name, model or firmware version. **Confirmed** as far as M lists everything.
 - Two MIDI channels are in use: the desk's own (1 to 16, set under Utility, General, MIDI) and the next one up for its MIDI fader strips. After 16 comes 1. **Confirmed** (M 1.2). The strips use notes and controllers 0 to 31 (M 2.1), so controller 6 there is a fader and not part of a setting.
 - MIDI control of the mix came with firmware V1.4.0. **Confirmed** (R). M is for V1.5.0 or later. Whether V1.4 already knew "get" is **unknown**.
@@ -131,7 +134,7 @@ SQ-MixPad uses TCP port 51326. Allen & Heath publishes nothing about it, so **no
 | We send | The desk answers |
 |---|---|
 | `7F00` and a UDP port, low byte first: send the meters there. 0 is nowhere (J, Y) | `7F00` |
-| `7F01` | `7F02`, its version. Not used |
+| `7F01` | `7F02`, its version. The first byte is the model: 1 is an SQ-5 (P). T saw 2 on an SQ-6. That 3 is an SQ-7 is only what P's table says |
 | `7F14` | `7F15`, the desk's users. Never looked at or written to a log |
 | `7F0B` `02 00` | `7F0C`, and 0 as its first byte means no place left (seen with SQ-MixPad 1.6.1 and a pretend desk) |
 | `7F0A` and 8192 × `FF`: tell us about everything (H) | |
@@ -166,7 +169,7 @@ Strips count from 0: inputs 0, FX returns 64, groups 72, auxes 88, LR 104. J, H 
 | EQ type of the highest band: 0 bell, 7 high shelf, 10 low pass | 11, 19 | 147 | W and Y |
 | Gate key filter on, frequency | 0F, 16 14 | 119, 116 | W, but the frequency's byte is a **guess**: it looks exactly like the compressor's |
 | Compressor on, threshold, ratio, gain | 13, 0C 0E 0F 10 | 302, 248, 267, 250 | H and W |
-| Compressor attack, release, soft knee | 13, 11 12 13 | 244, 246, 273 | W and Y, but Y has the knee at **272**. D has 0 in both. If ours is wrong, the page shows Hard again after a press |
+| Compressor attack, release, soft knee | 13, 11 12 13 | 244, 246, 272 | W and Y. We had the knee at 273 until 2026-12-30. In the state of P, 12 strips have a 1 at 272 and 273 is 0 everywhere, so Y is right |
 | Compressor key filter on, frequency | 13, 2D 2B | 295, 292 | W |
 | Parallel compression on, dry, wet | 13, 2E 2F 30 | 300, 298, 296 | W |
 | Delay on, time | 14, 0C 0D | 306, 304 | H, but every strip in D has 0 |
@@ -221,13 +224,17 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
 - **Loading an effect:** how is **unknown**, and so is what the desk says when someone does. The SQ-5's firmware suggests a message of part 17 like the one for a control, with another number for the setting and the kind of effect as its value. That number isn't known, so nothing is sent. That is why the state (97 kB) is read again every 5 seconds. That a desk doesn't mind this is a **guess**. For up to 5 seconds after someone loads an effect at the desk, the page still shows the old one, and a move then changes whatever has the same number in the new one. So don't adjust an effect here while someone loads one there. The desk's dials for feedback go from 0 to 10 (Y). That the doubler's do too is a **guess**.
 - **Scenes** count from 0 in the messages and from 1 on the desk (Y). They are still loaded over the first connection. Saving, renaming and deleting go over this one, see below.
 - **Outputs:** they count from 0. Kinds: 0F left (or mono), 10 right, 16 and 17 an FX return's left and right with its number from 0 where the strip is, 11 the monitor (0 and 1 solo, 2 to 4 listen left, right and mono, 5 talkback), and in the state 01 one of the desk's own inputs and 00 nothing. 1A means the desk's own outputs. hrueger has 1B for a personal mixer system, 1C SLink, 1D USB and 1E the I/O Port.
-  - The table has 436 places. That the first 12 are the desk's own XLR outputs is Y's **guess**, and the others are **unknown**. OpenFOH only offers those 12. An SQ-6 and SQ-7 have more.
+  - The table has 436 places. That the first 12 are the desk's own XLR outputs is Y's **guess**. In the state of P they hold 10 likely feeds and the listening bus, which fits.
+  - An SQ-5 has 12 XLR outputs, an SQ-6 has 14 and an SQ-7 has 16, each with two jacks A and B after them (**confirmed**, S). That the jacks are the next numbers, 13 and 14 on an SQ-5, is **second hand** (P), and nobody says that he tried it. So OpenFOH shows as many as the model has, and those from 13 on can only be looked at. For a model it doesn't know it shows 12.
   - **Unknown:** what the desk does with an aux or group that isn't set up on it. The page offers all of them.
-  - Sending: hrueger, who calls it done but, unlike other settings, not confirmed, and has no way to read it back. W took it from there and hasn't tried it. That 10 can be sent for a right side is a **guess**: Y read it on a desk, but hrueger only sends 0F.
+  - Sending: hrueger, who calls it done but, unlike other settings, not confirmed, and has no way to read it back. W took it from there and hasn't tried it. P sent 10 to a real SQ-5 for the right one of two linked inputs, and it worked. That it does for the right side of a mix too is a **guess**.
+  - **Two linked inputs** share the number of the left one: 0F is the left and 10 the right (**reported**, P). So input 27 with 10 shows as "Ch 28 direct". The desk ignores a message that names the right one itself (P). So picking the direct out of the right one of a pair here does nothing, and the page goes back.
   - **Guess:** the kinds of FX returns and monitor are the same in the state as in the message.
   - **Unknown:** how to take away what feeds an output. Choosing "Nothing" on the page sends nothing, and the page goes back.
   - **Unknown:** whether the desk refuses this while its "Safe I/O Patching" preference is on.
-- **Linked inputs** can be read (Y): byte 308 of the record is the group, FF for none, and what is linked is 2 bytes at 90,084 + 4 × group. The desk tells about a change, but how an app asks for one is **unknown**. In the state of the one real SQ-5 that we have, all 48 inputs say FF, so "none" fits and a link hasn't been seen. OpenFOH shows which inputs have the same group and can't change it. It doesn't know the message about a change, so that shows when the state is read again.
+- **Linked inputs** can be read (Y): byte 308 of the record is the group, FF for none, and what is linked is 2 bytes at 90,084 + 4 × group. The desk tells about a change, but how an app asks for one is **unknown**. In D all 48 inputs say FF, which fits "none". In the state of P several have a group from 0 on. The bits of what is linked (Y): 0 trim, 1 low cut, 2 gate, 3 EQ, 5 compressor, 6 delay, 7 fader, 8 mute, 9 pan, 10 routing, 11 direct out. They aren't on the page. OpenFOH shows which inputs have the same group and can't change it. It doesn't know the message about a change, so that shows when the state is read again.
+- **Which mixes exist** (P, by comparing states of his desk before and after setting it up in another way): byte 61 of the state is the number of groups and byte 65 the number of auxes, 12 together. D fits: it says 4 and 8, and its talkback goes to exactly 8 auxes. The desk keeps a name and an EQ for those that it doesn't have. OpenFOH leaves out what this connection says about those, so that part stays grey. Their faders and mutes come over MIDI and stay grey only if the desk doesn't answer for them. If the two aren't 12 together, it shows all of them. Changed at the desk while connected, the ones that are gone stay on the page until everything is read again. Their solo buttons aren't grey.
+  - Also there, but not on the page: the 2 bytes at 90 have a bit for each stereo mix, the auxes first and then the groups. Bits 3 to 5 of byte 93 are on when matrices 1 and 4, 2 and 5, or 3 and 6 are a stereo pair (P).
 - **Changing a scene** (hrueger calls these confirmed on an SQ-5, and Y sends the same. The project by wreutz took them from hrueger and hasn't tried them on its SQ-6). ID is the scene's number less 1:
 
   | What | Message |
@@ -243,7 +250,8 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
   - **Guess:** the desk names a new scene itself. The name from the page follows once the list shows the scene. For a scene that was replaced the list proves nothing: it looks the same as before, and with a new name it would show that name even if the desk saved nothing. So OpenFOH only says that it was sent.
   - Only scenes 1 to 256. The desk's own messages have the rest of a higher number in the byte with 20 or 40 (Y), but nobody has tried to send that.
   - **Unknown:** what happens if the desk is set to ask before scene operations.
-- **No Talk button:** the desk tells when its key goes down and up, but not whether talk stays on. The page could show "off" with an open microphone.
+- **What direct outs follow**, for the whole desk (H, not confirmed there): `F7 3A 07 n v 00 00 00`, with n 0D where they are taken, 0E mute, 0F fader, 10 and 11 DCAs, 12 mute groups. Where the state has them is **unknown**, so they aren't on the page.
+- **No Talk button:** T switches talk on and off on a real SQ-6 with `F7 08 0B 10 00 00 v 00`, and says that the desk never tells whether it is on. The desk tells when its key goes down and up, but not whether talk stays on. The page could show "off" with an open microphone.
 - **The talkback's 48 V is left out:** nobody has seen its message.
 
 ### Meters
@@ -255,7 +263,13 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 | 06 | 48 inputs, 11 numbers each: 0 is the level, 8 what the gate takes away, 9 the compressor. The gate's number moves with the gate off too, so OpenFOH shows it only while it is on |
 | 07 | 9 numbers each for left and right of auxes 1 to 12, LR and matrices 1 to 3: 6 is the level after the fader and mute |
 | 09 | The solo keys that are lit: bit 32 + strip. Y saw two inputs, the other strips are a **guess** |
-| 16, 17, 18 | Unknown. Stereo inputs, FX returns and groups are probably in there, so those have no meters |
+| 17 | 48 inputs, one number each: the level after the fader (P). Not used, because 06 has more |
+| 18 | 40 buses, 6 numbers each (P): 0 and 1 are left and right, 3 and 4 the same from another place, 2 and 5 are no levels. From F000 on it isn't a level either. OpenFOH takes the louder of the two places. Bus 23 is LR and 24 to 35 the mixes, tried with one signal at a time. 36 to 39 are the FX sends by their place only: P hasn't tried that. OpenFOH uses it for those 4, so their meters may be **wrong** |
+| 16 | The same buses about 10 dB lower, maybe before the fader (P). Not used |
+
+- **Groups, stereo inputs and FX returns have no meter.** Where the last two are is unknown. For groups, P writes that they aren't in 18, and neither are the matrices. He also numbers the 12 mixes with the auxes first and then the groups, so on a desk with 10 auxes the last two of the 12 could be groups 1 and 2. That is only a **guess**, so it isn't shown.
+- **Two readings of kind 07.** Y, whom we follow, heard a known sound and has LR after the 12 auxes, then the matrices. P, who doesn't use 07, writes that the four FX sends come after the 12 mixes, and then LR. If he is right, our LR meter shows FX send 1 and our matrix meters FX sends 2 to 4. Neither has published a recording, so this is open.
+- P takes 32768 for the highest level and not the normal one. Then all our meters would be 18 dB too low.
 
 ### Left out, for a real desk to settle
 
@@ -266,6 +280,7 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 | Where an insert goes | W shows what to send, but not where the state has it |
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
 | Saving, renaming and deleting scenes 257 to 300, talk, the talkback's 48 V | See above |
+| Changing the outputs from 13 on | See above |
 | Outputs on SLink, USB and the I/O Port, and taking away what feeds an output | See above |
 | Linking strips | The page shows linked inputs, but nobody has seen how to change it |
 
@@ -286,8 +301,8 @@ Turn the speakers off, and use a scene you don't need.
 9. While recording, change these at the desk one at a time: a direct out, where an insert goes, and the effect in a rack. That settles the rows above.
 10. Change something on one half of a stereo pair.
 11. Load a scene at the desk: do names and EQ follow?
-12. Groups and auxes that aren't set up on the desk: they may show a name and an EQ here although their fader stays grey. Does moving that EQ do anything?
-13. Do the meters move on the right strips, also auxes, LR and matrices, at the same height as on the desk? Allow OpenFOH in the firewall if they stand still.
+12. Groups and auxes that aren't set up on the desk: are exactly those grey here, with their name and EQ?
+13. Do the meters move on the right strips, also auxes, LR and matrices, at the same height as on the desk? Send one sound to LR only, then to one FX send only, then to one matrix only: does just that meter move? Allow OpenFOH in the firewall if they stand still.
 14. With the headphones down: solo an input, a group, an aux and LR on the page, then clear them at the desk. Does the right key light up each time?
 15. Set a send from an input and one from an FX return to before the fader, to an aux and to the last FX send. Did only that send change?
 16. Give a strip each of the 8 colours. Does the desk show them? Then choose the desk's own colours there: does the page show the right one?
@@ -295,7 +310,7 @@ Turn the speakers off, and use a scene you don't need.
 18. Load a reverb, a tap delay and a doubler at the desk. Within 5 seconds the page should show each with its own controls. Do the values match? Then turn some, and tap the tempo.
 19. Under Scenes: compare numbers and names with the desk's own list **before** loading one from the page. Are they right? Save a scene at the desk: does the new name appear? Load one from the page.
 20. **With a backup of the show on a USB stick:** save two spare scenes at the desk, A and B, and put the desk's list on A. On the page save over B, rename it, then delete it. After each step: did B change, and is A as it was? Then do it with the list already on B, and with a new scene.
-21. **Speakers and amplifiers off:** under Routing, Local outputs, compare all 12 with the desk's own patch page. Then change one, also to a right side, an FX return and a direct out. Did only that output change, and to the right thing? What does an aux do that isn't set up?
+21. **Speakers and amplifiers off:** under Routing, Local outputs, compare all of them with the desk's own patch page. Are there as many as the desk has, and are the last two its jacks A and B? Then change one, also to a right side, an FX return and a direct out. Did only that output change, and to the right thing? What does an aux do that isn't set up?
 22. Key a compressor from another input. Choose "None" as the source of an input nobody uses.
 23. Leave it connected for 10 minutes, with an SQ-MixPad too. Do the desk and the app stay as quick as before?
 24. Turned down low, because the feedback of the bucket brigade delay goes further than that of the others: load each of the 15 effects from F at the desk and move a few controls here. Do the same ones move, with the same values, and what are the choices called that show as 1, 2, 3?

@@ -30,6 +30,7 @@ const RACK_GAIN: u8 = 0x58;
 const RACK_PAD: u8 = 0x59;
 const RACK_PHANTOM: u8 = 0x5a;
 const DCAS: u8 = 0x40;
+const SOLO: u8 = 0x51;
 const MUTE_GROUPS: u8 = 0x5c;
 const LR_ASSIGN: u8 = 0x18;
 const ASSIGN: u8 = 0x55;
@@ -74,8 +75,12 @@ enum Kind {
     Half,
     Switch,
     Choice(u8),
-    /// 0 is a bell and 6 a shelf. The page counts 0 and 1.
-    Shelf,
+    /// 0 is a bell and this number a shelf. The page counts 0 and 1.
+    Shelf(u8),
+    /// One of 25 widths, spread evenly over 00 to 7F. The two outer bands start one step up (this is 1 for them), and below that is unknown.
+    Width(u8),
+    /// One of 17 ratios, spread evenly over 00 to 7F. The page has their number.
+    Ratio,
     /// Not a setting but a note. On a strip the page counts it the other way round: 1 is heard. This is what muted is on the page.
     Mute(i32),
     /// The page has all four in one number, a bit each. The desk has one message for each.
@@ -113,7 +118,7 @@ pub struct Quold {
     model: Option<usize>,
     /// The desk has sent its whole state.
     synced: bool,
-    /// Bytes as the desk sent them, by CH, ID and index, for what has to be put together from several messages: groups and preamps.
+    /// Bytes as the desk sent them, by CH, ID and index, for what has to be put together from several messages: groups and preamps. Solos too, to know which ones it never mentioned.
     /// `write` changes it too, because the desk may not repeat our own changes.
     raw: RefCell<HashMap<(u8, u8, u8), u8>>,
     // Reading MIDI: the message type that later data belongs to, and the first of its two data bytes.
@@ -180,8 +185,8 @@ impl Desk for Quold {
                 (before != Some(on)).then(|| self.message(ch, id, g | on << 6, vx))
             }).collect(),
             _ => kind.out(v).map(|va| {
-                if [USB, RACK].contains(&id) {
-                    self.raw.borrow_mut().insert((ch, id, 0), va); // until everything is read again, no 48 V may reach the preamp it had
+                if [USB, RACK, SOLO].contains(&id) {
+                    self.raw.borrow_mut().insert((ch, id, 0), va); // for the first two: until everything is read again, no 48 V may reach the preamp it had
                 }
                 self.message(ch, id, va, vx)
             }).into_iter().collect(),
@@ -332,6 +337,9 @@ impl Quold {
             }
             (0x14, _) => {
                 self.synced = true;
+                // The state only mentions the solos that are on, so the others are off.
+                let silent: Vec<u8> = self.tables().map(|t| t.strips.iter().map(|s| s.ch).filter(|ch| !self.raw.borrow().contains_key(&(*ch, SOLO, 0))).collect()).unwrap_or_default();
+                events.extend(silent.into_iter().filter_map(|ch| Some(Event::Value(self.address(ch, SOLO, 0)?, Val::Int(0)))));
                 let inputs: Vec<u8> = self.tables().map(|t| t.strips.iter().map(|s| s.ch).filter(|ch| is_input(*ch)).collect()).unwrap_or_default();
                 for ch in inputs {
                     self.tell_amp(ch, events);
@@ -388,6 +396,9 @@ impl Quold {
                     self.tell_amp(ch, events);
                 }
             }
+            SOLO => {
+                self.raw.borrow_mut().insert((ch, id, 0), va);
+            }
             _ => {}
         }
         let (id, vx) = match (id, vx) {
@@ -442,7 +453,10 @@ impl Kind {
             Kind::Half => Val::Float(0.5 + f32::from(va - 64) / 126.0),
             Kind::Switch if va <= 1 => Val::Int(va.into()),
             Kind::Choice(max) if va <= max => Val::Int(va.into()),
-            Kind::Shelf if va % 6 == 0 && va <= 6 => Val::Int((va / 6).into()),
+            Kind::Shelf(_) if [0, 6, 7].contains(&va) => Val::Int((va > 0).into()),
+            // The nearest step, because the document's own 2.6:1 is one more than what the desk was seen to use.
+            Kind::Width(first) => Val::Float(f32::from(step_in(va, 24 + first).saturating_sub(first)) / 24.0),
+            Kind::Ratio => Val::Int(step_in(va, 16).into()),
             _ => return None,
         })
     }
@@ -454,10 +468,19 @@ impl Kind {
             (Kind::Half, Val::Float(f)) => (64.0 + (f.min(1.0) - 0.5) * 126.0).round() as u8,
             (Kind::Switch, Val::Int(on)) => u8::from(*on != 0),
             (Kind::Choice(max), Val::Int(i)) => (*i).clamp(0, max.into()) as u8,
-            (Kind::Shelf, Val::Int(on)) => if *on == 0 { 0 } else { 6 },
+            (Kind::Shelf(shelf), Val::Int(on)) => if *on == 0 { 0 } else { shelf },
+            (Kind::Width(first), Val::Float(f)) => step_out((f.clamp(0.0, 1.0) * 24.0).round() as u8 + first, 24 + first),
+            (Kind::Ratio, Val::Int(i)) => step_out((*i).clamp(0, 16) as u8, 16),
             _ => return None,
         })
     }
+}
+/// Which of the steps from 0 to `last` this byte is, and the byte of a step.
+fn step_in(va: u8, last: u8) -> u8 {
+    (f32::from(va) * f32::from(last) / 127.0).round() as u8
+}
+fn step_out(step: u8, last: u8) -> u8 {
+    (f32::from(step) * 127.0 / f32::from(last)).round() as u8
 }
 fn level_in(va: u8) -> f32 {
     if va == 0 { 0.0 } else { db_to_level(along(LEVELS.iter().map(|&(db, v)| (v.into(), db)), va.into())) }
@@ -473,7 +496,7 @@ fn meters(t: &Tables, packed: &[u8]) -> Vec<Event> {
     if bytes.len() != t.meters * 2 {
         return vec![]; // laid out in another way, so any level could be on the wrong strip
     }
-    let at = |i: usize| if i == 0 { None } else { Some((u16::from_be_bytes([bytes[i * 2 - 2], bytes[i * 2 - 1]]) ^ 0x8000) as i16) };
+    let at = |i: usize| if i == 0 { None } else { Some((u16::from_le_bytes([bytes[i * 2 - 2], bytes[i * 2 - 1]]) ^ 0x8000) as i16) };
     let most = |two: [usize; 2]| two.into_iter().filter_map(at).max_by_key(|v| v.unsigned_abs()).unwrap_or(0);
     let set = |n: u8, values: Vec<i16>| Event::Meters([n, 1, 0, 0].into_iter().chain(values.into_iter().flat_map(i16::to_le_bytes)).collect());
     vec![
@@ -518,7 +541,7 @@ fn tables(m: &Model) -> Tables {
         let mix = if sort == "dca" { b.clone() } else { format!("{b}/mix") };
         put(format!("{mix}/fader"), ch, 0x17, LR, Kind::Level);
         put(format!("{mix}/on"), ch, 0, 0, Kind::Mute(0));
-        put(format!("/-stat/solosw/{:02}", i + 1), ch, 0x51, LR, Kind::Switch);
+        put(format!("/-stat/solosw/{:02}", i + 1), ch, SOLO, LR, Kind::Switch);
         if input || fxrtn || group {
             put(format!("{b}/mix/pan"), ch, 0x16, LR, Kind::Even(0x4a));
             put(format!("{b}/mix/st"), ch, LR_ASSIGN, LR, Kind::Switch);
@@ -543,9 +566,20 @@ fn tables(m: &Model) -> Tables {
                 put(format!("{b}/mix/{n:02}/pan"), ch, 0x16, vx, Kind::Even(0x4a));
             }
         }
+        if input || fxrtn {
+            put(format!("{b}/preamp/hpf"), ch, 0x13, LR, even);
+            put(format!("{b}/preamp/hpon"), ch, 0x14, 0, Kind::Switch);
+        }
+        if input || fxrtn || output {
+            put(format!("{b}/delay/time"), ch, 0x6c, LR, Kind::Even(if output { 127 } else { 0x40 }));
+            put(format!("{b}/delay/on"), ch, 0x6d, 0, Kind::Switch);
+        }
+        if output && s.level[1] > 0 {
+            put(format!("{b}/mix/bal"), ch, 0x56, 0, Kind::Even(0x4a));
+        }
         if input {
             for (a, id, vx, kind) in [
-                ("config/usb", USB, 0, Kind::Switch), ("config/rack", RACK, 0, Kind::Switch), ("preamp/usbtrim", 0x52, LR, Kind::Half), ("preamp/invert", 0x6a, LR, Kind::Switch), ("preamp/hpf", 0x13, LR, even), ("preamp/hpon", 0x14, 0, Kind::Switch),
+                ("config/usb", USB, 0, Kind::Switch), ("config/rack", RACK, 0, Kind::Switch), ("preamp/usbtrim", 0x52, LR, Kind::Half), ("preamp/invert", 0x6a, LR, Kind::Switch),
                 ("gate/attack", 0x41, LR, even), ("gate/release", 0x42, LR, even), ("gate/hold", 0x43, LR, even), ("gate/thr", 0x44, LR, even), ("gate/range", 0x45, LR, even), ("gate/on", 0x46, 0, Kind::Switch),
             ] {
                 put(format!("{b}/{a}"), ch, id, vx, kind);
@@ -562,15 +596,15 @@ fn tables(m: &Model) -> Tables {
             for (band, id) in [(1, 0x01), (2, 0x05), (3, 0x09), (4, 0x0d)] {
                 put(format!("{b}/eq/{band}/g"), ch, id, LR, Kind::Half);
                 put(format!("{b}/eq/{band}/f"), ch, id + 1, LR, even);
-                put(format!("{b}/eq/{band}/q"), ch, id + 2, LR, even);
+                put(format!("{b}/eq/{band}/q"), ch, id + 2, LR, Kind::Width(u8::from(band == 1 || band == 4)));
             }
-            put(format!("{b}/eq/1/type"), ch, 0x04, LR, Kind::Shelf);
-            put(format!("{b}/eq/4/type"), ch, 0x10, LR, Kind::Shelf);
+            put(format!("{b}/eq/1/type"), ch, 0x04, LR, Kind::Shelf(6));
+            put(format!("{b}/eq/4/type"), ch, 0x10, LR, Kind::Shelf(7));
         }
         if input || output {
             for (a, id, vx, kind) in [
-                ("dyn/type", 0x61, LR, Kind::Choice(3)), ("dyn/attack", 0x62, LR, even), ("dyn/release", 0x63, LR, even), ("dyn/knee", 0x64, LR, Kind::Switch), ("dyn/ratio", 0x65, LR, Kind::Choice(127)), ("dyn/thr", 0x66, LR, even), ("dyn/mgain", 0x67, LR, even), ("dyn/on", 0x68, 0, Kind::Switch),
-                ("insert/on", 0x6b, LR, Kind::Switch), ("delay/time", 0x6c, LR, Kind::Even(if input { 0x40 } else { 127 })), ("delay/on", 0x6d, 0, Kind::Switch),
+                ("dyn/type", 0x61, LR, Kind::Choice(3)), ("dyn/attack", 0x62, LR, even), ("dyn/release", 0x63, LR, even), ("dyn/knee", 0x64, LR, Kind::Switch), ("dyn/ratio", 0x65, LR, Kind::Ratio), ("dyn/thr", 0x66, LR, even), ("dyn/mgain", 0x67, LR, even), ("dyn/on", 0x68, 0, Kind::Switch),
+                ("insert/on", 0x6b, LR, Kind::Switch),
             ] {
                 put(format!("{b}/{a}"), ch, id, vx, kind);
             }
@@ -637,7 +671,8 @@ mod tests {
             ("/ch/32/mix/pan", Val::Float(0.5), set("3F", "16", "25", "07")), ("/st/03/mix/pan", Val::Float(1.0), set("42", "16", "4A", "07")), ("/ch/01/mix/05/pan", Val::Float(0.0), set("20", "16", "00", "04")), ("/main/st/mix/17/pan", Val::Float(0.5), set("67", "16", "25", "0D")),
             ("/ch/01/mix/st", Val::Int(1), set("20", "18", "01", "07")), ("/ch/01/mix/07/on", Val::Int(0), set("20", "55", "00", "06")), ("/fxrtn/01/mix/11/pre", Val::Int(1), set("08", "50", "01", "0B")), ("/ch/01/mix/15/level", Val::Float(0.5), set("20", "20", "3F", "13")),
             ("/-stat/solosw/01", Val::Int(1), set("20", "51", "01", "07")), ("/ch/01/eq/1/g", Val::Float(0.5), set("20", "01", "40", "07")), ("/ch/01/eq/4/g", Val::Float(1.0), set("20", "0D", "7F", "07")), ("/bus/07/eq/1/type", Val::Int(1), set("66", "04", "06", "07")), ("/ch/01/eq/4/type", Val::Int(0), set("20", "10", "00", "07")),
-            ("/ch/01/eq/on", Val::Int(1), set("20", "11", "01", "00")), ("/ch/01/preamp/hpon", Val::Int(1), set("20", "14", "01", "00")), ("/ch/01/gate/on", Val::Int(1), set("20", "46", "01", "00")), ("/mtx/02/dyn/on", Val::Int(1), set("6D", "68", "01", "00")), ("/ch/01/dyn/ratio", Val::Int(80), set("20", "65", "50", "07")),
+            ("/ch/01/eq/on", Val::Int(1), set("20", "11", "01", "00")), ("/ch/01/preamp/hpon", Val::Int(1), set("20", "14", "01", "00")), ("/ch/01/gate/on", Val::Int(1), set("20", "46", "01", "00")), ("/mtx/02/dyn/on", Val::Int(1), set("6D", "68", "01", "00")), ("/ch/01/dyn/ratio", Val::Int(10), set("20", "65", "4F", "07")), ("/ch/01/dyn/ratio", Val::Int(16), set("20", "65", "7F", "07")),
+            ("/ch/01/eq/4/type", Val::Int(1), set("20", "10", "07", "07")), ("/ch/01/eq/1/q", Val::Float(0.0), set("20", "03", "05", "07")), ("/ch/01/eq/2/q", Val::Float(0.0), set("20", "07", "00", "07")), ("/ch/01/eq/3/q", Val::Float(0.5), set("20", "0B", "40", "07")), ("/ch/01/eq/4/q", Val::Float(0.5), set("20", "0F", "42", "07")),
             ("/ch/01/delay/time", Val::Float(1.0), set("20", "6C", "40", "07")), ("/bus/01/delay/time", Val::Float(1.0), set("60", "6C", "7F", "07")), ("/grp/01/geq/31.5", Val::Float(0.5), set("68", "70", "40", "00")), ("/main/st/geq/16k", Val::Float(0.0), set("67", "70", "00", "1B")), ("/main/st/geq/on", Val::Int(1), set("67", "71", "01", "00")),
             ("/ch/01/mix/on", Val::Int(0), "92 20 7F 92 20 00".into()), ("/ch/01/mix/on", Val::Int(1), "92 20 3F 92 20 00".into()), ("/config/mute/4", Val::Int(1), "92 53 7F 92 53 00".into()), ("/config/mute/1", Val::Int(0), "92 50 3F 92 50 00".into()),
             ("/ch/01/config/name", Val::Text("Bass".into()), "F0 00 00 1A 50 11 01 00 02 03 20 42 61 73 73 F7".into()),
@@ -696,15 +731,23 @@ mod tests {
 
     #[test]
     fn values_come_back_as_they_were() {
-        for kind in [Kind::Level, Kind::Even(127), Kind::Even(0x4a), Kind::Even(0x40), Kind::Half, Kind::Switch, Kind::Choice(3), Kind::Choice(127), Kind::Shelf] {
+        for kind in [Kind::Level, Kind::Even(127), Kind::Even(0x4a), Kind::Even(0x40), Kind::Half, Kind::Switch, Kind::Choice(3)] {
             for va in 0..=127u8 {
-                let top = match kind { Kind::Even(max) | Kind::Choice(max) => max, Kind::Switch => 1, Kind::Shelf => 6, _ => 127 };
+                let top = match kind { Kind::Even(max) | Kind::Choice(max) => max, Kind::Switch => 1, _ => 127 };
                 match kind.read(va) {
                     Some(v) if va <= top => assert_eq!(kind.out(&v), Some(va), "{kind:?} {va}"),
-                    v => assert!(va > top && matches!(v, None | Some(Val::Float(1.0))) || kind == Kind::Shelf, "{kind:?} {va}"),
+                    v => assert!(va > top && matches!(v, None | Some(Val::Float(1.0))), "{kind:?} {va}"),
                 }
             }
         }
+        for (kind, steps, first) in [(Kind::Width(1), 25, 5), (Kind::Width(0), 25, 0), (Kind::Ratio, 17, 0)] {
+            let mut sent: Vec<u8> = (0..=127).filter_map(|va| kind.out(&kind.read(va)?)).collect();
+            sent.dedup();
+            assert_eq!((sent.len(), sent[0], sent[steps - 1]), (steps, first, 127), "{kind:?}");
+            assert!(sent.iter().all(|va| kind.out(&kind.read(*va).unwrap()) == Some(*va)), "{kind:?}");
+        }
+        assert_eq!([0x4f, 0x50].map(|va| Kind::Ratio.read(va)), [Some(Val::Int(10)), Some(Val::Int(10))]); // what the desk uses for 2.6:1, and what the document says
+        assert_eq!([0, 6, 7, 5].map(|va| Kind::Shelf(7).read(va)), [Some(Val::Int(0)), Some(Val::Int(1)), Some(Val::Int(1)), None]);
         for (va, db) in [(0x62, 0.0), (0x3f, -10.0), (0x1f, -30.0), (0x0c, -45.0), (0x7f, 10.0)] {
             assert!((level_to_db(level_in(va)) - db).abs() < 0.01, "{db}");
         }
@@ -740,6 +783,32 @@ mod tests {
         d.decode(&hex("F0 00 00 1A 50 11 01 00 0F 11 03 01 09 F7"));
         assert_eq!((d.probe(), d.keep_alive()), (vec![hex("FE")], vec![hex("F0 00 00 1A 50 11 01 00 0F 12 01 F7")]));
         assert_eq!((d.read_all().len(), d.read_all().len(), d.read_all().len()), (0, 1, 1));
+    }
+
+    #[test]
+    fn a_solo_the_state_leaves_out_is_off() {
+        let mut d = answered(3);
+        assert_eq!(d.decode(&hex(&set("21", "51", "01", "07"))), Some(vec![is("/-stat/solosw/02", Val::Int(1))])); // and nothing about the others yet
+        let told = |d: &mut Quold| -> Vec<String> {
+            d.decode(&hex(END)).unwrap().into_iter().filter_map(|e| if let Event::Value(a, Val::Int(0)) = e { a.strip_prefix("/-stat/solosw/").map(String::from) } else { None }).collect()
+        };
+        let off = told(&mut d);
+        assert!(off.len() == d.tables().unwrap().strips.len() - 1 && !off.contains(&"02".into()));
+        d.write("/-stat/solosw/01", &Val::Int(1)); // the desk sends its state again by itself when inputs are linked
+        assert!(!told(&mut d).contains(&"01".into()));
+        d.decode(&hex("F0 00 00 1A 50 11 01 00 02 11 03 01 09 F7"));
+        assert!(told(&mut d).contains(&"02".into())); // asked again, and now nothing is on
+    }
+
+    #[test]
+    fn stereo_outputs_have_a_balance() {
+        let mut d = synced(3);
+        for (a, ch) in [("/bus/05", "64"), ("/main/st", "67"), ("/grp/01", "68"), ("/mtx/02", "6D")] {
+            let a = format!("{a}/mix/bal");
+            assert_eq!(d.write(&a, &Val::Float(0.5)).concat(), hex(&set(ch, "56", "25", "00")), "{a}");
+            assert_eq!(d.decode(&hex(&set(ch, "56", "4A", "07"))), Some(vec![is(&a, Val::Float(1.0))])); // in the state it has the other index
+        }
+        assert!(!d.readable("/bus/04/mix/bal") && !d.readable("/ch/01/mix/bal") && !d.readable("/st/01/mix/bal"));
     }
 
     #[test]
@@ -803,8 +872,8 @@ mod tests {
 
     #[test]
     fn meters_are_unpacked_and_sorted_by_strip() {
-        // The document's own example, −3.5 dB, on input 1 after the preamp. Everything else is 0000, which is −128 dB.
-        let mut data = hex("20 7C 00 00 00 00 00 00");
+        // −3.5 dB (7C80, low byte first) on input 1 after the preamp. Everything else is 0000, which is −128 dB.
+        let mut data = hex("40 00 7C 00 00 00 00 00");
         data.resize((790 * 2usize).div_ceil(7) + 790 * 2, 0);
         let mut d = answered(3);
         let mut tell = |data: &[u8]| d.decode(&[&hex("F0 00 00 1A 50 11 01 00 02 13")[..], data, &[0xf7]].concat()).unwrap();

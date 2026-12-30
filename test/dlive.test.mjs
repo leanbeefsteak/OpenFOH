@@ -6,7 +6,7 @@ import * as S from '../ui/schema.js';
 import { LEVELS, PARAMETERS, noteOf, strip } from './fake-dlive.mjs';
 
 S.use('dlive');
-const KINDS = { ch: 'Input', grp: 'Mono Group', sgrp: 'Stereo Group', bus: 'Mono Aux', sbus: 'Stereo Aux', mtx: 'Mono Matrix', smtx: 'Stereo Matrix', fxsend: 'Mono FX Send', sfxsend: 'Stereo FX Send', fxrtn: 'FX Return', main: 'Mains', dca: 'DCA' };
+const KINDS = { ch: 'Input', grp: 'Mono Group', sgrp: 'Stereo Group', bus: 'Mono Aux', sbus: 'Stereo Aux', mtx: 'Mono Matrix', smtx: 'Stereo Matrix', fxsend: 'Mono FX Send', sfxsend: 'Stereo FX Send', fxrtn: 'FX Return', main: 'Mains', dca: 'DCA', ufxsend: 'Stereo UFX Send', ufxrtn: 'Stereo UFX Return' };
 /** The document's own name for one of our addresses, as the pretend desk uses it. */
 function keyOf(a) {
   const [, kind, id, part, x, y, z] = a.split('/');
@@ -50,7 +50,10 @@ test('the scales are those of the document', () => {
   for (const [oct, v] of [['1.5', 0], ['1', 5], ['0.75', 10], ['0.67', 12], ['0.5', 15], ['0.25', 20], ['0.11', 24]]) assert.equal(S.show(S.EQ.q, v / 24), `${oct} oct`);
   near(S.EQ.q.to(5 / 24), 1.414, 0.001); // one octave wide
   const hpf = S.filterFor(S.CH[0])[1][2];
-  for (const hz of [20, 80, 500, 2000]) near(hpf.from(hz) * 127, (127 * (4608 * Math.log2(hz / 4) - 10699)) / 41314, 0.01);
+  // The printed formula with its slip put right: what it divides by is the raw number of 2 kHz, and has to be how far that is from the one of 20 Hz.
+  const raw = (hz) => 4608 * Math.log2(hz / 4);
+  assert.deepEqual([20, 2000].map((hz) => Math.floor(raw(hz))), [10699, 41314]);
+  for (const [hz, v] of [[20, 0], [80, 38.23], [200, 63.5], [500, 88.77], [2000, 127]]) { near(hpf.from(hz) * 127, v, 0.01); near((127 * (raw(hz) - 10699)) / (41314 - 10699), v, 0.01); }
   const gain = S.ROUTING[0].rows[0][2];
   for (const [db, v] of [[60, 127], [55, 115], [50, 103], [45, 92], [40, 80], [35, 69], [30, 58], [25, 46], [20, 34], [15, 23], [10, 12], [5, 0]]) near(gain.to(v / 127), db, 0.4); // less than one of its steps
   for (const [db, v] of LEVELS.slice(0, -1)) assert.equal(v, 107 + 2 * db); // what src/desk/dlive.rs counts with

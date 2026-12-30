@@ -36,6 +36,7 @@ Object.assign(desk, { '/-usb/path': ['s', '/Show'], '/-usb/dir/maxpos': ['i', FI
 Object.assign(desk, { [`${SNIPPET}/name`]: ['s', ''], [`${SNIPPET}/hasdata`]: ['i', 0] }, Object.fromEntries(BITS.map((k) => [`${SNIPPET}/${k}`, ['i', 0]])));
 const PATCH = '/config/routing/IN/1-8', AMP = '/-ha/00/index', GAIN = '/headamp/000/gain', POWER = '/headamp/000/phantom';
 Object.assign(desk, { [PATCH]: ['i', 0], [AMP]: ['i', 0], [GAIN]: ['f', 0.25], [POWER]: ['i', 0] });
+let copies = 0; // how long the mixer needs to copy one side of a new link to the other
 let refuse = false, recalled, deaf, slow = 0; // deaf: writes to this address get lost. slow: how long an answer about a preamp takes
 let mute; // questions about this address get no answer
 let loads = 0, quiet = false, takes = 400; // quiet: the mixer does what it is told but its answer to /load gets lost
@@ -89,7 +90,7 @@ udp.on('message', (b, from) => {
   if (!own || (addr === deaf && tags.length > 1)) return;
   if (slow && addr === AMP) return setTimeout(() => reply(osc(addr, ...own)), slow);
   if (mute && addr === mute) return;
-  if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p), addr === LINK && own[1] && (desk[PARTNER][1] = desk[FADER][1]); // a desk never echoes a change to its sender
+  if (tags.length > 1) own[1] = own[0] === 'i' ? b.readInt32BE(p) : b.readFloatBE(p), addr === LINK && own[1] && setTimeout(() => { desk[PARTNER][1] = desk[FADER][1]; }, copies); // a desk never echoes a change to its sender
   if (tags.length > 1 && addr.startsWith(CUE)) cues[+addr.split('/')[4]][addr.split('/')[5]] = own[1];
   if (tags.length > 1) return;
   if (addr !== LOST || loseReads-- <= 0) reply(osc(addr, ...own));
@@ -174,6 +175,19 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
     press(FADER, 0.75);
     await until(() => desk[FADER][1] === 0.75, 'moves to count again');
   });
+  await t.test('asking to read everything again doesn’t let moves through while a scene loads', async () => {
+    await sleep(400);
+    send({ recall: ['scene', 3], t: stamp });
+    await sleep(120);
+    send({ resync: true });
+    await sleep(120);
+    press(FADER, 0.9);
+    await sleep(100);
+    assert.notEqual(desk[FADER][1].toFixed(1), '0.9');
+    await until(() => page[FADER] === 0.125, 'the scene', 5000);
+    press(FADER, 0.75);
+    await until(() => desk[FADER][1] === 0.75, 'moves to count again');
+  });
   await t.test('gain and 48 V wait while the mixer works out which socket a channel plays', async () => {
     await until(() => page[AMP] === 0 && page[POWER] === 0 && page[GAIN] === 0.25, 'the preamp');
     slow = 300;
@@ -186,6 +200,26 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
     slow = 0;
     press(GAIN, 0.5);
     await until(() => desk[GAIN][1] === 0.5, 'a move after that');
+    // Everything is read again, and only the answer about the socket gets lost.
+    mute = AMP;
+    send({ resync: true });
+    await sleep(300);
+    press(GAIN, 0.9); press(POWER, 1);
+    await sleep(100);
+    mute = undefined;
+    assert.deepEqual([desk[GAIN][1], desk[POWER][1]], [0.5, 0]);
+    await until(() => { press(GAIN, 0.4); return Math.abs(desk[GAIN][1] - 0.4) < 1e-6; }, 'a move once it is known');
+  });
+  await t.test('“Reload from mixer” doesn’t cut short the wait after a link', async () => {
+    press(LINK, 0); press(PARTNER, 0);
+    await until(() => desk[LINK][1] === 0 && desk[PARTNER][1] === 0, 'two single channels');
+    copies = 600;
+    press(LINK, 1);
+    await sleep(100);
+    send({ resync: true });
+    await sleep(2500);
+    copies = 0;
+    assert.equal(page[PARTNER], desk[FADER][1]);
   });
   await t.test('the page can’t be put inside another website', async () => {
     assert.equal((await fetch('http://127.0.0.1:8041/')).headers.get('x-frame-options'), 'DENY');
@@ -230,26 +264,26 @@ test('screen and mixer stay in step', { timeout: 180000 }, async (t) => {
     const file = '/-usb/dir/003/name';
     get('/-usb/path', '/-usb/dir/maxpos', file, '/-usb/dir/002/name');
     await until(() => page[file] === 'Candy.wav' && page['/-usb/dir/002/name'] === 'Main.scn', 'the files');
-    send({ play: ['usb', 'file', 2, 'Main.scn'], t: stamp }); // this would load a scene
-    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    send({ play: ['usb', 'file', 2, 'Main.scn'], seen: 0, t: stamp }); // this would load a scene
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], seen: 0, t: stamp });
     await until(() => acted.length, 'the file');
     assert.deepEqual(acted.splice(0), [['recselect', 3]]);
     mute = file; // no answer to the check, so nothing is played, but the next try works
-    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], seen: 0, t: stamp });
     await sleep(1100);
     assert.deepEqual(acted, []);
     mute = undefined;
     await sleep(600);
-    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], seen: 0, t: stamp });
     await until(() => acted.length, 'the file at the second try');
     acted.length = 0;
     [FILES[1], FILES[2]] = ['Candy.wav', 'Main.scn']; layFiles(); // somebody changed the stick, and nobody told us
-    send({ play: ['usb', 'file', 3, 'Candy.wav'], t: stamp });
+    send({ play: ['usb', 'file', 3, 'Candy.wav'], seen: 0, t: stamp });
     await until(() => page[file] === 'Main.scn', 'the new name');
     assert.deepEqual(acted, []);
     FILES[1] = 'Other.wav'; layFiles(); desk['/-usb/path'][1] = '/Show/Two';
     await until(() => page['/-usb/dir/002/name'] === 'Other.wav', 'the files of the other folder', 8000);
-    send({ play: ['usb', 'skip', 1], t: stamp }); send({ play: ['card', 'session', 2], t: stamp }); send({ play: ['card', 'formatcard', 1], t: stamp });
+    send({ play: ['usb', 'skip', 1], seen: 0, t: stamp }); send({ play: ['card', 'session', 2], t: stamp }); send({ play: ['card', 'formatcard', 1], t: stamp });
     get('/-urec/sessionpos', '/-urec/markermax');
     await until(() => page['/-urec/sessionpos'] === 2 && page['/-urec/markermax'] === 3, 'the open recording');
     assert.deepEqual(acted.splice(0), [['playtrack', 1], ['selsession', 2]]);

@@ -603,6 +603,88 @@ test('an effect panel is not built again when the mixer repeats which effect it 
   page.goOffline('');
 });
 
+const online = (more = {}) => page.tell({ status: { online: true, found: [], ip: '10.0.0.1', model: 'X32', family: 'x32', name: 'FOH', ...more } });
+const ch1 = () => page.main.querySelectorAll('.fader')[0];
+
+test('a finger that rests or starts a swipe moves nothing, and a drag never jumps', () => {
+  page.goOffline('X32');
+  page.go({ ...HOME, layer: Object.keys(S.LAYERS)[0] });
+  const el = ch1(), a = `${S.LAYERS[Object.keys(S.LAYERS)[0]][0].base}/mix/fader`, now = () => page.vals.get(a);
+  const touch = (kind, clientY, pointerId = 1, clientX = 50) => el[`onpointer${kind}`]({ pointerId, clientX, clientY, pointerType: 'touch' });
+  page.set(a, 0.5);
+  touch('down', 500);
+  touch('move', 495); touch('move', 503);
+  assert.equal(now(), 0.5, 'resting');
+  innerWidth = 500; touch('move', 480); touch('move', 476);
+  assert.equal(now(), 0.5, 'resting while the screen is turned');
+  innerWidth = 400; touch('move', 500);
+  touch('move', 490); // now it is a drag, counted from here
+  assert.equal(now(), 0.5, 'starting');
+  touch('move', 470);
+  assert.ok(Math.abs(now() - 0.6) < 1e-9, '20 px of the 200 that are the least for a whole fader');
+  touch('down', 300, 2); touch('move', 100, 2);
+  assert.ok(Math.abs(now() - 0.6) < 1e-9, 'a second finger');
+  innerWidth = 800;
+  touch('move', 100);
+  assert.ok(Math.abs(now() - 0.6) < 1e-9, 'turning the screen');
+  touch('move', 110);
+  assert.ok(Math.abs(now() - 0.55) < 1e-9, 'and on from there');
+  innerWidth = 400;
+  el.captured = undefined; // both fingers up
+  el.onpointerdown({ pointerId: 3, clientX: 0, clientY: 0, pointerType: 'mouse' });
+  el.onpointermove({ pointerId: 3, clientX: 0, clientY: -2, pointerType: 'mouse' });
+  assert.ok(Math.abs(now() - 0.56) < 1e-9, 'a mouse moves it at once');
+  page.goOffline('');
+});
+
+test('values from before a lost connection look old until the mixer has answered again, and a search changes nothing', () => {
+  online();
+  page.go({ ...HOME, layer: Object.keys(S.LAYERS)[0] });
+  const a = `${S.CH[0].base}/mix/fader`, waits = () => ch1().classList.contains('wait'), mute = page.main.querySelector('button.mute');
+  page.tell({ v: { [a]: 0.5, [`${S.CH[0].base}/mix/on`]: 1 } });
+  assert.deepEqual([waits(), mute.disabled], [false, false]);
+  online({ found: [{ ip: '10.0.0.9', name: 'Other', model: 'X32' }] });
+  assert.deepEqual([waits(), page.vals.get(a)], [false, 0.5], 'only the list of found mixers changed');
+  page.tell({ reset: true });
+  assert.deepEqual([waits(), mute.disabled, page.vals.has(a)], [true, true, false]);
+  page.tell({ v: { [a]: 0.4 } });
+  assert.equal(waits(), false);
+  online({ online: false }); online();
+  assert.equal(waits(), true, 'back after it was gone');
+});
+
+test('level bars drop when levels stop coming', async () => {
+  online();
+  page.go({ ...HOME, layer: Object.keys(S.LAYERS)[0] });
+  const loud = new ArrayBuffer(4 + 4 * 200), clock = Date.now;
+  new Float32Array(loud, 4).fill(1);
+  for (const id of [0, 1, 2]) { new Uint8Array(loud)[0] = id; page.tell(loud); }
+  const bar = () => page.main.querySelectorAll('.meter').map((m) => m.children[0].style.transform).filter(Boolean);
+  assert.ok(bar().includes('scaleY(0)'), `no level shown: ${bar()[0]}`);
+  try {
+    Date.now = () => clock() + 1500;
+    await sleep(700);
+    assert.ok(bar().every((t) => t === 'scaleY(1)'));
+  } finally { Date.now = clock; }
+});
+
+test('a name being typed isn’t wiped by the mixer', () => {
+  online();
+  page.go({ ...HOME, strip: S.CH[0], stage: 'Config' });
+  const box = page.main.querySelectorAll('input').find((x) => /name/i.test(x.attrs['aria-label']));
+  const say = (v) => page.tell({ v: { [`${S.CH[0].base}/config/name`]: v } });
+  say('Kick');
+  box.focus();
+  say('Kick 2');
+  assert.equal(box.value, 'Kick 2', 'only looked at');
+  box.value = 'Sna';
+  say('Kick 3');
+  assert.equal(box.value, 'Sna');
+  document.activeElement = null;
+  box.onblur(); // without a change event: it was typed back to what it had been
+  assert.equal(box.value, 'Kick 3');
+});
+
 test('waking from sleep opens one connection, not two', async () => {
   const clock = Date.now, old = page.socket(), before = page.sockets.length;
   try {
@@ -707,6 +789,16 @@ test('nothing that was asked, unlocked or can be undone is carried over to anoth
   assert.equal(locked(), true);
 });
 
+test('a Qu preset with the ratio of an older version isn’t offered for the compressor, and an offline mix loses it', () => {
+  const part = (p, over) => Object.fromEntries(S.COPYABLE(S.CH[0])[p].map(([path, , spec]) => [path, over[path] ?? (spec.kind === 'num' ? 0.5 : 0)]));
+  page.goOffline('Qu-16');
+  const has = (ratio) => page.fitting({ from: 'ch1', family: 'quold', v: { EQ: part('EQ', {}), Compressor: part('Compressor', { 'dyn/ratio': ratio }) } }, S.CH[1]);
+  assert.deepEqual([has(10), has(80)], [['EQ', 'Compressor'], ['EQ']]);
+  page.set('/ch/01/dyn/ratio', 80);
+  page.goOffline(''); page.goOffline('Qu-16');
+  assert.ok(page.vals.get('/ch/01/dyn/ratio') === undefined || page.vals.get('/ch/01/dyn/ratio') <= 16);
+});
+
 test('a preset from a kind of strip that this mixer lacks can be deleted, not loaded', () => {
   page.store.set('presets', JSON.stringify([{ name: 'G', from: 'grp1', family: 'quold', v: { EQ: {}, Compressor: {} } }]));
   page.goOffline('Qu-16');
@@ -783,6 +875,8 @@ test('an X Air shows its monitor level', () => {
   set.setFloat32(4 + 39 * 4, 0.5, true);
   page.tell(set.buffer);
   assert.match(level(), /−6\.0 dB/);
+  page.emptyMeters();
+  assert.doesNotMatch(level(), /dB/);
 });
 
 test('the SQ’s compressor, input and graphic EQ pages show every setting they have', () => {
@@ -816,4 +910,8 @@ test('why settings are missing is said once, and stays on the Connect page', () 
   assert.equal(said.textContent, '');
   page.go({ ...HOME, page: 'Connect' });
   assert.match(page.text(), /No place left\./);
+  // Here too the values are gone, or they would look live back on the mix.
+  page.tell({ v: { '/ch/01/gate/on': 1 } });
+  page.tell({ status: { ...status, note: 'It went silent.' } });
+  assert.equal(page.vals.size, 0);
 });

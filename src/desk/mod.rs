@@ -48,10 +48,32 @@ pub fn first() -> Box<dyn Desk> {
     FAMILIES[0]()
 }
 
+/// Allen & Heath desks on TCP answer a search on this UDP port with their name. Each listens for a word of its own.
+pub const FINDER: u16 = 51320;
+pub const FINDS: [&str; 3] = ["SQ Find", "CQ Find", "QU Find"];
+
+/// Name, model and family of the desk that sent this answer, such as "SQ-5" or "CQ12T_2225".
+/// Whether a desk stays silent on another one's word is unknown, so only the name decides.
+pub fn found(answer: &[u8]) -> Option<(String, String, &'static str)> {
+    let text = std::str::from_utf8(answer).ok()?.trim_end_matches('\0');
+    if text.len() > 40 || !text.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+        return None;
+    }
+    let (model, name) = text.split_once('_').unwrap_or((text, ""));
+    let family = match (model.get(..2)?.to_ascii_uppercase().as_str(), model[2..].trim_start_matches('-')) {
+        ("SQ", rest) if rest.starts_with(|c: char| c.is_ascii_digit()) => "sq",
+        ("CQ", rest) if rest.starts_with(|c: char| c.is_ascii_digit()) => "cq",
+        ("QU", "5" | "6" | "7") => "qu",
+        ("QU", rest) if ["16", "24", "32", "PAC", "SB"].contains(&rest.to_ascii_uppercase().as_str()) => "quold",
+        _ => return None,
+    };
+    Some((name.into(), model.into(), family))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Port {
     Udp(u16),
-    /// Can't be searched for. It is reached by its address and the family the person picked. If nothing arrives for 2 seconds
+    /// Can't be asked who it is before it is connected. It is reached by its address and the family the person picked. If nothing arrives for 2 seconds
     /// the connection is made again, because TCP would otherwise deliver old moves late.
     Tcp(u16),
 }
@@ -68,7 +90,7 @@ pub trait Desk: Send {
     /// Asks who is there. Sent to unknown addresses, so it must never change anything. Also sent every 400 ms while connected:
     /// without any answer for 5 seconds the mixer counts as gone.
     fn probe(&self) -> Vec<Vec<u8>>;
-    /// Sent every 4 seconds while connected, for subscriptions that run out.
+    /// Sent every 2 seconds while connected, for subscriptions that run out.
     fn keep_alive(&self) -> Vec<Vec<u8>> {
         vec![]
     }
@@ -314,6 +336,21 @@ pub fn linked_strips(link: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_name_in_the_answer_decides_the_family() {
+        let of = |s: &str| found(s.as_bytes()).map(|(name, model, family)| format!("{family}|{model}|{name}"));
+        for (answer, want) in [("SQ-5", "sq|SQ-5|"), ("SQ7+", "sq|SQ7+|"), ("CQ12T_2225", "cq|CQ12T|2225"), ("Qu-16", "quold|Qu-16|"), ("QU-Pac\0", "quold|QU-Pac|"), ("Qu-SB", "quold|Qu-SB|"), ("Qu-5", "qu|Qu-5|")] {
+            assert_eq!(of(answer).as_deref(), Some(want));
+            assert!(named(want.split('|').next().unwrap()).is_some());
+        }
+        let long = format!("SQ-5_{}", "x".repeat(40));
+        // The words themselves too: a search can come back to the computer that sent it.
+        for bad in ["", "S", "SQ", "SQ Find", "CQ Find", "QU Find", "Qu-50", "dLive", "SQ-5\n", "é5", "Sé5", &long] {
+            assert_eq!(of(bad), None, "{bad}");
+        }
+        assert_eq!(found(&[0xff, 0x51]), None);
+    }
 
     #[test]
     fn a_link_is_between_two_strips() {
