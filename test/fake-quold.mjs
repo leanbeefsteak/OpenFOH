@@ -1,5 +1,5 @@
 // A pretend Allen & Heath Qu-16, Qu-24, Qu-32, Qu-Pac or Qu-SB. Every number below was copied from the maker's "Qu Mixer MIDI Protocol" for firmware 1.9, not from src/desk/quold.rs or ui/quold.js.
-// What the document doesn't say (docs/desks/quold.md calls it a guess) is a switch here where it matters.
+// Where a real desk was found to differ from it (docs/desks/quold.md says where), it does as the real one. What nobody knows is a switch here where it matters.
 // node test/fake-quold.mjs starts one on this computer.
 import net from 'node:net';
 import { pathToFileURL } from 'node:url';
@@ -19,7 +19,7 @@ const VX = { 'Mix1': 0, 'Mix2': 1, 'Mix3': 2, 'Mix4': 3, 'Mix5-6': 4, 'Mix7-8': 
 export const BANDS = '31.5 40 50 63 80 100 125 160 200 250 315 400 500 630 800 1k 1k25 1k6 2k 2k5 3k15 4k 5k 6k3 8k 10k 12k5 16k'.split(' ');
 /** Name, ID, VX and highest value, from pages 5 to 8. */
 const PEQ = [['LF Gain', 0x01], ['LF Freq', 0x02], ['LF Width', 0x03], ['LF Type', 0x04, 7, 6], ['LM Gain', 0x05], ['LM Freq', 0x06], ['LM Width', 0x07], ['HM Gain', 0x09], ['HM Freq', 0x0a], ['HM Width', 0x0b],
-  ['HF Gain', 0x0d], ['HF Freq', 0x0e], ['HF Width', 0x0f], ['HF Type', 0x10, 7, 6], ['PEQ In', 0x11, 0, 1]];
+  ['HF Gain', 0x0d], ['HF Freq', 0x0e], ['HF Width', 0x0f], ['HF Type', 0x10, 7, 7], ['PEQ In', 0x11, 0, 1]];
 const HPF = [['HPF Freq', 0x13], ['HPF In', 0x14, 0, 1]], GEQ = [...BANDS.map((b, i) => [`GEQ ${b}`, 0x70, i]), ['GEQ In', 0x71, 0, 1]];
 const GATE = [['Gate Attack', 0x41], ['Gate Release', 0x42], ['Gate Hold', 0x43], ['Gate Threshold', 0x44], ['Gate Depth', 0x45], ['Gate In', 0x46, 0, 1]];
 const COMP = [['Comp Type', 0x61, 7, 3], ['Comp Attack', 0x62], ['Comp Release', 0x63], ['Comp Knee', 0x64, 7, 1], ['Comp Ratio', 0x65], ['Comp Threshold', 0x66], ['Comp Gain', 0x67], ['Comp In', 0x68, 0, 1]];
@@ -66,7 +66,7 @@ export function metersOf(model) {
   const outs = [...stereo(GROUPS.slice(0, groups), MIX), ...stereo(MATRICES.slice(0, matrices), MIX)];
   return model === 'Qu-24' ? [...mono(0, 24), ...st, ...unused(180), ...mixes, ...outs, ...end] : [...mono(0, 24), ...st, ...unused(20), ...mono(24, 32), ...mixes, ...outs, ...end];
 }
-/** Seven bytes become eight, page 11. */
+/** Seven bytes become eight, page 11. The document's example has the high byte of a level first, but real desks send the low one first. */
 export function pack(bytes) {
   const out = [];
   for (let i = 0; i < bytes.length; i += 7) { const part = bytes.slice(i, i + 7); out.push(part.reduce((top, b, k) => top | (b >> 7) << (6 - k), 0), ...part.map((b) => b & 127)); }
@@ -126,7 +126,7 @@ export function fakeQu({ host = '127.0.0.1', port = 51325, model = 'Qu-32', chan
       return me.heard.push([`${what} ${vx + 1}`, va]);
     }
     const group = id === 0x5c || id === 0x40, key = keyOf.get(`${ch} ${id} ${group ? va & 0x3f : vx}`), s = settings.get(key), v = group ? va >> 6 : va;
-    if (!s || s.told || v > s.max || !exists(key) || (group && vx !== 7) || (/Type/.test(key) && s.max === 6 && v % 6)) return me.strays.push([ch, id, va, vx]);
+    if (!s || s.told || v > s.max || !exists(key) || (group && vx !== 7) || (/^[LH]F Type/.test(key) && v && v !== s.max) || (/^[LH]F Width/.test(key) && !v)) return me.strays.push([ch, id, va, vx]);
     desk[key] = v;
     me.heard.push([key, v]);
     if (echo) me.say(message(key));
@@ -192,7 +192,7 @@ export function fakeQu({ host = '127.0.0.1', port = 51325, model = 'Qu-32', chan
   }, 50);
   const push = setInterval(() => {
     if (!slot || !me.metersOn) return;
-    const bytes = [...meters, ...seq('-', extraMeters)].flatMap((name) => { const v = (Math.round((levels[name] ?? -100) * 256) + 0x8000) & 0xffff; return [v >> 8, v & 255]; });
+    const bytes = [...meters, ...seq('-', extraMeters)].flatMap((name) => { const v = (Math.round((levels[name] ?? -100) * 256) + 0x8000) & 0xffff; return [v & 255, v >> 8]; });
     slot.say([...header(), 0x13, ...pack(bytes), 0xf7]);
   }, 50);
   me.ready = new Promise((done, fail) => { server.once('error', fail); server.listen(port, host, done); });

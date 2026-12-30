@@ -20,7 +20,7 @@ for (const model of Object.keys(MODELS)) {
         assert.ok(!seen.has(name), `${a} and ${seen.get(name)} are both ${name}`);
         seen.set(name, a);
         if (spec.kind === 'toggle') assert.equal(max, 1, a);
-        else if (spec.kind === 'enum') assert.ok(spec.names.length === max + 1 || (max === 6 && spec.names.length === 2), a);
+        else if (spec.kind === 'enum') assert.equal(spec.names.length, /Ratio/.test(name) ? 17 : max > 5 ? 2 : max + 1, a);
         else assert.ok(max > 60, a);
       }
     }
@@ -44,19 +44,20 @@ test('offline mode starts every setting at a value its control can show', () => 
   assert.deepEqual(['/ch/01/mix/fader', '/st/01/mix/fader', '/main/st/mix/fader', '/dca/1/fader', '/ch/01/mix/on', '/dca/1/on', '/config/mute/1', '/ch/01/mix/st', '/ch/01/mix/01/level', '/bus/01/geq/1k'].map((a) => S.start(a)), [0, 0, 0.75, 0.75, 1, 1, 0, 1, 0, 0.5]);
 });
 
-test('ranges are the ones in the document', () => {
+test('ranges are the ones of the desk', () => {
   S.use('quold', 'Qu-32');
   const ch = S.CH[0], at = (list, a) => list.find(([x]) => x === a)[2], ends = (spec) => [spec.to(0), spec.to(1)].map((x) => +x.toFixed(3));
   for (const [list, a, want] of [[S.gateFor(ch), 'gate/thr', [-72, 18]], [S.gateFor(ch), 'gate/range', [0, 60]], [S.gateFor(ch), 'gate/attack', [0.05, 300]], [S.gateFor(ch), 'gate/hold', [10, 5000]], [S.gateFor(ch), 'gate/release', [10, 1000]],
     [S.compFor(ch), 'dyn/thr', [-46, 18]], [S.compFor(ch), 'dyn/mgain', [0, 18]], [S.compFor(ch), 'dyn/attack', [0.3, 300]], [S.compFor(ch), 'dyn/release', [100, 2000]],
-    [S.filterFor(ch), 'delay/time', [0, 85]], [S.filterFor(S.MAIN), 'delay/time', [0, 170]], [S.filterFor(ch), 'preamp/hpf', [20, 20000]]]) assert.deepEqual(ends(at(list, a)), want, a);
-  assert.deepEqual([ends(S.EQ.g), ends(S.EQ.f), ends(S.gainOf(1)[1]), ends(S.gainOf(41)[1])], [[-12, 12], [20, 20000], [-5, 60], [5, 60]]);
+    [S.filterFor(ch), 'delay/time', [0, 85]], [S.filterFor(S.MAIN), 'delay/time', [0, 170]], [S.filterFor(ch), 'preamp/hpf', [20, 2000]]]) assert.deepEqual(ends(at(list, a)), want, a);
+  assert.deepEqual([ends(S.EQ.g), ends(S.EQ.f), ends(S.gainOf(1)[1]), ends(S.gainOf(41)[1])], [[-15, 15], [20, 20000], [-5, 60], [5, 60]]);
+  assert.deepEqual(ends(S.ROUTING[1].rows[1][2]), [-12, 12]); // the graphic one
   assert.deepEqual([0, 1].map((v) => S.show(S.EQ.q, v)), ['1.50 oct', '0.11 oct']);
-  for (const v of [0, 0.3, 1]) assert.ok(Math.abs(S.EQ.q.from(S.EQ.q.to(v)) - v) < 1e-9);
-  assert.ok(Math.abs(S.EQ.q.to(Math.log(1.5) / Math.log(13.5)) - 1.4142) < 0.001); // one octave is Q 1.41
-  assert.deepEqual([S.RATIOS.length, S.RATIOS[0], +S.RATIOS[80].toFixed(6), S.RATIOS[127]], [128, 1, 2.6, Infinity]);
+  for (let v = 0; v <= 1; v += 1 / 24) assert.ok(Math.abs(S.EQ.q.from(S.EQ.q.to(v)) - v) < 1e-9);
+  assert.ok(Math.abs(S.EQ.q.to(5 / 24) - 1.4142) < 0.001); // one octave is Q 1.41
+  assert.deepEqual([S.RATIOS.length, S.RATIOS[0], S.RATIOS[10], S.RATIOS[16]], [17, 1, 2.6, Infinity]);
   assert.ok(S.RATIOS.every((r, i) => !i || r > S.RATIOS[i - 1]));
-  assert.equal(S.compOut(0, -20, 127, 0, 0), -20);
+  assert.equal(S.compOut(0, -20, 16, 0, 0), -20);
   // The table of local gains: dB and VA
   for (const [db, va] of [[60, 0x7f], [50, 0x6b], [40, 0x57], [30, 0x44], [20, 0x30], [10, 0x1d], [5, 0x13], [0, 0x0a], [-5, 0]]) assert.ok(Math.abs(S.gainOf(1)[1].to(va / 127) - db) < 0.51, `${db} dB`);
   for (const [db, va] of [[60, 0x7f], [50, 0x67], [40, 0x50], [35, 0x45], [30, 0x39], [25, 0x2e], [20, 0x22], [10, 0x0b], [5, 0]]) assert.ok(Math.abs(S.gainOf(41)[1].to(va / 127) - db) < 0.51, `${db} dB on the rack`);

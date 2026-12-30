@@ -8,12 +8,13 @@ export const tables = (model) => (made[model] ??= tablesFor(model));
 
 const step = 1 / 127, fine = (spec) => ({ ...spec, step }); // nearly every setting of the desk has 128 steps
 const TRIM = fine(lin(-24, 24, 'dB')), GEQGAIN = fine(lin(-12, 12, 'dB'));
-/** The desk counts the width of an EQ band in octaves, from 1.5 down to 1/9. The drawing needs Q. */
-const octaves = log(1.5, 1 / 9), WIDTH = { label: 'Width', kind: 'num', step, to: (v) => 1 / (2 * Math.sinh((Math.LN2 / 2) * octaves.to(v))), from: (q) => octaves.from((2 / Math.LN2) * Math.asinh(1 / (2 * q))), text: (v) => `${octaves.to(v).toFixed(2)} oct` };
-const EQ = { f: fine(log(20, 20000, 'Hz')), g: fine(lin(-12, 12, 'dB')), q: WIDTH }, LOW = pick('Bell', 'Low shelf'), HIGH = pick('Bell', 'High shelf');
-/** 0 is 1:1, 80 is 2.6:1 and 127 is no more than the threshold. In between it is our guess: a straight line for 1 divided by the ratio. */
-const RATIOS = range(128, (i) => { const v = i - 1; return v === 127 ? Infinity : 1 / (v <= 80 ? 1 - (v / 80) * (1 - 1 / 2.6) : ((127 - v) / 47) / 2.6); });
-const FILTER = [['preamp/hpon', 'Low cut', toggle()], ['preamp/hpf', 'Low cut frequency', fine(log(20, 20000, 'Hz'))]];
+/** The desk has 25 widths for an EQ band, in octaves. The drawing needs Q. */
+const WIDTHS = [1.5, 1.4, 1.3, 1.2, 1.1, 1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 2 / 3, 0.6, 0.55, 0.5, 0.45, 0.4, 1 / 3, 0.3, 0.25, 0.2, 1 / 6, 0.13, 1 / 9], octaves = (v) => WIDTHS[Math.round(v * 24)];
+const nearest = (oct) => WIDTHS.reduce((best, w, i) => (Math.abs(w - oct) < Math.abs(WIDTHS[best] - oct) ? i : best), 0);
+const WIDTH = { label: 'Width', kind: 'num', step: 1 / 24, to: (v) => 1 / (2 * Math.sinh((Math.LN2 / 2) * octaves(v))), from: (q) => nearest((2 / Math.LN2) * Math.asinh(1 / (2 * q))) / 24, text: (v) => `${octaves(v).toFixed(2)} oct` };
+const EQ = { f: fine(log(20, 20000, 'Hz')), g: fine(lin(-15, 15, 'dB')), q: WIDTH }, LOW = pick('Bell', 'Low shelf'), HIGH = pick('Bell', 'High shelf');
+const RATIOS = [1, 1.05, 1.1, 1.2, 1.3, 1.4, 1.6, 1.8, 2, 2.2, 2.6, 3.2, 4, 5, 6, 10, Infinity];
+const FILTER = [['preamp/hpon', 'Low cut', toggle()], ['preamp/hpf', 'Low cut frequency', fine(log(20, 2000, 'Hz'))]];
 const delay = (max, steps) => [['delay/on', 'Delay', toggle()], ['delay/time', 'Delay time', { ...lin(0, max, 'ms'), step: 1 / steps }]];
 const INDELAY = delay(85, 64), OUTDELAY = delay(170, 127), INPUTFILTER = [...FILTER, ...INDELAY];
 const GATE = [
@@ -22,7 +23,7 @@ const GATE = [
 ];
 const COMP = [
   ['dyn/on', 'Compressor', toggle()], ['dyn/type', 'Type', pick('Manual peak', 'Manual RMS', 'Auto slow opto', 'Auto punchbag')],
-  ['dyn/thr', 'Threshold', fine(lin(-46, 18, 'dB'))], ['dyn/ratio', 'Ratio', pick(RATIOS.map((r) => `${r === Infinity ? '∞' : r.toFixed(r < 10 ? 2 : 0)}:1`))],
+  ['dyn/thr', 'Threshold', fine(lin(-46, 18, 'dB'))], ['dyn/ratio', 'Ratio', pick(RATIOS.map((r) => `${r === Infinity ? '∞' : r}:1`))],
   ['dyn/knee', 'Knee', pick('Hard', 'Soft')], ['dyn/mgain', 'Make-up gain', fine(lin(0, 18, 'dB'))],
   ['dyn/attack', 'Attack', fine(log(0.3, 300, 'ms'))], ['dyn/release', 'Release', fine(log(100, 2000, 'ms'))],
 ];
@@ -89,7 +90,7 @@ function tablesFor(model) {
       if (part === 'delay' || part === 'insert') return 0;
       return {
         name: '', amp: kind === 'st' ? -3 : +id > (/Pac|SB/i.test(model) ? 16 : 32) ? -1 : +id, fader: source && kind !== 'grp' ? 0 : 0.75, on: +(part === 'mix' || part === 'eq' || kind === 'dca'), st: 1, pan: 0.5, trim: 0.5, usbtrim: 0.5,
-        hpf: FILTER[1][2].from(80), thr: part === 'gate' ? GATE[1][2].from(-50) : COMP[2][2].from(0), range: 0.5, attack: 0.5, hold: 0.5, release: 0.5, ratio: 80,
+        hpf: FILTER[1][2].from(80), thr: part === 'gate' ? GATE[1][2].from(-50) : COMP[2][2].from(0), range: 0.5, attack: 0.5, hold: 0.5, release: 0.5, ratio: 10,
       }[last] ?? 0;
     },
   };
