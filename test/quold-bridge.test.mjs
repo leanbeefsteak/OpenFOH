@@ -125,7 +125,7 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
     page.log = []; other.log = [];
     for (let k = 0; k <= 40; k++) { page.press(FADER, k / 40); await sleep(15); }
     await sleep(900);
-    assert.deepEqual([desk.desk['Fader Ip1'], page.v[FADER], other.v[FADER], page.log], [0x7f, 1, 1, []]);
+    assert.deepEqual([desk.desk['Fader Ip1'], page.v[FADER], other.v[FADER], page.log], [0x7f, 1, 1, [1]]); // told once where it ended, in case two people moved it
     assert.ok(other.log.every((v, i) => !i || v >= other.log[i - 1]), `the other page was told ${other.log}`);
   });
   await t.test('DCA assigns made on both sides add up', async () => {

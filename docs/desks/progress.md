@@ -84,7 +84,7 @@ What the halves mean:
 
 A program that acts like a desk, so that you can test your own without one.
 
-**Other people's are scored from what they write about themselves and, for Maillot's, its code. We ran only Maillot's.** ○ can also mean that we didn't find it mentioned. If yours is here and a mark is wrong, tell us and we'll change it.
+**Other people's are scored from what they write about themselves and, for Maillot's, its code. We ran only Maillot's and xair-simulator.** ○ can also mean that we didn't find it mentioned. If yours is here and a mark is wrong, tell us and we'll change it.
 
 Ours start with `fake-`. They are made for our tests, so they are small on purpose: they know what the notes know, and a half in the first line means just that.
 

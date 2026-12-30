@@ -70,7 +70,7 @@ Addresses are the X32's names, for example `/ch/01/mix/fader`. Values are a whol
 | `port` | UDP or TCP. For TCP the shared code connects, connects again after a loss, and makes a new `Desk` each time. Several TCP families may share a port, because the menu says which one is meant |
 | `any_source` | Only for a UDP desk that sends its answers from another port than it listens on. A desk that sends to a fixed port of ours gets 7000, or `--udp-port N` |
 | `probe`, and `Event::Who` as the answer | Must never change anything, because UDP probes also go to unknown addresses. Without `Who` a mixer never counts as connected. `probe` is called and sent every 400 ms, and something has to come back each time. `Event::Stranger` is for a model you can recognise but don't support: the page then shows its name |
-| `keep_alive` | Every 4 seconds, for subscriptions that run out |
+| `keep_alive` | Every 2 seconds, for subscriptions that run out |
 | `read` or `read_all` | If the desk can't be asked for one setting, `read` gives `None` and `read_all` asks for everything. Such a desk must report every change made by others |
 | `write`, `decode` | From an address and value to bytes, and from bytes to events. On TCP a message can arrive in pieces: keep the rest in the struct |
 | `writable`, `readable` | The allowed settings |

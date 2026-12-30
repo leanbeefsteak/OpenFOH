@@ -27,7 +27,9 @@ impl Desk for X32 {
     fn keep_alive(&self) -> Vec<Vec<u8>> {
         let sets = [1, 2, 3, 9, 15, 16].map(|set| osc::message("/meters", vec![osc::text(format!("/meters/{set}")), OscType::Int(0), OscType::Int(0), OscType::Int(1)]));
         // What the recorders do is asked again, so that a lost message can't leave the page saying that it records.
-        ["/xremote", osc::TAPE, CARD].into_iter().chain(STICK).chain(CARD_AT).map(|a| osc::message(a, vec![])).chain(sets).collect()
+        // And so is the socket each input plays from: with an old one, 48 V would go to another microphone.
+        let sockets = (0..40).map(|n| osc::message(&format!("/-ha/{n:02}/index"), vec![]));
+        ["/xremote", osc::TAPE, CARD].into_iter().chain(STICK).chain(CARD_AT).map(|a| osc::message(a, vec![])).chain(sockets).chain(sets).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
         Some(osc::message(addr, vec![]))
@@ -49,7 +51,7 @@ impl Desk for X32 {
         let done = |name| Event::Done(name, matches!(msg.args.last(), Some(OscType::Int(1))));
         Some(match msg.addr.as_str() {
             "/xinfo" => vec![osc::who(&msg)],
-            "/-show/prepos/current" => vec![Event::Reload { hold: true }], // probably a scene recall
+            "/-show/prepos/current" => vec![Event::Reload { hold: true }], // a scene recall, or maybe only the highlight in the desk's list moving: see x32.md
             "/load" => vec![Event::Reload { hold: true }, done("load")], // a slow load may have changed things after the first re-read
             "/save" => vec![done("save")],
             "/copy" => vec![done("copy")],
@@ -99,7 +101,11 @@ impl Desk for X32 {
     }
     fn order(&self, v: &Value) -> Option<Order> {
         if let Some((addr, arg, only_if)) = play_message(&v["play"]) {
-            return Some(Order { first: vec![], send: vec![osc::message(addr, vec![OscType::Int(arg)])], only_if: only_if.into_iter().collect(), then: Then::ReadAgain(CARD_AT.map(String::from).to_vec()) });
+            let mut only_if: Vec<_> = only_if.into_iter().collect();
+            if v["play"][0] == "usb" && v["play"][1] != "start" {
+                only_if.push((osc::TAPE.into(), v["seen"].as_u64().filter(|n| *n < 3)?.into())); // choosing another file may end a recording that was started meanwhile
+            }
+            return Some(Order { first: vec![], send: vec![osc::message(addr, vec![OscType::Int(arg)])], only_if, then: Then::ReadAgain(CARD_AT.map(String::from).to_vec()) });
         }
         if let Some((from, slot, to)) = preset_copy(&v["copy"]) {
             let send = vec![osc::message("/copy", vec![osc::text(slot.0), OscType::Int(from), OscType::Int(to)])];
@@ -304,6 +310,11 @@ mod tests {
 
     #[test]
     fn a_file_is_only_played_if_it_is_a_recording_and_still_the_same_one() {
+        let seen = |n: Value| X32.order(&json!({"play": ["usb", "skip", 1], "seen": n})).map(|o| o.only_if);
+        assert_eq!(seen(json!(2)), Some(vec![(osc::TAPE.into(), json!(2))]));
+        assert!(seen(json!(4)).is_none() && seen(json!(3)).is_none() && seen(json!(null)).is_none(), "recording, or not known");
+        let asked: Vec<_> = X32.keep_alive().iter().map(|b| osc::parse(b).unwrap().addr).collect();
+        assert!(["/xremote", "/-ha/00/index", "/-ha/39/index"].iter().all(|a| asked.iter().any(|b| b == a)));
         let play = |v: Value| play_message(&v);
         assert_eq!(play(json!(["usb", "start", 1])), Some((osc::TAPE, 2, Some((osc::TAPE.into(), json!(1))))));
         assert_eq!(play(json!(["card", "start", 0])), Some((CARD, 2, Some((CARD.into(), json!(0))))));

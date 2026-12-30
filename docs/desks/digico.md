@@ -115,6 +115,7 @@ The number of channels and buses depends on the session. OpenFOH asks before any
 | Which groups a channel goes to | Marked "MAYBE?" in B |
 | Pre or post | `send_pre-post` of a group's sends takes 0 to 2, and B doesn't say what they mean |
 | Sends to a matrix, sends from auxes, multis | B has `/Console/Matrix_Inputs/*/send_levels` "for selected items", without saying which those are. No sends from auxes were found, but the end of B's list wasn't read |
+| `CGs_mute` on channels and auxes | B has it as "Control Group mute state". So a channel that a control group silences still looks open in OpenFOH: look at the control groups too. Asking every strip for it would slow down a desk that doesn't know it, so it waits for a test on a real one |
 | `hard_mute` on outputs | What sets it apart from `mute` isn't said |
 | 48 V, preamp gain | Dangerous on the wrong channel, and nothing here is checked yet |
 | Dynamics, graphic EQ, delay | Not in the first version |

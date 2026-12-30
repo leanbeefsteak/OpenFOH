@@ -2,7 +2,7 @@
 
 How digital mixers talk to other programs, for anyone who makes an app, a plugin, an emulator or anything else for them. You don't need OpenFOH to use it.
 
-Every file lists its sources and says how sure each fact is: **confirmed** (the maker says so), **reported** (someone saw it on a real desk) or a **guess**. Some files have a label or two more, and explain them at the top. Nobody here has tried OpenFOH on a real desk yet, so check before you rely on something, and never during a show.
+Every file lists its sources and says how sure each fact is: **confirmed** (the maker says so), **reported** (someone saw it, mostly on a real desk) or a **guess**. **FW** means that we read it in the maker's published firmware, and never tried it. Some files have a label or two more, and explain them at the top. Nobody here has tried OpenFOH on a real desk yet, so check before you rely on something, and never during a show.
 
 ## What is here
 
@@ -23,7 +23,7 @@ The pretend mixers only know what the notes know. They show that a program follo
 
 ## Emulators
 
-A stand-in for a desk, to test your program without one. The percentage is **from what each project writes about itself**, on one checklist of ten things such as links, meters, scenes and real sound. We only ran Maillot's. [Every mark](progress.md#emulators-and-pretend-mixers) is there to be corrected.
+A stand-in for a desk, to test your program without one. The percentage is **from what each project writes about itself**, on one checklist of ten things such as links, meters, scenes and real sound. We only ran Maillot's and xair-simulator. [Every mark](progress.md#emulators-and-pretend-mixers) is there to be corrected.
 
 | Emulator | Acts as | How complete it is | Good to know |
 |---|---|---|---|

@@ -116,7 +116,7 @@ Where a signal is taken (`pos`), 0 to 10: analogue in, input, before EQ, after E
 
 `/meters ,s "/meters/1"` starts a stream about every 50 ms. The blob is a little-endian int32 with the count, then that many little-endian **int16 in 1/256 dB**. On the X32 set 1 has floats.
 
-A stream ends 5 seconds after the last request. **Reported** (S, measured with `/batchsubscribe`). Older notes, ours among them, said 10. OpenFOH asks again every 4 seconds.
+A stream ends 5 seconds after the last request. **Reported** (S, measured with `/batchsubscribe`). Older notes, ours among them, said 10. OpenFOH asks again every 2 seconds.
 
 | Set | How many | What |
 |---|---|---|

@@ -174,7 +174,9 @@ fn snapshot_message(v: &Value) -> Option<(i32, Vec<(&'static str, OscType)>)> {
         "delete" => vec![order("/-snap/delete")],
         "save" => {
             let name = plain(a.get(2)?, 16).filter(|s| !s.trim().is_empty())?;
-            vec![("/-snap/name", osc::text(name)), order("/-snap/save")]
+            // Twice, since a lost one would save it under the name that the mixer held before.
+            let name = || ("/-snap/name", osc::text(&name));
+            vec![name(), name(), order("/-snap/save")]
         }
         _ => return None,
     };
@@ -271,7 +273,7 @@ mod tests {
         let int = |a, n| (a, OscType::Int(n));
         assert_eq!(snapshot_message(&json!({"snap": ["load", 64]})), Some((64, vec![int("/-snap/load", 64)])));
         assert_eq!(snapshot_message(&json!({"snap": ["delete", 1]})), Some((1, vec![int("/-snap/delete", 1)])));
-        assert_eq!(snapshot_message(&json!({"snap": ["save", 5, "Söng"]})), Some((5, vec![("/-snap/name", OscType::String("Sng".into())), int("/-snap/save", 5)])));
+        assert_eq!(snapshot_message(&json!({"snap": ["save", 5, "Söng"]})), Some((5, vec![("/-snap/name", OscType::String("Sng".into())), ("/-snap/name", OscType::String("Sng".into())), int("/-snap/save", 5)])));
         for bad in [json!(["load", 0]), json!(["load", 65]), json!(["load", 1.5]), json!(["load"]), json!([]), json!(["save", 5]), json!(["save", 5, " "]), json!(["initall", 1]), json!(null)] {
             assert_eq!(snapshot_message(&json!({"snap": bad})), None, "{bad}");
         }

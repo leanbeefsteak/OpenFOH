@@ -1085,7 +1085,7 @@ mod tests {
         assert_eq!(message(8, &list[..5000]), None);
     }
 
-    /// SQ_STATE=file cargo test real_state: a real desk's state, or its first 41,880 bytes. It is private, so it isn't in this project.
+    /// SQ_STATE=file cargo test real_state: a real desk's state, or its first 41,880 bytes. It belongs to another project, so it isn't in this one.
     #[test]
     fn a_real_state_reads_completely() {
         let Ok(file) = std::env::var("SQ_STATE") else { return };

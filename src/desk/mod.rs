@@ -65,7 +65,7 @@ pub trait Desk: Send {
     /// Asks who is there. Sent to unknown addresses, so it must never change anything. Also sent every 400 ms while connected:
     /// without any answer for 5 seconds the mixer counts as gone.
     fn probe(&self) -> Vec<Vec<u8>>;
-    /// Sent every 4 seconds while connected, for subscriptions that run out.
+    /// Sent every 2 seconds while connected, for subscriptions that run out.
     fn keep_alive(&self) -> Vec<Vec<u8>> {
         vec![]
     }

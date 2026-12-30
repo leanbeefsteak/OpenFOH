@@ -48,7 +48,7 @@ class El {
   closest(sel) { for (let e = this; e; e = e.parent) if (e.matches(sel)) return e; return null; }
   contains(x) { for (let e = x; e; e = e.parent) if (e === this) return true; return false; }
   get isConnected() { return document.body.contains(this); }
-  addEventListener(type, f) { (this.heard ??= {})[type] = f; } focus() {} scrollIntoView() {} setPointerCapture() {} hasPointerCapture() { return false; } showModal() { this.open = true; }
+  addEventListener(type, f) { (this.heard ??= {})[type] = f; } focus() { document.activeElement = this; } scrollIntoView() {} setPointerCapture(id) { this.captured = id; } hasPointerCapture(id) { return this.captured === id; } showModal() { this.open = true; }
   close() { if (this.open) { this.open = false; this.onclose?.(); } }
   /** The element as text, with everything that decides what a person sees or can do. */
   toString(depth = 0) {
@@ -69,7 +69,7 @@ export async function openPage(ui = new URL('../ui/', import.meta.url)) {
   Object.assign(globalThis, {
     document: { body, activeElement: null, getElementById: (id) => ids[id], createElement: (t) => new El(t), createElementNS: (_, t) => new El(t) },
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { store.set(k, `${v}`); }, removeItem: (k) => { store.delete(k); } },
-    location: { host: 'test' }, matchMedia: () => media, requestAnimationFrame: (f) => { frames.push(f); },
+    location: { host: 'test' }, innerWidth: 400, matchMedia: () => media, requestAnimationFrame: (f) => { frames.push(f); },
     WebSocket: class { constructor() { this.readyState = 1; this.sent = []; sockets.push(this); } send(t) { this.sent.push(JSON.parse(t)); } close() {} },
   });
   const inside = 'S, P, view, stagesOf, go, vals, set, bind, subs, render, goOffline, S as schema';

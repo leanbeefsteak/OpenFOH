@@ -2,11 +2,16 @@
 
 # OpenFOH
 
-Free, open-source remote control for Behringer X32 and Midas M32 mixers, and (untested) Behringer X Air and WING, Midas M Air, Allen & Heath dLive, SQ, Qu and CQ, DiGiCo SD and Quantum, and Yamaha CL, QL, TF and DM. One small program runs on a laptop; you mix from that laptop or from any phone or tablet browser on the same Wi-Fi.
+Free, open-source remote control for Behringer X32, X Air and WING, Midas M32 and M Air, Allen & Heath dLive, SQ, Qu and CQ, DiGiCo SD and Quantum, and Yamaha CL, QL, TF and DM mixers. None of them has been tried on a real desk yet. One small program runs on a laptop; you mix from that laptop or from any phone or tablet browser on the same Wi-Fi.
 
 The project is two things: this app, and a [library of how each mixer talks](docs/desks/README.md), for anyone who makes their own app, emulator or anything related.
 
-**Status: early.** Tested against an X32 emulator, side by side with X32-Edit 4.4, not yet on a real console. X Air support has only talked to a pretend mixer, but the official X AIR Edit 1.8.1 accepts that mixer, and it reads every setting and effect the same way. The others have only talked to pretend mixers, written from the makers' documents. For the DiGiCo there was no such document, only other people's open-source programs. Try any of them on a desk that isn't live first.
+**Status: early. Don't use it at a show yet.** When you try it, keep the desk itself, or the maker's own app, ready to take over. How far each part was checked:
+
+- **X32, M32:** against an X32 emulator, side by side with X32-Edit 4.4.
+- **X Air, M Air:** against somebody else's simulator, which was measured on a real XR18, and side by side with X AIR Edit 1.8.1.
+- **WING, dLive, Qu-5 to 7, CQ:** only against pretend mixers of our own, written mostly from the makers' documents.
+- **SQ, Qu-16 to SB, Yamaha, DiGiCo:** only against pretend mixers too. Large parts rest on what other open-source projects found out, some of it on real desks. For the DiGiCo there is no document from the maker at all.
 
 It is made by an audio engineering student, and most of the code was written with an AI (Claude). That is one more reason to test it before you trust it.
 
@@ -14,12 +19,12 @@ It is made by an audio engineering student, and most of the code was written wit
 
 ## Use it
 
-1. Download `openfoh.exe` for Windows from the [releases](https://github.com/leanbeefsteak/OpenFOH/releases), or [build it](#build-and-test). Windows may warn about an unknown publisher, because the file isn't signed.
-2. Put the laptop on the same network as the mixer and run it. Your browser opens.
+1. Download `openfoh.exe` for Windows from the [releases](https://github.com/leanbeefsteak/OpenFOH/releases), or [build it](#build-and-test). Windows may warn about an unknown publisher, because the file isn't signed. If you trust it, choose **More info**, then **Run anyway**.
+2. Put the laptop on the same network as the mixer and run it. Your browser opens. Leave its window open: closing it stops OpenFOH.
 3. Under **Connect**, tap **Add a mixer**, pick the brand and model, then choose it from the list or type its IP address (on the X32: Setup, Network; X AIR Edit shows an X Air's, and on its own Wi-Fi it is normally 192.168.1.1). It stays in your list of mixers for next time.
 4. On a phone or tablet, open the address shown under **Phones and tablets**. The first time, Windows Firewall asks about it: allow private networks. It asks again only for a new copy in another folder.
 
-To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only works for the X32, M32, X Air, M Air and WING. The others have to be picked in the menu. If another program uses port 8032, pick another one: `openfoh --port 8040`. A DiGiCo sends its answers to UDP port 7000 of the laptop; `--udp-port` picks another. With `--local` only this computer can open the page, and no mixer elsewhere is reached: for practice and tests, and the firewall doesn't ask.
+To skip step 3, start it with the address: `openfoh 192.168.1.50`. That only works for the X32, M32, X Air, M Air and WING. The others have to be picked in the menu. If another program uses port 8032, pick another one: `openfoh --port 8040`. A DiGiCo sends its answers to UDP port 7000 of the laptop; `--udp-port` picks another. With `--local` (from version 0.3.0) only this computer can open the page, and no mixer elsewhere is reached: for practice and tests, and the firewall doesn't ask.
 
 ## What it does
 
@@ -53,7 +58,7 @@ Not included on the X32: loading and saving presets, and opening another folder 
 
 All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all have mute groups and pan. How much more works depends on what the maker lets other programs do.
 
-**In the app** is how much of a desk's controls is built, from 0 to 100%, on [one checklist for all of them](docs/desks/progress.md). It doesn't say how well it works: no real desk has been tried yet.
+**In the app** is how much of a desk's controls is built, from 0 to 100%, on [one checklist for all of them](docs/desks/progress.md). It doesn't say how well it works.
 
 | | In the app | Names | Solo | EQ | Gate and compressor | Mic gain | 48 V | Effects | Meters | Load a scene by its number |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -70,7 +75,7 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | DiGiCo SD, Quantum | **20%** | Yes | Yes | No | No | No | No | No | No | No |
 | Allen & Heath SQ+, Qu-5, 6, 7 and CQ | **20%** | No | No | No | No | No | No | No | No | Yes |
 
-### X Air and M Air (XR12, XR16, XR18, X18, MR12, MR18): untested
+### X Air and M Air (XR12, XR16, XR18, X18, MR12, MR18)
 
 OpenFOH sees which mixer answers and changes its screens to match. Most of the list above works the same way. What differs:
 
@@ -83,7 +88,7 @@ Automix works on all 16 channels, with a lock for each group. The XR12, XR16 and
 
 Left out on the X Air: the mixer's own network and Wi-Fi settings.
 
-### All other desks: untested
+### All other desks
 
 These can't be searched for, so type the desk's IP address.
 
@@ -102,13 +107,13 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 
 ## Safe to connect
 
-- Connecting only reads. Nothing is written until someone moves a control.
+- Connecting only reads. Nothing is written until someone moves a control. One exception: on an SQ, Qu-5 to 7 or CQ with firmware older than the menu asks for, the question for the balance of one FX return might move it, over and over. So update the desk first.
 - Faders move relative to your finger, so a tap never makes a level jump. Hold Shift or press **Fine** for fine moves. On a touch screen, drag gain and pan on the main screen up and down, because sideways scrolls the desk. Drag the round knobs sideways, because up and down scrolls the page.
 - If the mixer stops answering, the controls grey out and lock.
 - Routing starts locked, and locks again when you leave the page or switch to another mixer. A question that is still open then counts as No. Phantom power, changing an effect, linking a pair, starting the signal generator, pasting, undoing a paste, loading a preset and loading, replacing or deleting a scene, snippet or cue ask first. A deleted one can't be brought back, so save the show to USB on the desk before you tidy up.
 - Adding or deleting a cue moves the ones after it. The list is then read again, and a tap meant for the old order is refused, also when someone changed the cues at the desk itself.
 - While a scene or snapshot loads, moves are refused until the new values have been read.
-- Loading, replacing or deleting an X Air snapshot asks first too. Slots without a name are shown as empty, because the mixer gives no other sign.
+- X Air snapshots without a name are shown as empty, because the mixer gives no other sign.
 - If a phone drops off Wi-Fi, its controls lock within about two seconds, and late moves are thrown away.
 - Connect the laptop to the mixer's network by cable if you can. The mixer doesn't resend lost updates. After more than a second of silence OpenFOH reads everything again, but a shorter gap can leave a control showing an old value until you reload.
 - Presets, your own layers and your list of mixers stay in the browser that saved them. They are tied to the address in its address bar, so they seem to vanish if the laptop's address changes.
@@ -116,7 +121,7 @@ What is known and what is a guess for each: [X32](docs/desks/x32.md), [X Air](do
 
 ## First time on a real desk
 
-Mute the PA, then check these, because the emulator can't prove them:
+Save the show to USB, mute the PA, then check these, because the emulator can't prove them:
 
 - A fader, a mute and a name change on the desk show up in the browser, and the other way round.
 - Loading a scene, on the desk or from OpenFOH, changes the right things and updates the browser. If not, use **Reload from mixer**. The same goes for snippets and cues.

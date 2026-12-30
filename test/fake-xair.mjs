@@ -153,7 +153,7 @@ export function fakeXair({ model = 'XR18', host = '127.0.0.1', port = 10024, ech
     if (addr === '/xinfo') return send(osc('/xinfo', 'ssss', host, desk['/-prefs/name'].v, model, '1.26'), from);
     if (addr === '/status') return send(osc('/status', 'sss', 'active', host, desk['/-prefs/name'].v), from);
     if (addr === '/xremote' || addr === '/xremotenfb') return clients.set(id, { ...from, until: Date.now() + 10000 });
-    if (addr === '/meters') { const set = readText(b, p)[0]; return sets.set(`${id}${set}`, { ...from, set, until: Date.now() + 10000 }); }
+    if (addr === '/meters') { const set = readText(b, p)[0]; return sets.set(`${id}${set}`, { ...from, set, until: Date.now() + 5000 }); }
     const act = addr.match(/^\/-snap\/(load|save|delete)$/)?.[1];
     if (act && tags === ',i') { me.wrote.push([addr, b.readInt32BE(p)]); return snap[act](Math.min(64, Math.max(1, b.readInt32BE(p)))); }
     const own = desk[addr];
