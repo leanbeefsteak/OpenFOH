@@ -18,6 +18,7 @@ function settingsOf(list) {
     const dca = s.type === 'dca', { source = [], pre = [] } = S.inputOf(s) ?? {};
     add(s.base, [['config/name', '', S.text], ['config/color', '', S.pick(Array(8).fill(''))], [dca ? 'fader' : 'mix/fader', '', S.level], [dca ? 'on' : 'mix/on', '', S.toggle()], ...source, ...pre]);
     if (S.hasPan(s)) add(s.base, [['mix/pan', '', S.pan]]);
+    if (S.groupsOf(s).dca) add(s.base, [['grp/dca', '', { kind: 'bits' }], ['grp/mute', '', { kind: 'bits' }]]);
     add(s.base, [...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.insertFor(s), ...S.eqMoreFor(s), ...S.extrasFor(s).filter(([, , when]) => !when?.[1]).flatMap(([, rows]) => rows)]); // the other tool filters aren't loaded
     add('', S.automixFor(s));
     if (S.pluginOf(s, 'eq')) add('', [[S.pluginOf(s, 'eq').at, '', S.pluginOf(s, 'eq').spec]]);
@@ -34,7 +35,7 @@ const common = () => [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SO
 
 test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
   S.use('wing', 'WING Compact');
-  const mixer = fakeWing({ host: IP }), full = fakeWing({ host: FULL, model: 'ngc-full', name: 'Main, left', whoAt: '/*' });
+  const mixer = fakeWing({ host: IP }), full = fakeWing({ host: FULL, model: 'wing-fullsize', name: 'Main, left', whoAt: '/*' });
   mixer.desk['/ch/20/clink'].v = 0; // this one shows its own name
   await Promise.all([mixer.ready, full.ready]);
   const exe = fileURLToPath(new URL(`../target/release/openfoh${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
@@ -94,7 +95,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
   await t.test('every control changes the desk, and is where it was put when it is read back', async () => {
     page.watch = [FADER, ON, NAME, COLOUR];
     const strips = ['ch1', 'ch40', 'aux8', 'bus16', 'main4', 'mtx8', 'dca16'].map((id) => S.ALL.find((s) => s.id === id));
-    const special = /\/(model|tool|mode|alt|link)$|config\/(name|color)$/; // these change other settings too, so they have their own tests
+    const special = /\/(model|tool|mode|alt|link)$|config\/(name|color)$|\/grp\//; // these change other settings too, so they have their own tests
     const all = [...settingsOf(strips), ...common()].filter(([a]) => !special.test(a) || a.startsWith('/config/talk'));
     await sleep(500); // the pretend desk is silent while the lists above are made. If that takes over a second, the server reads everything again, as after any dropout
     await page.see(all.map(([a]) => a), 'all', 15000);
@@ -190,13 +191,43 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
   await t.test('a strip that a DCA or mute group silences is noticed, whoever pressed it', async () => {
     const SILENT = '/ch/03/mix/silent', OWN = '/ch/03/mix/on', shows = (v) => until(() => page.v[SILENT] === v && other.v[SILENT] === v && page.v[OWN] === 1, `${v}`);
     for (const a of ['/dca/2/mute', '/mgrp/5/mute', '/ch/3/mute']) mixer.change(a, 0); // earlier tests left some on
-    Object.assign(mixer.members, { '/dca/2': ['/ch/3'], '/mgrp/5': ['/ch/3'] });
+    mixer.change('/ch/3/tags', 'Drums,#D2,#M5');
     for (const p of [page, other]) await p.see([SILENT, OWN, '/dca/02/on', '/config/mute/5']);
     await shows(0);
     mixer.change('/dca/2/mute', 1); await shows(1);
     mixer.change('/dca/2/mute', 0); await shows(0);
     page.press('/config/mute/5', 1); await shows(1); // the desk doesn't tell us what our own moves did
     page.press('/config/mute/5', 0); await shows(0);
+  });
+
+  await t.test('a strip goes in and out of DCAs and mute groups, and its other tags stay', async () => {
+    const DCAS = '/ch/11/grp/dca', GROUPS = '/ch/11/grp/mute', SILENT = '/ch/11/mix/silent', tags = () => real('/ch/11/tags'), shows = (d, m) => until(() => [page, other].every((p) => p.v[DCAS] === d && p.v[GROUPS] === m), `${d} ${m}`);
+    for (const a of ['/dca/7/mute', '/dca/16/mute', '/mgrp/2/mute', '/ch/11/mute']) mixer.change(a, 0); // earlier tests left some on
+    mixer.change('/ch/11/tags', 'Vox lead,#D7,TALKA.ON,#D99');
+    for (const p of [page, other]) await p.see([DCAS, GROUPS, SILENT, '/config/mute/2']);
+    await shows(1 << 6, 0);
+    await until(() => page.v[SILENT] === 0, 'not muted yet');
+    page.press(DCAS, 1 << 6 | 1 << 15); page.press(GROUPS, 0b10); page.press(DCAS, 1 << 15); // faster than any answer
+    await until(() => tags() === 'Vox lead,TALKA.ON,#D99,#D16,#M2', 'all three');
+    await shows(1 << 15, 0b10);
+    page.press('/config/mute/2', 1);
+    await until(() => page.v[SILENT] === 1, 'the group mutes it');
+    page.press(GROUPS, 0);
+    await until(() => page.v[SILENT] === 0 && other.v[GROUPS] === 0, 'out of the group');
+    page.press('/config/mute/2', 0);
+    // Changed at the desk without a word to us. What is sent next must not bring the old tags back.
+    mixer.steal(); mixer.desk['/ch/11/tags'].v = '#D1,Keys';
+    await shows(1, 0);
+    page.press(GROUPS, 1);
+    await until(() => tags() === '#D1,Keys,#M1', 'on top of the new ones');
+    // No room: nothing is sent, and the page goes back.
+    const full = `${'x'.repeat(76)},#D1`;
+    mixer.change('/ch/11/tags', full);
+    await shows(1, 0);
+    page.press(DCAS, 0b11);
+    await until(() => page.v[DCAS] === 1, 'back');
+    assert.equal(tags(), full);
+    assert.deepEqual([...mixer.unknown], []);
   });
 
   await t.test('a dragged fader never jumps back', async () => {
@@ -278,14 +309,36 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     mixer.steal();
     mixer.change('/ch/9/fdr', -10); mixer.desk['/$ctl/lib/$actidx'].v = 4;
     await until(() => near(page.v['/ch/09/mix/fader'], 0.5), 'the new level', 8000);
+    // A snapshot from outside the show leaves the number as it was.
+    mixer.snap('I:/old.snap');
+    await sleep(2500);
+    mixer.steal();
+    mixer.snap('I:/new.snap', { '/ch/9/fdr': -30 });
+    await until(() => near(page.v['/ch/09/mix/fader'], 0.25), 'the level of the snapshot', 8000);
+  });
+
+  await t.test('saving a snapshot at the desk changes nothing', async () => {
+    await page.see(['/ch/09/mix/fader', FADER]);
+    const wrote = mixer.wrote.length, resets = page.resets, was = [page.v['/ch/09/mix/fader'], page.v[FADER], page.v[ON]];
+    mixer.snap('I:/saved.snap');
+    await until(() => page.resets > resets && [page.v['/ch/09/mix/fader'], page.v[FADER], page.v[ON]].every((v, i) => v === was[i]), 'the same values', 8000);
+    assert.equal(mixer.wrote.length, wrote);
+    page.press(FADER, 0.6);
+    await until(() => Math.abs(real('/ch/1/fdr') + 6) < 0.05, 'a move afterwards');
+    page.press(FADER, was[1]);
+    await until(() => near(other.v[FADER], was[1]), 'as it was');
   });
 
   await t.test('meters arrive at the right strip, start again after the link broke, and don’t matter to the rest', async () => {
     const db = (x) => 20 * Math.log10(x), [ch2, bus1, main4, mtx8] = [S.CH[1], S.BUS[0], S.ALL.find((s) => s.id === 'main4'), S.MTX[7]];
     const at = ([set, ...i]) => i.map((k) => Math.round(db(page.sets[set][k])));
     // Every word says where it came from. Words 5 and 7 are what the gate and compressor take away.
-    mixer.meters = (kind, n, w) => (kind === 0xa6 ? -256 * (n + w) : w === 5 ? 64 : w === 7 ? 128 : -256 * (kind - 0xa0 + n + w));
-    await until(() => page.sets[1] && page.sets[2] && page.sets[3], 'all three sets');
+    mixer.meters = (kind, n, w) => (kind === 0xaa ? -128 * (w === 60 ? 20 : 40) : kind === 0xa6 ? -256 * (n + w) : w === 5 ? 64 : w === 7 ? 128 : -256 * (kind - 0xa0 + n + w));
+    await until(() => page.sets[1] && page.sets[2] && page.sets[3] && page.sets[S.SPECTRUM], 'all four sets');
+    const top = page.sets[S.SPECTRUM].indexOf(-20); // band 60 of 12 to an octave is 640 Hz
+    assert.ok(page.sets[S.SPECTRUM].length === 100 && Math.abs(20 * 1000 ** (top / 100) - 640) < 20 && page.sets[S.SPECTRUM].filter((d) => d === -40).length === 99, `${page.sets[S.SPECTRUM]}`);
+    await page.see(S.rtaAt(ch2).map(([a]) => a));
+    assert.equal(S.rtaName(...S.rtaAt(ch2).map(([a]) => page.v[a])), `${S.CH[0].short} (PREEQ)`);
     assert.deepEqual([at(S.meterOf(ch2)), at(S.meterOf(S.AUX[7])), at(S.meterOf(bus1)), at(S.meterOf(main4)), at(S.meterOf(mtx8))], [[-2, -3], [-9, -10], [-5, -6], [-9, -10], [-14, -15]]);
     assert.deepEqual([at(S.gateMeterOf(ch2)), at(S.compMeterOf(ch2)), at(S.compMeterOf(mtx8)), at(S.fxMeter(16, 0)), at(S.fxMeter(2, 2, 1))], [[-15], [-10], [-10], [-16], [-5]]);
     for (const l of mixer.links) l.destroy();
@@ -447,7 +500,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     await sleep(800);
     const wrote = mixer.wrote.length;
     mixer.unknown.clear();
-    page.send({ set: [['/$ctl/OSC/ronly', 1], ['/$syscfg/tcplock', 1], ['/ch/1/fdr', 1], ['/ch/*/mix/on', 0], ['/ch/41/mix/on', 0], ['/config/alt', 1], ['/config/solo/mode', 2], ['/ch/01/config/autoalt', 1], [ON, 'x'], [ON, -1], [ON, 5], [FADER, '1'], ['/fx/1/mdl', 'HALL'], ['/shutdown', 1]], t: page.stamp });
+    page.send({ set: [['/$ctl/OSC/ronly', 1], ['/$syscfg/tcplock', 1], ['/ch/1/fdr', 1], ['/ch/*/mix/on', 0], ['/ch/41/mix/on', 0], ['/config/alt', 1], ['/config/solo/mode', 2], ['/-stat/rta/source', 3], ['/ch/01/config/autoalt', 1], [ON, 'x'], [ON, -1], [ON, 5], [FADER, '1'], ['/fx/1/mdl', 'HALL'], ['/shutdown', 1]], t: page.stamp });
     page.send({ set: [[ON, 1 - page.v[ON]]], t: page.stamp - 1500 });
     page.send({ snap: ['save', 1], t: page.stamp }); page.send({ snap: ['load', 1], t: page.stamp - 1500 }); page.send({ recall: ['scene', 1], t: page.stamp });
     await sleep(900);
