@@ -116,6 +116,8 @@ A show must be open on the desk. `/$ctl/lib/$actionidx` takes the number of a sc
 
 The number is sent as the user typed it, so with a count from 0 it loads the scene after the one that was meant. **The names are left out for this reason**: a name next to the wrong number would be worse than no name. They can be read: `/$ctl/lib ,s "?"` answers with a text that holds `$scenes list [A, B, C]`, while asking `$scenes` gives only the first: **seen** [BAW, Comp]. A comma inside a name can't be told from the next name.
 
+**Saving.** [Doc] has no message that stores one scene, and none that deletes or renames one. It only has `/$ctl/$globals/$savenow`, which saves the desk's whole state now, and `/$ctl/$globals/$noautosave`. So OpenFOH only loads scenes.
+
 The desk ignores a GO while it is still busy with the scene before: **seen** [Comp]. OpenFOH doesn't send it again, and the page then shows what the desk has.
 
 Afterwards `$actionidx` stays at that number. [Doc] says it must be 0 for NEXT and PREV followed by GO, so check after a load whether those still work at the desk. OpenFOH doesn't set it back, because that could overtake the GO.

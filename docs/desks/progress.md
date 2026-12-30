@@ -102,19 +102,19 @@ Ours start with `fake-`. They are made for our tests, so they are small on purpo
 | Passes real sound | ● | ○ | ○ | ○ | ○ |
 | **Total** | **100%** | **85%** | **70%** | **50%** | **80%** |
 
-| | fake-xair | fake-yamaha | fake-sq, fake-sqside | fake-wing | fake-quold | fake-dlive | fake-qu | fake-cq, fake-cqside | fake-digico |
+| | fake-xair | fake-yamaha | fake-sq, fake-sqside | fake-wing | fake-quold, fake-quoldside | fake-dlive | fake-qu | fake-cq, fake-cqside | fake-digico |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Every setting of the desk can be read and changed | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ |
 | Keeps values to the desk's own limits and steps | ● | ● | ◐ | ● | ● | ● | ◐ | ◐ | ◐ |
 | Tells other programs about a change | ● | ● | ● | ◐ | – | ● | ● | ● | ○ |
 | Linked strips move together | ● | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Each effect has its own controls | ◐ | ○ | ◐ | ● | ○ | ○ | ○ | ○ | ○ |
+| Each effect has its own controls | ◐ | ○ | ◐ | ● | ◐ | ○ | ○ | ○ | ○ |
 | Sends level meters | ● | ● | ● | ● | ● | ○ | ○ | ● | ○ |
 | Meters follow the mix | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Saves and loads scenes or snapshots | ● | ◐ | ○ | ◐ | ○ | ○ | ○ | ○ | ○ |
+| Saves and loads scenes or snapshots | ● | ◐ | ○ | ◐ | ◐ | ○ | ○ | ○ | ○ |
 | Remembers its state after a restart | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Passes real sound | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **60%** | **50%** | **35%** | **45%** | **30%** | **25%** | **20%** | **30%** | **10%** |
+| **Total** | **60%** | **50%** | **35%** | **45%** | **40%** | **25%** | **20%** | **30%** | **10%** |
 
 - **[x32-emulator](https://github.com/nanocodium/x32-emulator)** (nanocodium) runs the desk's own firmware, so it does what the firmware does. You need Behringer's firmware file. 100% means everything in this list, not every part of the hardware.
 - **[tabula](https://github.com/yoda-jm/tabula)** (yoda-jm): X32 and M32. It keeps scenes in a folder. We didn't read that it keeps the mix itself. Its meters follow gate, compressor, faders, mutes, DCAs and sends, but not pan and EQ.
@@ -123,5 +123,5 @@ Ours start with `fake-`. They are made for our tests, so they are small on purpo
 - **[xair-simulator](https://github.com/placidorevilla/xair-simulator)** (placidorevilla): X Air and M Air, measured on a real XR18. Meters are sent but don't follow the mix.
 - **fake-yamaha**: DM, CL, QL and TF. It can load a scene but not save one.
 - **fake-wing** reports what someone changes at the desk, but not what another program changes. It loads scenes that a test has put in, but can't save one.
-- **fake-quold** takes one program at a time, as the desk does, so nobody else is there to be told.
+- **fake-quold** takes one program at a time, as the desk does, so nobody else is there to be told. **fake-quoldside** keeps what is in each effect unit with its settings, and stores, names and clears scenes, but nothing in it changes when a scene is loaded.
 - **fake-digico** changes in silence, because the real one is reported to do so too.

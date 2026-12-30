@@ -97,11 +97,11 @@ Search the network finds an SQ, a CQ and the older Qu, if they answer the way ot
 - **dLive**: needs firmware 2.0 or later, and the address of the MixRack, not of the surface. It has no pan here. Buses that aren't set up on the desk stay grey.
 - **SQ**: names, input sources, local outputs (from 13 on only to look at), preamps with 48 V, both EQs, gate, compressor, low cut, delay, inserts, DCA and mute group members, solo, meters, colours, scene names, linked inputs (only to look at), talkback and signal generator setup and the controls of 18 kinds of effects use a connection that Allen & Heath doesn't document. Open-source projects worked it out on real SQ-5 desks, and some of it comes from watching what another app sends. The numbers of 15 of the effects only come from the desk's firmware, and some of their choices only show as 1, 2, 3. Loading effects, the settings of direct outs (they can be sent to an output), all other outputs, what an insert goes to, the talk key and scenes above 256 (except loading them) stay at the desk. Saving, renaming and deleting scenes hasn't been tried on a real desk, so back up your show first. It takes one of the few SQ-MixPad places on the desk, and a firmware update can break it. The mix doesn't depend on it.
 - **SQ, SQ+ and Qu-5, 6 and 7**: levels appear once OpenFOH has worked out the desk's fader law from them, so some faders must be up. Don't change that law during a show. The SQ needs firmware 1.5 or later, the CQ 1.2. The SQ+ RackUltra effects can't be controlled.
-- **Qu-16, 24, 32, Pac and SB**: need firmware 1.9 or later. The desk takes one such connection at a time, so close A&H MIDI Control.
+- **Qu-16, 24, 32, Pac and SB**: need firmware 1.9 or later. The desk takes one such connection at a time, so close A&H MIDI Control. Linked inputs, scene names and storing scenes, the ducker, the effects with the maker's presets and their settings, and the USB recorder use the connection that Qu-Pad uses, which Allen & Heath doesn't document. Another project measured it on one Qu-SB. Qu-Pad can run next to it, except for the recorder: to follow that, OpenFOH has to say it is a Qu-Pad, which can push a tablet off the desk, so the page asks first. It records and stops, and doesn't play back. Try the multitrack with the speakers off, in case it plays instead.
 - **CQ**: everything but the mix, from names and preamps to EQ and meters, takes the one place that the mixer has for CQ-MixPad. Whoever connects first keeps it, so close CQ-MixPad first. Without that place the mix still works.
 - **DiGiCo**: the least certain of all. The desk must first be told about this computer; the steps are in the menu. OpenFOH takes the place of the iPad app. A change made at the desk can take several seconds to show. Not for the S21 and S31.
 - **DM7**: tap **Solo to cue B**, and the Solo buttons press cue B instead of cue A. Clear solo clears both.
-- **DM5 and DM7**: mic gains appear once at least one of them isn't at 0 dB, because only that shows which unit the desk counts in.
+- **DM5 and DM7**: mic gains appear once at least one of them isn't at 0 dB, because only that shows which unit the desk counts in. Which sends are before the fader rests on the name of that setting in Yamaha's DM Editor, so listen before you rely on it for a singer's monitor.
 
 The Avantis and GLD are left out because they don't tell other programs where their faders are, and for the Midas HD nothing is published.
 
@@ -155,6 +155,8 @@ On any other desk, with the PA muted and nothing plugged into the preamps you tr
 - WING: the meters and gain reduction next to the desk's own. Load a scene of a spare show by its number, the first one too. Then one gate, EQ and compressor of another model: does every control show a value? Put a channel that has tags of its own in a DCA and a mute group, and compare the spectrum with the desk's. Record and play a minute on a spare stick and card.
 - WING and the older Qu: change a channel's source at the desk, then check that its mic gain here moves the new socket.
 - Yamaha: move one side of a linked pair, and compare the other.
+- DM5, DM7, DM3 and TF: set one send to before the fader, pull the channel's fader down, and listen whether the send still plays.
+- Older Qu: store and name a scene in a spare place, after a backup of the show. Link two inputs. Load an effect preset and compare its settings with the desk. The recorder last, with a stick you can lose.
 
 ## Build and test
 
