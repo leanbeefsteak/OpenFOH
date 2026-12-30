@@ -88,7 +88,7 @@ Sources, and how each fact is graded:
 | **P1** | [markoboskoauroville/cq_mixpad_protocol](https://github.com/markoboskoauroville/cq_mixpad_protocol): recorded between CQ-MixPad and a real CQ-12T, each value put back afterwards and the whole state compared. Its "Calibrated scales" replace earlier formulas in the same file | MIT |
 | **P2** | [jskeet/DemoCode, DigiMixer.CqSeries](https://github.com/jskeet/DemoCode/tree/main/DigiMixer): a mixer app used on a real CQ-20B | Apache 2.0 |
 | **P3** | [markoboskoauroville/CQ_MIXPAD_MANTRA](https://github.com/markoboskoauroville/CQ_MIXPAD_MANTRA): an app by the author of P1 for the same CQ-12T. Only facts were taken from it | None |
-| **2** | Watching what Mixing Station sends to a pretend desk, and what it shows for it. Not checked on a real CQ | – |
+| **2** | Watching what another remote app sends to a pretend desk, and what it shows for it. Not checked on a real CQ | – |
 | **FW** | As above. It agrees with P1 about the numbers of strips and parts, and has the same ones for all three models | – |
 
 P1, P2 and P3 are proven on the desk of their author. OpenFOH only sends messages that are in P1 or P2. A place in the state that only **2** gives is read, but it is a doubt.
@@ -112,7 +112,7 @@ Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the c
 | `7F 03`, empty | `7F 04`: the whole state, 42824 bytes on a CQ-12T |
 
 - While connected: the first message again every 2 seconds, and `7F 05`, empty, by UDP to the mixer's port, also every 2 seconds (P1: every 2 and 2.5). We also ask for the version every second, which P2 uses to see if the mixer is still there. After 3 seconds without a word we hang up.
-- Mixing Station (**2**) sends `7F 0B` in the third step and gets `7F 0C`, and afterwards sends 8192 bytes of FF. That is how the SQ has it. We follow P1 and P2 and send none of it.
+- That app (**2**) sends `7F 0B` in the third step and gets `7F 0C`, and afterwards sends 8192 bytes of FF. That is how the SQ has it. We follow P1 and P2 and send none of it.
 - The mixer tells what someone changes at the mixer, but **never repeats to an app what that app changed** (P1). So after a move the whole state is read again, and otherwise every 30 seconds, as P3 does.
 - Some `F7` messages have 8 more bytes instead of 7: when the first is 12 and the third 23, and when the first is 13 and the third 16 (P2, hex).
 - It also talks about its recorder all the time (`7F 07` with 55 or 283 bytes, `F7 12 12 0D`). That is skipped.
@@ -154,7 +154,7 @@ P1 tried most of these on input 1 or 4, on USB and on LR, and says that the stri
 - **dB**: 8000 (hex) is 0 and 256 steps are 1 dB (P1).
 - **Hz**: 4 × 2^(n / 4608). **Times**: 2^(n / 1793.44) µs (P1, 15 points of each read on CQ-MixPad's screen).
 - **Ratio**: 0 to 40 in P1's list, from 1:1 to ∞:1. **Width**: 1 to 25 in P1's list, from 1.5 to 1/9 octave. 0 is a shelf.
-- **How far they go** (**2**, and P3 where it has the same): gain 0 to 60 dB, trim ±24 dB, low cut 20 Hz to 2 kHz, gate threshold −72 to +18 dB, depth 0 to 60 dB, attack 0.05 to 300 ms, hold 10 to 5000 ms, release 10 to 1000 ms, EQ ±15 dB and 20 Hz to 20 kHz, compressor threshold −46 to +18 dB, gain 0 to 18 dB, limiter threshold −23.8 to +17.8 dB. For the compressor's attack and release Mixing Station has 0.03 to 300 ms and 20 to 2000 ms, and P3 0.3 to 300 ms and 50 to 2000 ms. We use P3's, which are narrower. P3 also stops the low cut at 400 Hz.
+- **How far they go** (**2**, and P3 where it has the same): gain 0 to 60 dB, trim ±24 dB, low cut 20 Hz to 2 kHz, gate threshold −72 to +18 dB, depth 0 to 60 dB, attack 0.05 to 300 ms, hold 10 to 5000 ms, release 10 to 1000 ms, EQ ±15 dB and 20 Hz to 20 kHz, compressor threshold −46 to +18 dB, gain 0 to 18 dB, limiter threshold −23.8 to +17.8 dB. For the compressor's attack and release that app has 0.03 to 300 ms and 20 to 2000 ms, and P3 0.3 to 300 ms and 50 to 2000 ms. We use P3's, which are narrower. P3 also stops the low cut at 400 Hz.
 - A value outside of this, or one we don't know, is empty and can't be moved, also if it was known before.
 
 ### The state

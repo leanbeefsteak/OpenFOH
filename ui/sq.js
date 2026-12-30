@@ -42,7 +42,7 @@ const desk = (feeds) => {
 };
 
 const list = (values) => values.split(' ').map((x) => (x === '∞' ? Infinity : +x));
-/** By the desk's numbers from 0, as Mixing Station shows them, so rounded. That is why some of the first ones look the same. */
+/** By the desk's numbers from 0, as another remote app shows them, so rounded. That is why some of the first ones look the same. */
 const QS = list('0.4 0.4 0.4 0.4 0.5 0.5 0.5 0.6 0.6 0.6 0.7 0.7 0.8 0.8 0.9 1.0 1.1 1.2 1.4 1.6 1.8 2.2 2.7 3.3 4.2 4.9');
 const RATIOS = list('1 1 1 1.1 1.1 1.1 1.2 1.3 1.3 1.4 1.4 1.5 1.6 1.7 1.8 1.9 2 2.3 2.5 2.7 3 3.3 3.5 3.7 4 4.3 4.5 4.7 5 5.3 5.5 5.7 6 7 8 10 12 16 20 40 ∞');
 const Q = { kind: 'num', step: 1 / 25, to: (v) => QS[Math.round(v * 25)] };

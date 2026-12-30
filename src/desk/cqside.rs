@@ -1,5 +1,5 @@
 //! The second connection of an Allen & Heath CQ, on TCP port 51326, the one that CQ-MixPad uses: names, preamps, low cut, gate, EQ, compressor, LR's limiter, groups, links, meters and the analyser. The mix itself goes over MIDI, in sq.rs and cq.rs.
-//! Allen & Heath publishes nothing about it. The facts come from markoboskoauroville/cq_mixpad_protocol (MIT), measured on a real CQ-12T, from DigiMixer (Apache 2.0), used on a real CQ-20B, and from watching what Mixing Station sends to a pretend desk.
+//! Allen & Heath publishes nothing about it. The facts come from markoboskoauroville/cq_mixpad_protocol (MIT), measured on a real CQ-12T, from DigiMixer (Apache 2.0), used on a real CQ-20B, and from watching what another remote app sends to a pretend desk.
 //! What is certain, what is a guess and what is left out is in docs/desks/cq.md. The pretend desk is test/fake-cqside.mjs. It is a cousin of the SQ's in sqside.rs, with other parts, places and scales.
 
 use super::{

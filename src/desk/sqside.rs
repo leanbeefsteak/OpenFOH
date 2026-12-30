@@ -1,6 +1,6 @@
 //! The second connection of an Allen & Heath SQ, on TCP port 51326: names, sources, preamps, both EQs, gate, compressor, low cut, delay, inserts, groups, solo, whether a send is before the fader, colours, effects, scene names and the desk's audio setup. The mix itself goes over MIDI, in sq.rs.
 //! Allen & Heath publishes nothing about it. The facts come from two projects that measured real SQ-5 desks (both MIT): JosuaDoering/remora and
-//! hrueger/allen-heath-sq-tools, and from watching what Mixing Station sends to a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls, who recorded a real SQ-5 (GPL, so only facts). What is certain, what is a guess and what is left out is in docs/desks/sq.md. The pretend desk is test/fake-sqside.mjs.
+//! hrueger/allen-heath-sq-tools, and from watching what another remote app sends to a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls, who recorded a real SQ-5 (GPL, so only facts). What is certain, what is a guess and what is left out is in docs/desks/sq.md. The pretend desk is test/fake-sqside.mjs.
 
 use super::{SidePlan, Val, db_to_level, level_to_db};
 use serde_json::Value;
@@ -146,7 +146,7 @@ enum Kind {
     Width,
 }
 
-/// Address, the sender that MixPad gives itself for this setting (0xff: what Mixing Station uses for all of them), the part of the desk, the setting's number there, and where it is in a strip's record.
+/// Address, the sender that MixPad gives itself for this setting (0xff: what another remote app uses for all of them), the part of the desk, the setting's number there, and where it is in a strip's record.
 type Setting = (&'static str, u8, u8, u8, usize, Kind);
 const INSERT: &[Setting] = &[("insert/on", 0x38, 0x10, 0x0c, 49, Kind::Not)];
 const INPUT: &[Setting] = &[
@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(number("/ch/01/eq/4/g", 0.5), hex("F7 38 11 16 00 00 00 80")); // 0 dB is 0x8000
         assert_eq!(number("/ch/01/gate/range", 1.0), hex("F7 38 0F 0F 00 00 00 BC")); // 60 dB is 0xBC00
         assert_eq!(number("/ch/01/delay/time", 1.0), hex("F7 38 14 0D 00 00 E0 7F")); // 341 ms is 32736
-        // What Mixing Station 3.3.1 sent to a pretend desk: channel 3 to local 7, channel 1 to SLink 5, a ratio, the high band's type, and a matrix
+        // What another remote app sent to a pretend desk: channel 3 to local 7, channel 1 to SLink 5, a ratio, the high band's type, and a matrix
         assert_eq!(write("/ch/03/config/source", &Val::Int(7)).concat(), hex("F7 FF 0B 0D 06 01 02 20"));
         assert_eq!(write("/ch/01/config/source", &Val::Int(43)).concat(), hex("F7 FF 0B 0D 04 02 00 20"));
         assert_eq!(write("/ch/01/config/source", &Val::Int(263)).concat(), hex("F7 FF 0B 0D 00 13 00 20"));
@@ -917,7 +917,7 @@ mod tests {
         let fed = |bytes| match one(bytes) { Some(Said::Value(a, Val::Int(v))) if a == "/ch/03/config/source" => v, x => panic!("{x:?}") };
         assert_eq!((fed("F7 15 0B 0C 00 00 02 20"), fed("F7 15 0B 0D 28 01 02 20"), fed("F7 15 0B 0D 06 09 02 20")), (0, 264, 264)); // unpatched, and a socket and a kind that we don't list
         assert_eq!((Kind::Detector.read(5), Kind::Detector.out(&Val::Int(2))), (Some(Val::Int(2)), None));
-        // The same from Mixing Station and from recordings of a real SQ-5: SLink socket 12, local socket 2, and strips in groups
+        // The same from another remote app and from recordings of a real SQ-5: SLink socket 12, local socket 2, and strips in groups
         assert_eq!(number("/headamp/050/gain", 0.5), hex("F7 08 0C 0C 0B 02 00 9E"));
         assert_eq!((write("/headamp/002/phantom", &Val::Int(1)).concat(), write("/headamp/002/pad", &Val::Int(0)).concat()), (hex("F7 38 0C 0D 01 01 01 00"), hex("F7 38 0C 0E 01 01 00 00")));
         assert_eq!((write("/ch/28/insert/on", &Val::Int(1)).concat(), write("/ch/28/preamp/invert", &Val::Int(1)).concat()), (hex("F7 38 10 0C 1B 00 00 00"), hex("F7 38 0C 10 1B 00 01 00")));
@@ -997,7 +997,7 @@ mod tests {
         // What a real SQ-5 had: 100 Hz, −30 dB, and an EQ band at 2.5 kHz
         let is = |kind: Kind, n, want: f32| matches!(kind.read(n), Some(Val::Float(v)) if (v - want).abs() < 0.001);
         assert!(is(Kind::Hz(20., 2000.), 0x5396, 0.3492) && is(Kind::Db(-72., 18.), 0x6200, 0.4667) && is(FREQ, 0xa72e, 0.6988));
-        // Times that Mixing Station showed for these numbers, and the hold that the SQ-5 had
+        // Times that another remote app showed for these numbers, and the hold that the SQ-5 had
         for (n, ms) in [(8802, 0.03f32), (12376, 0.119), (21823, 4.6), (25626, 20.), (30841, 150.), (31916, 228.), (35514, 914.)] {
             let Some(Val::Float(v)) = Kind::Ms(0.01, 1000.).read(n) else { panic!() };
             assert!((0.01 * 100_000f32.powf(v) / ms - 1.0).abs() < 0.01, "{n}");

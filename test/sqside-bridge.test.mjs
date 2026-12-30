@@ -70,7 +70,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     // The values that a real SQ-5 had.
     assert.deepEqual([shown('preamp/hpf', at(S.filterFor(S.CH[0]), 'preamp/hpf')), shown('gate/thr', at(S.gateFor(S.CH[0]), 'gate/thr')), shown('gate/range', at(S.gateFor(S.CH[0]), 'gate/range')), shown('gate/hold', at(S.gateFor(S.CH[0]), 'gate/hold')), shown('eq/3/f', S.EQ.f), shown('eq/3/q', S.EQ.q)],
       ['99.8 Hz', '−30.0 dB', '20.0 dB', '150 ms', '2.50 kHz', '1.10']);
-    // The compressor as Mixing Station showed it for the same numbers.
+    // The compressor as another remote app showed it for the same numbers.
     const comp = (a) => { const spec = at(S.compFor(S.CH[0]), `dyn/${a}`); return spec.names?.[page.v[`/ch/01/dyn/${a}`]] ?? shown(`dyn/${a}`, spec); };
     assert.deepEqual(['thr', 'ratio', 'mgain', 'attack', 'release', 'filter/f', 'dry', 'wet'].map(comp), ['−6.0 dB', '3:1', '0.0 dB', '4.60 ms', '184 ms', '49.9 Hz', '−∞ dB', '0.0 dB']);
     assert.deepEqual(['/ch/16/config/source', '/ch/17/config/source'].map((a) => S.inputOf(S.CH[0]).source[0][2].names[page.v[a]]), ['Local 16', 'None']);

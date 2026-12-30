@@ -1,5 +1,5 @@
 // The second connection of a pretend SQ (TCP 51326), next to fake-sq.mjs. Written from what JosuaDoering/remora and hrueger/allen-heath-sq-tools (both MIT) published
-// about real SQ-5 desks, from what Mixing Station sent and showed with a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls about a real SQ-5. The number of outputs and mixes and the levels of the FX sends are from ipavlex/sq-router-control (MIT). Not from src/desk/sqside.rs. Whatever nobody knows is a zero here.
+// about real SQ-5 desks, from what another remote app sent and showed with a pretend desk, and from the notes of yurividal/Allen-Heath-SQ5-Controls about a real SQ-5. The number of outputs and mixes and the levels of the FX sends are from ipavlex/sq-router-control (MIT). Not from src/desk/sqside.rs. Whatever nobody knows is a zero here.
 import dgram from 'node:dgram';
 import net from 'node:net';
 
