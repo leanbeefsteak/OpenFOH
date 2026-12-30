@@ -273,6 +273,30 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 - **Two readings of kind 07.** Y, whom we follow, heard a known sound and has LR after the 12 auxes, then the matrices. P, who doesn't use 07, writes that the four FX sends come after the 12 mixes, and then LR. If he is right, our LR meter shows FX send 1 and our matrix meters FX sends 2 to 4. Neither has published a recording, so this is open.
 - P takes 32768 for the highest level and not the normal one. Then all our meters would be 18 dB too low.
 
+### Seen from SQ MixPad 1.6.1 with a pretend desk
+
+On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same computer, and every message it sent was written down. This shows what the maker's app sends. It doesn't show what a real desk does with it, so nothing here is used by OpenFOH unless another row above says so. The first byte after `F7` is left out: it changed from message to message.
+
+| Done in the app | Sent |
+|---|---|
+| Group 1 left to local output A, then group 1 right to B | `0B 0D 48 0F 20 1A`, `0B 0D 48 10 21 1A`. So A and B are outputs 20 and 21 (hex), and 0F and 10 are the left and right side of a stereo mix |
+| Group 2 left to AES L, right to AES R | `0B 0D 49 0F 28 1A`, `0B 0D 49 10 29 1A` |
+| Taking aux 1 off output 1, and aux 2 off output 2 | `0B 0C 58 00 00 1A`, `0B 0C 59 00 01 1A`: part 0B, setting 0C, the mix, 0, the output, 1A. This is how an output is set to nothing |
+| Group 1 left to the first SLink, USB and I/O Port output | `0B 0D 48 0F 00` and then `1C`, `1D`, `1E` |
+| Group 1 left to the first output for personal mixers (ME) | `0B 0D 48 0F 14 1B` |
+| Input 1's direct out to local output 3 | `0B 0D 00 0F 02 1A` |
+| The left return of effect 1 to local output 4 | `0B 0D 00 16 03 1A` |
+| PAFL left, Listen left, Listen mono and Talkback to a local output | `0B 0D`, then 00, 04, 05 or 01, then `11`, the output and `1A` |
+| Tie line: local socket 1 straight to local output 10 | `0B 0D 00 01 09 1A` |
+| Insert of input 1: send to local output 3, return from local socket 4, Apply | A long message: `10 0D`, then 20 bytes: `00 00 00 00`, `02 00 1A 00`, `00 00 00 00`, `03 00 01 00`, `00 00 00 00` |
+| Unassign that insert | `10 0D` and 20 bytes that are all 0 but the 18th, which is 1 |
+| Where direct outs are taken, for the whole desk | `07 13 n 00 00 00`: 4 after the EQ, 5 after the compressor, 6 after the delay |
+| What direct outs follow | `07 n v 00 00 00` with v 1 or 0: n is 14 for mutes, 15 for faders, 16 for DCA mutes, 17 for DCA faders, 18 for mute groups. H's numbers above are 6 lower, perhaps from other firmware |
+| The level of input 1's direct out | `07 19 00 00` and the level in 2 bytes, as for a fader |
+| Sel Follow PAFL, LR to PAFL, PAFL Follow Mix, Output AFL, Input AFL, Input Override Mix | `15 n v 00 00 00` with n 0F, 10, 11, 12, 13, 14 |
+| Inputs 1 and 2 as a stereo pair (Mixer Config, Apply) | `01 0D 01 00 F0 00`: 4 bytes with one bit for each pair, low byte first. Pairs 41/42 to 47/48 were already stereo |
+| Recalling a factory effect | See "Loading an effect" above |
+
 ### Left out, for a real desk to settle
 
 | What | Why |
