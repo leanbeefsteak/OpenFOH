@@ -1,6 +1,6 @@
 // Allen & Heath Qu-16, Qu-24, Qu-32, Qu-Pac and Qu-SB with firmware 1.9 or later. Not the Qu-5, 6 and 7. Not yet tried on a real desk.
 // Sources and what is still a guess: docs/desks/quold.md. The other half is src/desk/quold.rs, and the pretend mixer is test/fake-quold.mjs.
-import { lin, log, nn, pick, range, toggle } from './specs.js';
+import { lin, log, nn, pan, pick, range, toggle } from './specs.js';
 import { THIRDS } from './effects.js';
 
 const made = {};
@@ -27,6 +27,7 @@ const COMP = [
   ['dyn/knee', 'Knee', pick('Hard', 'Soft')], ['dyn/mgain', 'Make-up gain', fine(lin(0, 18, 'dB'))],
   ['dyn/attack', 'Attack', fine(log(0.3, 300, 'ms'))], ['dyn/release', 'Release', fine(log(100, 2000, 'ms'))],
 ];
+const BALANCE = [['Balance', [['mix/bal', 'Balance', pan]]]];
 const INSERT = [['insert/on', 'Insert', toggle()]], TAP = pick('Post fader', 'Pre fader');
 const LOCALGAIN = ['Mic gain', fine(lin(-5, 60, 'dB'))], RACKGAIN = ['dSNAKE gain', fine(lin(5, 60, 'dB'))];
 const SOURCE = [['config/usb', 'Plays from', pick('Preamp', 'USB')], ['config/rack', 'Preamp', pick('This mixer', 'dSNAKE')]], POLARITY = ['preamp/invert', 'Polarity', toggle('Reversed', 'Normal')];
@@ -63,7 +64,9 @@ function tablesFor(model) {
     trimOf: (n) => ({ [-2]: USBTRIM, [-3]: STEREOTRIM })[n], sourceAt: (s) => (input(s) ? ['config/usb'] : []),
     sourceName: (s, n) => (n > 40 ? `dSNAKE ${n - 40}` : n > 0 ? `Local ${n}` : { [-2]: 'USB', [-3]: s.short }[n] ?? '–'),
 
-    filterFor: (s) => (input(s) ? INPUTFILTER : output(s) ? OUTDELAY : []), gateFor: (s) => (input(s) ? GATE : []), compFor: (s) => (input(s) || output(s) ? COMP : []), insertFor: (s) => (input(s) || output(s) ? INSERT : []),
+    filterFor: (s) => (input(s) || returned(s) ? INPUTFILTER : output(s) ? OUTDELAY : []), gateFor: (s) => (input(s) ? GATE : []), compFor: (s) => (input(s) || output(s) ? COMP : []), insertFor: (s) => (input(s) || output(s) ? INSERT : []),
+    // Not the pan of a strip: a group has that too, for its way to main LR.
+    extrasFor: (s) => (output(s) && !(s.type === 'bus' && s.n < 5) ? BALANCE : []),
     INSERTNOTE: 'What it goes to is chosen on the desk.', RATIOS,
     // The type isn't called mode, because the drawing would take every type but the first for an expander.
     DYN_GROUPS: { gate: [['Gate', ['on']], ['Level', ['thr', 'range']], ['Time', ['attack', 'hold', 'release']]], dyn: [['Compressor', ['on', 'type']], ['Level', ['thr', 'ratio', 'mgain', 'knee']], ['Time', ['attack', 'release']]] },
@@ -89,7 +92,7 @@ function tablesFor(model) {
       if (part === 'geq') return last === 'on' ? 0 : 0.5;
       if (part === 'delay' || part === 'insert') return 0;
       return {
-        name: '', amp: kind === 'st' ? -3 : +id > (/Pac|SB/i.test(model) ? 16 : 32) ? -1 : +id, fader: source && kind !== 'grp' ? 0 : 0.75, on: +(part === 'mix' || part === 'eq' || kind === 'dca'), st: 1, pan: 0.5, trim: 0.5, usbtrim: 0.5,
+        name: '', amp: kind === 'st' ? -3 : +id > (/Pac|SB/i.test(model) ? 16 : 32) ? -1 : +id, fader: source && kind !== 'grp' ? 0 : 0.75, on: +(part === 'mix' || part === 'eq' || kind === 'dca'), st: 1, pan: 0.5, bal: 0.5, trim: 0.5, usbtrim: 0.5,
         hpf: FILTER[1][2].from(80), thr: part === 'gate' ? GATE[1][2].from(-50) : COMP[2][2].from(0), range: 0.5, attack: 0.5, hold: 0.5, release: 0.5, ratio: 10,
       }[last] ?? 0;
     },

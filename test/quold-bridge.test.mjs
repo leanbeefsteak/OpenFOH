@@ -245,11 +245,13 @@ test('OpenFOH and an older Qu stay in step', { timeout: 180000 }, async (t) => {
     const before = structuredClone(small.desk);
     S.use('quold', 'Qu-16');
     list = watch();
+    small.desk['PAFL Ip2'] = before['PAFL Ip2'] = 1;
     pick(SMALL);
     await until(() => page.status.ip === SMALL && page.status.model === 'Qu-16', 'the other desk');
     await ready();
     assert.deepEqual([small.heard, small.strays, small.asked, small.desk], [[], [], 1, before]);
     assert.equal(desk.busy, false);
+    assert.deepEqual(pages.map((p) => S.ALL.filter((s) => p.v[`/-stat/solosw/${S.nn(s.solo)}`] !== 0).map((s) => s.base)), [['/ch/02'], ['/ch/02']]); // known at once, all of them
     page.log = [];
     for (let k = 0; k <= 20; k++) { page.press(FADER, k / 20); await sleep(15); }
     await sleep(700);

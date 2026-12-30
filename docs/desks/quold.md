@@ -18,7 +18,8 @@ A and C each had one model. That the other models do the same is a **guess**, bu
 
 ## Connection
 
-- MIDI messages over TCP, port 51325. The document names no way to search for the desk. There is one: it answers a broadcast of the text `QU Find` on UDP port 51320 (**measured**, A). OpenFOH doesn't use it yet.
+- MIDI messages over TCP, port 51325. The document names no way to search for the desk. There is one: it answers a broadcast of the text `QU Find` on UDP port 51320 (**measured**, A). The answer is a name, `Qu-16` with C.
+  The SQ and the CQ listen on the same port, each for a word of its own, and also answer with a name: `SQ Find` gets `SQ-5` ([Remora](https://github.com/JosuaDoering/remora), MIT), `CQ Find` gets `CQ12T_2225` ([cq_mixpad_protocol](https://github.com/markoboskoauroville/cq_mixpad_protocol), MIT), both **measured**. That a desk stays silent on another one's word, and what a Qu-5, 6 or 7 does with `QU Find`, is **unknown**. So the name in the answer has to decide which desk it is, and not the word or the port. OpenFOH doesn't use any of it yet.
 - **The desk allows one network MIDI connection at a time.** A&H MIDI Control or another program that holds it keeps OpenFOH out. Qu-Pad has a connection of its own and can run alongside (**measured**, A).
 - The document says that a connection needs A&H MIDI Control or a BomeBox. Any other program can too (**measured**, A). C got no answer from a Qu-16, but asked in the language of the Qu-5, 6 and 7.
 - Active Sense (`FE`): the desk sends one on connecting and then about every 300 ms when it has nothing else to say. If it has ever received one, it closes the connection after 12 seconds without data.
@@ -50,7 +51,7 @@ The header is the one of the state messages, with the MIDI channel at its end.
 - The desk sends a setting when someone changes it.
 - **Guess:** the state also holds the mutes, although they are notes and the document only speaks of NRPN messages. If it doesn't, mute buttons stay grey until each mute has been used once at the desk.
 - **Guess:** the desk doesn't repeat our own changes to us. OpenFOH works either way. Solos it does repeat (**measured**, A).
-- **Solos:** the state only names the ones that are on (**measured**, A). So a Solo button stays grey here until that solo has been used once. When a solo switches another one off, the desk says so.
+- **Solos:** the state only names the ones that are on (**measured**, A). So after End Sync, and not before, every solo that wasn't named counts as off. When a solo switches another one off, the desk says so.
 - **A stereo link** is never told. When someone links two inputs, the desk sends its whole state again, but the same one for linked and unlinked (**measured**, A).
 - **Unknown:** whether a changed name or a mute by a mute group or DCA is reported.
 - A channel's own mute and a mute by a group or DCA are two things: the desk's Mute key flashes briefly for only a group or DCA, and long when its own is on as well ([Qu-32 manual](https://www.manualsdir.com/manuals/645605/allenheath-qu-32.html?page=33)). So the page writes `DCA 1` or `Group 2` on the Mute button of a channel that is open itself, worked out from the groups it is in.
@@ -118,6 +119,7 @@ The header is the one of the state messages, with the MIDI channel at its end.
 | | 64 knee, 65 ratio | 07 | 0 hard, 1 soft; 17 steps from 1:1 to ∞ (**measured**, below) | `dyn/knee`, `dyn/ratio` |
 | | 66 threshold, 67 gain, 68 in | 07, 07, 00 | even −46 to +18 dB, 0 to 18 dB; 0, 1 | `dyn/thr`, `dyn/mgain`, `dyn/on` |
 | Delay | 6C, in 6D | 07, 00 | even: inputs 00–40 is 0 to 85 ms, the others 00–7F is 0 to 170 ms | `delay/time`, `delay/on` |
+| Balance | 56 | 00, in the state 07 | 00 left, 25 centre, 4A right (**measured**, not in the document) | `mix/bal` |
 | Group mode | 5E | 00 | 0 group, 1 mix, only told | `config/mode` |
 
 Targets (VX): mix 00–06, LR 07, group 08–0B, matrix 0C and 0D, FX send 10–13.
@@ -138,9 +140,11 @@ Targets (VX): mix 00–06, LR 07, group 08–0B, matrix 0C and 0D, FX send 10–
 - **The middle of the graphic EQ** is 40 (**measured**, A). The desk keeps it as +0.09 dB.
 - **VX** of the EQ, gate, compressor and delay settings is 07 in the document. A sends 00 and the desk takes that as well, so it seems to ignore it. We do what the document says.
 - **Assign to LR** has an ID of its own (18), but 55 with VX 07 is listed as "LR" too. We send 18 and understand both.
+- **Balance** is reported by a real Qu-SB for the stereo mixes, LR, groups and matrices, and A changed the one of mix 5–6. On the others only reading it is measured.
+- **HPF and delay of FX returns:** a real Qu-SB reports both (**measured**, A). That the delay ends at 85 ms there, as on inputs, is a **guess**, but a step is the same 1.33 ms on every strip. A desk that doesn't report them shows them grey.
 - **DCA assign:** the document says "Mute Grp" in that place as well. Taken as a slip.
 - **A group** has levels, pans and taps to it only in mix mode. In group mode it only has assigns, and the rest stays grey. When someone changes the mode, everything is read again.
-- **Which strips have what** is only told in broad terms. The page offers: gate and HPF on inputs; EQ also on FX returns (**guess**, because their meters have "Pre PEQ" and "Post PEQ"); EQ, compressor, delay and insert on inputs, mixes, LR, groups and matrices; graphic EQ on the same without inputs; sends from inputs to mixes, groups and FX, from FX returns to mixes and groups, and from mixes, groups and LR to matrices (**guess**). Whatever the desk doesn't report stays grey and can't be moved. A real Qu-SB also reports an HPF and a delay for FX returns, and a balance (ID 56, 00 left, 25 centre, 4A right) for stereo mixes, groups, LR and matrices (**measured**, A). The page doesn't offer those yet.
+- **Which strips have what** is only told in broad terms. The page offers: gate and HPF on inputs; EQ also on FX returns (**guess**, because their meters have "Pre PEQ" and "Post PEQ"); EQ, compressor, delay and insert on inputs, mixes, LR, groups and matrices; graphic EQ on the same without inputs; sends from inputs to mixes, groups and FX, from FX returns to mixes and groups, and from mixes, groups and LR to matrices (**guess**). Whatever the desk doesn't report stays grey and can't be moved.
 
 ## Preamps and 48 V
 

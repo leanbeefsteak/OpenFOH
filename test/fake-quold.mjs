@@ -44,6 +44,8 @@ export function settingsOf(model) {
   for (const s of sts) put(s, [['Stereo Trim', 0x54]]);
   for (const s of rets) for (const t of [...MIXES, ...grps]) send(s, t);
   for (const s of [...ips, ...sts, ...rets, ...mains]) put(s, PEQ);
+  for (const s of rets) put(s, [...HPF, ...DELAY(0x40)]);
+  for (const s of mains) if (s === 'LR' || s.includes('-')) put(s, [['Balance', 0x56, 0, 0x4a]]);
   for (const s of [...ips, ...sts, ...mains]) put(s, [...COMP, ...INSERT]);
   for (const s of mains) put(s, [...GEQ, ...DELAY(127)]);
   for (const s of [...MIXES, ...grps, 'LR']) for (const t of mtxs) send(s, t);
@@ -79,7 +81,7 @@ export function fakeQu({ host = '127.0.0.1', port = 51325, model = 'Qu-32', chan
   const settings = settingsOf(model), keyOf = new Map(), desk = {}, rack = {}, names = {}, meters = metersOf(model), levels = {};
   for (const [key, s] of settings) {
     keyOf.set(s.note ? `note ${s.ch}` : `${s.ch} ${s.id} ${s.group ?? s.vx}`, key);
-    desk[key] = /Assign|PEQ In/.test(key) && !/Grp Assign/.test(key) ? 1 : /^Pan/.test(key) ? 0x25 : /Gain|Trim|^GEQ \d/.test(key) && !/Local|Comp/.test(key) ? 0x40 : /Freq|Width|Attack|Release|Hold/.test(key) ? 0x30 : 0;
+    desk[key] = /Assign|PEQ In/.test(key) && !/Grp Assign/.test(key) ? 1 : /^(Pan|Balance)/.test(key) ? 0x25 : /Gain|Trim|^GEQ \d/.test(key) && !/Local|Comp/.test(key) ? 0x40 : /Freq|Width|Attack|Release|Hold/.test(key) ? 0x30 : 0;
   }
   for (let i = 1; i <= 40; i++) for (const k of Object.keys(RACK)) rack[`${k} ${i}`] = 0;
   for (const key of settings.keys()) if (/^dSNAKE Patch Ip/.test(key)) desk[key] = +key.match(/\d+$/)[0] - 1;
@@ -107,8 +109,9 @@ export function fakeQu({ host = '127.0.0.1', port = 51325, model = 'Qu-32', chan
   const rackMessage = (s, what) => { const socket = desk[`dSNAKE Patch ${s}`]; return nrpn(chOf(s), RACK[what].id, rack[`${what} ${socket + 1}`], socket); };
   /** In group mode a group has nothing but assigns. */
   const exists = (key) => { const { to, id } = settings.get(key); return !to?.startsWith('Grp') || id === 0x55 || desk[`Group Mode ${to}`] === 1; };
+  /** Everything, but of the solos only the ones that are on. */
   function state() {
-    const all = [...settings].filter(([key, s]) => exists(key) && (mutes || !s.note)).sort(([, a], [, b]) => a.ch - b.ch || (a.id ?? 0) - (b.id ?? 0));
+    const all = [...settings].filter(([key, s]) => exists(key) && (mutes || !s.note) && (s.id !== 0x51 || desk[key])).sort(([, a], [, b]) => a.ch - b.ch || (a.id ?? 0) - (b.id ?? 0));
     const out = [...header(), 0x11, box, 1, 9, 0xf7];
     for (const [key, s] of all) {
       out.push(...message(key));
@@ -129,7 +132,7 @@ export function fakeQu({ host = '127.0.0.1', port = 51325, model = 'Qu-32', chan
     if (!s || s.told || v > s.max || !exists(key) || (group && vx !== 7) || (/^[LH]F Type/.test(key) && v && v !== s.max) || (/^[LH]F Width/.test(key) && !v)) return me.strays.push([ch, id, va, vx]);
     desk[key] = v;
     me.heard.push([key, v]);
-    if (echo) me.say(message(key));
+    if (echo || id === 0x51) me.say(message(key)); // it repeats a solo in any case
   }
   function system(d) {
     const [c, what, ...rest] = [d[8], d[9], ...d.slice(10, -1)], right = [0xf0, 0, 0, 0x1a, 0x50, 0x11, 1, 0].every((b, i) => d[i] === b);
