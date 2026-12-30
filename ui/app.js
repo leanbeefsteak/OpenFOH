@@ -800,7 +800,7 @@ function feed(s, t, { lvl, on, pan, extra }) {
 /** Some names need two lines at the foot of a narrow strip. Then all get the room, so the faders still line up. */
 const long = (list) => (list.some((s) => s.short.length > 8) ? ' long' : '');
 const sendsPage = (s) => h('div', { class: `strips${long(S.targetsOf(s))}` }, ...S.targetsOf(s).map((t) => {
-  const { level, on, tap, pan, group } = S.sendOf(s, t), taps = tap && control(...tap), el = feed(s, t, { lvl: level, on, extra: taps,
+  const { level, on, tap, pan, group } = S.sendOf(s, t), taps = tap && proven(tap[0]) && control(...tap), el = feed(s, t, { lvl: level, on, extra: taps,
     pan: pan && hslider(pan[0], { ...S.pan, text: (v) => (pan[1] === t.short ? S.pan.text(v) : `${pan[1]}: ${S.pan.text(v)}`) }, `${pan[1]} pan`, 'slim small', true) });
   if (group) { // a switch that only counts while the bus is a subgroup for this strip
     const sub = control(group, `In subgroup ${t.short}`, S.toggle('In', 'Out'));
@@ -1034,6 +1034,7 @@ function chooseEffect(n) {
   document.body.append(box);
   box.showModal();
 }
+const proven = (a) => !S.unproven(a) || (!offline && !!status.unproven);
 /** The same for an entry of the desk's own library, where loading one is unproven. Grouped by the first word of the names. */
 function chooseEntry(n, [at, names]) {
   const groups = new Map(), list = h('div', { class: 'choices' });
@@ -1762,7 +1763,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls were only read in the maker’s own app or firmware. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, and sends before or after the fader on the Yamaha CL and QL. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

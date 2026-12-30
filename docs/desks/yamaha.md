@@ -265,7 +265,7 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 
 | Part | Series | Why not |
 |---|---|---|
-| `PrePost` of every send | CL/QL | The addresses are there, but it isn't said whether 0 or 1 is pre. In FW it is a type of its own, so what holds for the DM3 and TF needn't hold here |
+| `PrePost` of every send | CL/QL | **Unproven**, so OpenFOH only sends it with **Show unproven controls** on (Connect page), and asks each time. The addresses are there in FW (`InCh`, `StInCh` to `ToMix` and `ToMtrx`; `Mix` and `St` to `ToMtrx`), but it isn't said whether 0 or 1 is pre. In FW it is a type of its own, so what holds for the DM3 and TF needn't hold here. OpenFOH takes 1 for before the fader, which is a **guess** |
 | Mic gain and 48 V | TF | FW has `IO:Current/InCh/HAGain`, `IO:Current/InCh/48VOn` and `IO:Current/Dev/48VMasterOn`, but the desk's own list (PT) has no `IO:` line at all, while the DM3's has. They may be for stage boxes. The range of the gain is unknown, and also whether they count channels or sockets, so 48 V could reach the wrong input. What a real TF answers to `get IO:Current/InCh/48VOn 0 0` would tell more |
 | `Dyna1/Threshold`, `Dyna2/Threshold` | CL/QL | A threshold in dB × 10: −720 to 0 for `Dyna1` of inputs, −540 to 0 for the others (PC). A threshold without a switch or a type is no gate or compressor. The page's Gate and Compressor always draw both and a curve, so they would show something the desk hasn't said |
 | `Mix/PanLink`, pans of stereo strips | both | As on the DM. PC marks `PanLink` with `--` |

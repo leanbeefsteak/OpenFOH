@@ -324,8 +324,8 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   const paths = (list) => [...new Set(list.map((k) => k.match(/^(?:MIXER:Current\/)?(\S+)/)[1]))].sort();
   for (const [mixer, ip, name, model, left] of [
     // What each has and we leave alone, or only read.
-    [cl5, CL5, 'Theatre', 'CL5', /PrePost|Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
-    [ql1, QL1, 'FOH desk', 'QL1', /PrePost|Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
+    [cl5, CL5, 'Theatre', 'CL5', /Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
+    [ql1, QL1, 'FOH desk', 'QL1', /Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
     [tf, TF, 'Pub', 'TF-RACK', /PanLink|PanMode|Role|(StInCh|FxRtnCh)\/\w+\/Pan|ToStereo|MuteMaster\/Label/],
   ]) {
     await t.test(`${model}: connecting only reads, and every kind of setting reaches the desk, over its whole range`, async () => {
@@ -337,7 +337,18 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
       page.ask([named]);
       await until(() => page.v[named] === 'Drums', 'the name of the last mute group');
       page.press(named, 'Mine'); // only to look at: `sets` below must stay without it
+      const unproven = model !== 'TF-RACK', tap = '/ch/01/mix/01/pre';
+      if (unproven) { // before or after the fader is unproven here: nothing goes out until the user asked for such controls
+        page.ask([tap]);
+        await until(() => page.v[tap] === 0, 'the tap');
+        page.press(tap, 1);
+        await sleep(500);
+        assert.deepEqual(mixer.sets, []);
+        page.send({ unproven: true });
+        await until(() => page.status.unproven, 'unproven controls');
+      }
       await allTheWay(mixer, ends());
+      if (unproven) page.send({ unproven: false });
       assert.deepEqual(paths(mixer.sets), paths(Object.keys(mixer.desk).filter((k) => !left.test(k))));
       assert.deepEqual([mixer.errors, mixer.clamped], [[], []]); // never asked for a channel or mix that isn't there
     });

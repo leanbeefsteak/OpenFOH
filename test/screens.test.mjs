@@ -228,6 +228,9 @@ test('a CL shows the socket of an input, and only the DM3 and TF let a send chan
     page.tell({ v: { [send]: 1 } });
     return page.main.querySelectorAll('button').filter((b) => b.textContent === 'Before fader').length;
   };
+  // On the CL it is unproven: hidden until the server says the user asked for such controls.
+  const guesses = (on) => { connected('yamaha', 'CL5', () => ({ page: 'Mix', strip: S.CH[0], stage: 'Sends' })); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'CL5', family: 'yamaha', found: [], unproven: on } }); page.go({ ...HOME, page: 'Mix', strip: S.CH[0], stage: 'Sends' }); page.draw(); page.tell({ v: { '/ch/01/mix/01/pre': 1 } }); return page.main.querySelectorAll('button').filter((b) => b.textContent === 'Before?').length; };
+  assert.deepEqual([guesses(false), guesses(true) > 0], [0, true]);
   assert.deepEqual([taps('CL5', '/ch/01/mix/01/pre'), taps('DM7', '/ch/01/mix/01/pre'), taps('DM3', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mix/01/pre'), taps('TF1', '/ch/01/mono/01/pre')], [0, 1, 1, 1, 0]);
 });
 

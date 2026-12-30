@@ -69,6 +69,7 @@ function tablesFor(model) {
       const set = (clql ? { bus: 4, mtx: 5 } : { ch: 1, auxin: 2, fxrtn: 3, bus: 4, mtx: 5, main: 6, mono: 7 })[s.type], i = s.base.split('/')[2] - 1;
       return set && ([1, 4, 5, 7].includes(set) ? [set, i] : [set, i * 2, i * 2 + 1]); // stereo strips have two
     },
+    unproven: (a) => clql && a.endsWith('/pre'),
     hasName: (s) => s.type !== 'fxsend', hasColour: (s) => s.type !== 'fxsend', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Cyan', ...(big ? ['White'] : [])],
     linkedAt: (s) => (!tf && (s.type === 'ch' || (clql && s.type === 'auxin')) ? `${s.base}/link` : undefined), hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
 
@@ -90,7 +91,10 @@ function tablesFor(model) {
       const at = `${s.base}/${{ bus: 'mix', mtx: 'mtx', fxsend: 'fx', mono: 'mono' }[t.type]}/${t.base.split('/')[2]}`;
       // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF, and on the DM5 and DM7 from the name in the DM Editor's list. None of it was seen on a desk. The TF has no such switch to Mono and the matrices.
       const taps = dm3 || big || (tf && ['bus', 'fxsend'].includes(t.type));
-      return { level: `${at}/level`, on: `${at}/on`, tap: taps ? [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] : null, pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
+      // On the CL and QL the switch is only read in the firmware, and which side is which is a guess. So it asks, and only shows with the unproven controls.
+      const doubt = (to) => `Unproven: set this send ${to} the fader? Nobody has seen this work on a CL or QL, and it may do the opposite. Check on the desk.`;
+      const guess = clql && ['bus', 'mtx'].includes(t.type) && [`${at}/pre`, `${t.short} tap, unproven`, toggle('Before?', 'After?'), { confirmOn: doubt('before'), confirmOff: doubt('after') }];
+      return { level: `${at}/level`, on: `${at}/on`, tap: guess || (taps ? [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] : null), pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
     },
     // The CL, QL and TF don't say what goes to the mains, only the pan, which is on the strip.
     mainsOf: (s) => ((big || dm3) && (input(s) || s.type === 'bus') ? MAINS.map((to, i) => ({ to, level: 'mix/fader', on: `mix/st${i + 1}`, pan: single(s) ? 'mix/pan' : null, lamp: dm3 ? 'ST' : 'AB'[i] })) : null),
