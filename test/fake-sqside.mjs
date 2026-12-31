@@ -15,6 +15,10 @@ const PLACES = {
   'comp key freq': [0x13, 0x2b, 292, 2], 'comp key on': [0x13, 0x2d, 295, 1], 'comp parallel': [0x13, 0x2e, 300, 1], 'comp dry': [0x13, 0x2f, 298, 2], 'comp wet': [0x13, 0x30, 296, 2],
   'insert out': [0x10, 0x0c, 49, 1], 'geq on': [0x12, 0x0c, 241, 1], trim: [0x0c, 0x0f, 324, 2], 'comp rms': [0x13, 0x0d, 301, 1], 'comp key type': [0x13, 0x2c, 294, 1],
   'delay on': [0x14, 0x0c, 306, 1], 'delay time': [0x14, 0x0d, 304, 2],
+  // The dials of the compressor's other types, as SQ MixPad 1.6.1 sent them. Where they are kept is how another remote app shows a real desk's state.
+  'comp out': [0x13, 0x23, 250, 2], 'opto attack': [0x13, 0x14, 268, 1], 'opto recovery': [0x13, 0x15, 269, 1], 'opto burn': [0x13, 0x16, 271, 1], 'opto transient': [0x13, 0x17, 270, 1],
+  'duck threshold': [0x13, 0x1a, 248, 2], 'duck depth': [0x13, 0x1b, 256, 2], 'duck attack': [0x13, 0x18, 244, 2], 'duck release': [0x13, 0x19, 246, 2], 'duck hold': [0x13, 0x1c, 258, 2],
+  'mighty threshold': [0x13, 0x25, 248, 2], 'mighty detector': [0x13, 0x24, 266, 1],
 };
 /** What every strip of a real SQ-5 had. */
 const USUAL = { 'hpf freq': 21394, 'hpf slope': 1, 'gate threshold': 0x6200, 'gate depth': 0x9400, 'gate attack': 12976, 'gate release': 31582, 'gate hold': 30841, 'eq on': 1,
@@ -58,6 +62,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
   state.set([7, 0xa5, 0xa5, 0xa5], 81288);
   state.set([10, 0xa5, 0xa5, 0xa5], 83096);
   state.set([13, 0xa5, 0xa5, 0xa5], 87400);
+  state.set([14, 0xa5, 0xa5, 0xa5], 89900);
   state[36828] = 3;
   for (let i = 0; i < 48; i++) state[STRIP(i) + 308] = 0xff; // not linked
   // Auxes 1 to 10 on the first outputs, then the main mix.
@@ -152,6 +157,20 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     }
     // Loading an entry of the factory library, as SQ MixPad builds it. What a real desk does with it is unknown, so this one only notes it.
     if (!block && part === 4 && number === 0x0f && strip < 8 && modifier === 1) return me.loads.push([strip, low + 256 * high]);
+    // Loading a type of compressor for an input, as SQ MixPad 1.6.1 does: the library's entry, and the type it leaves in the strip. Only three of them were seen.
+    if (part === 4 && number === 0x0c && strip < 48 && modifier === 1 && !high) {
+      const type = { 0x20: 0, 0x21: 1, 0x23: 2, 0x24: 3, 0x25: 4, 0x22: 5, 0x26: 6, 0x27: 7, 0x28: 8 }[low];
+      if (type === undefined) return me.wrong.push(['no such compressor', low]);
+      state[STRIP(strip) + 301] = type;
+      return me.heard.push([strip, 'compressor', type]);
+    }
+    // An input into a place of an automixer: 24 places each, a bit for each place that is taken.
+    if (part === 0x16 && number === 0x0d && strip < 48 && !modifier && low < 48 && !high) {
+      state[89904 + (strip >> 3)] |= 1 << (strip & 7);
+      state[90020 + strip] = low;
+      me.heard.push(['place', strip, low]);
+      return me.tell([0xf7, 0x15, part, number, strip, modifier, low, high], c);
+    }
     const pass = () => me.tell([0xf7, block, part, number, strip, modifier, low, high], c), inline = SETUP[`${block} ${part} ${number}`], n = strip + 256 * modifier;
     // For all direct outs: where they are taken, and one bit for each thing they follow.
     if (block === 0x3a && part === 7 && number >= 0x13 && number <= 0x18 && !modifier && !low && !high) {

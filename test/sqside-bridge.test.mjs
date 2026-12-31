@@ -497,6 +497,28 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     page.press(auto, 0); page.press(tap, 2); page.press(tube, 5);
     await until(() => side.heard.at(-1)[1] === 'tube', 'the three settings');
     assert.deepEqual(side.heard.slice(-3), [['automixer', 1, 1], [89, 'tap', 4], [3, 'tube', 0x15, 5]]); // after the compressor is 4 at the desk
+    // Input 3 into the second place of automixer 2, as SQ MixPad 1.6.1 does. Nobody has seen one taken out, so that is refused.
+    const place = '/config/automix/place/26';
+    page.send({ get: [place] });
+    await until(() => page.v[place] === 0, 'an empty place');
+    page.press(place, 3);
+    await until(() => side.heard.at(-1)[0] === 'place', 'the input in its place');
+    assert.deepEqual(side.heard.at(-1), ['place', 25, 2]);
+    // The compressor of input 7 becomes a ducker: only with the switch, and then its own dials are sent.
+    await asks(false);
+    const type = '/ch/07/dyn/det', depth = '/ch/07/dyn/duck/depth', said = side.heard.length;
+    page.send({ get: [type, depth] });
+    await until(() => page.v[type] === 1, 'the usual compressor');
+    page.press(type, 5); page.press(depth, 1);
+    await sleep(300);
+    assert.equal(side.heard.length, said, 'unproven without the switch');
+    await asks(true);
+    page.press(type, 5); page.press(depth, 1);
+    await until(() => side.heard.at(-1)[1] === 'duck depth', 'the ducker and its depth');
+    assert.deepEqual(side.heard.slice(-2), [[6, 'compressor', 5], [6, 'duck depth', 0x8000]]);
+    page.press(type, 0);
+    await until(() => side.heard.at(-1)[1] === 'compressor', 'the plain compressor again');
+    assert.deepEqual(side.heard.at(-1), [6, 'compressor', 0]);
     // Where the insert of input 5 goes: to output 2 and back from socket 7, and then nowhere.
     const goes = '/ch/05/insert/patch';
     page.send({ get: [goes] });
