@@ -253,7 +253,7 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
   - **Guess:** the desk names a new scene itself. The name from the page follows once the list shows the scene. For a scene that was replaced the list proves nothing: it looks the same as before, and with a new name it would show that name even if the desk saved nothing. So OpenFOH only says that it was sent.
   - Only scenes 1 to 256. The desk's own messages have the rest of a higher number in the byte with 20 or 40 (Y), but nobody has tried to send that.
   - **Unknown:** what happens if the desk is set to ask before scene operations.
-- **What direct outs follow**, for the whole desk (H, not confirmed there): `F7 3A 07 n v 00 00 00`, with n 0D where they are taken, 0E mute, 0F fader, 10 and 11 DCAs, 12 mute groups. Where the state has them is **unknown**, so they aren't on the page.
+- **What direct outs follow**, for the whole desk (H, not confirmed there): `F7 3A 07 n v 00 00 00`, with n 0D where they are taken, 0E mute, 0F fader, 10 and 11 DCAs, 12 mute groups. Those numbers are 6 lower than what SQ MixPad 1.6.1 sends, which OpenFOH follows. The state has them at bytes 83,064 and 83,065, see below.
 - **No Talk button:** T switches talk on and off on a real SQ-6 with `F7 08 0B 10 00 00 v 00`, and says that the desk never tells whether it is on. The desk tells when its key goes down and up, but not whether talk stays on. The page could show "off" with an open microphone.
 - **The talkback's 48 V is left out:** nobody has seen its message.
 
@@ -320,6 +320,24 @@ On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same 
 | Linking strips | The page shows linked inputs, but nobody has seen how to change it |
 
 **SQ+:** nobody has looked at its second connection, so OpenFOH doesn't open it.
+
+### How sure each untried control is
+
+Nobody has tried these on a real desk. **Checked** means two things agree: SQ MixPad 1.6.1 was seen sending the message, and a real desk's saved state (P's SQ-5) has the value where OpenFOH reads it. Those work without the switch. A **guess** has one source only, or can't be read back, and stays behind "Show unproven controls".
+
+| Control | Level | Why |
+|---|---|---|
+| What all direct outs follow and where they are taken | Checked | MixPad sent them, and bytes 83,064 and 83,065 hold them. MixPad was only seen sending 4, 5 and 6 for where they are taken |
+| An input's direct out level | Checked | MixPad sent it for inputs 1 and 3, and it is at 326 of the record |
+| Jacks A and B | Checked | MixPad sent 20 and 21 hex, and those places hold main L and R in P's state |
+| Outputs on SLink, USB and the I/O Port | Checked | MixPad sent the first of each, hrueger has the same last bytes, and the places are in P's state |
+| Outputs for personal mixers | Checked | As above. Another remote app sends `25` as the last byte where MixPad and hrueger have `1B`: OpenFOH follows MixPad |
+| Local outputs 13 to 16, AES | Guess | MixPad sent them, but no state of a desk with those outputs was read |
+| Setting an output to nothing | Guess | MixPad was only seen doing it for an aux on a local output. Kept a guess for all outputs |
+| Where an input's insert goes | Guess | MixPad sent it, but where the state has it isn't known |
+| Loading a factory effect | Guess | The order of the entries is a guess, and the desk doesn't say which one is loaded |
+| Asking the desk for its effect list | Guess | Never seen sent |
+| The automixers, where an aux takes its sound, the tube stage | Guess | Message and place both come from one other remote app |
 
 ### For the first person with a real SQ
 

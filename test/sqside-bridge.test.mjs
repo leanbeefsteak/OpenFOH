@@ -275,12 +275,12 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     side.changeOutput(0, 88, 0x0f);
     await until(() => pages.every((p) => p.v[at(1)] === is('Aux 1 L')), 'the desk’s own change');
     assert.deepEqual([side.heard.length, side.wrong], [before + 6, []]);
-    // An SQ-5 has 12 XLRs, so 13 to 16 stay empty. Its jacks A and B are rows 17 and 18, at places 20 and 21 (hex). Changing those is unproven, so nothing is sent.
+    // An SQ-5 has 12 XLRs, so 13 to 16 stay empty. Its jacks A and B are rows 17 and 18, at places 20 and 21 (hex). Changing outputs 13 to 16 and AES is unproven, so nothing is sent.
     assert.deepEqual(await read([at(17), at(18)]), [0, 0]);
     side.changeOutput(0x20, 26, 0x0f); side.changeOutput(0x21, 26, 0x10);
     await until(() => page.v[at(18)] === is('Ch 28 direct') && page.v[at(17)] === is('Ch 27 direct'), 'two linked inputs, the right one as input 27 with 10');
     page.send({ get: [at(13)] });
-    page.press(at(17), 1); page.press(at(13), 1);
+    page.press(at(19), 1); page.press(at(13), 1); // AES and output 13 are unproven
     await sleep(700);
     assert.deepEqual([side.output(0x20), side.output(12), other.v[at(13)], side.heard.length, side.wrong], [[26, 0x0f], [0, 0], undefined, before + 6, []]);
   });

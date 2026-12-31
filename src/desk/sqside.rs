@@ -479,7 +479,7 @@ fn spot(row: u16) -> (u16, u8, u8) {
 fn row(number: u8, side: u8, xlrs: u8) -> Option<u16> {
     (0..ALL_OUTPUTS).find(|r| spot(*r).1 == number && spot(*r).2 == side && (*r < xlrs.into() || *r >= 16))
 }
-/// Nobody has read or changed the ones after these on a real desk, so they are only shown.
+/// Nobody has read or changed the ones after these on a real desk: see `unproven` for which of them are guesses.
 const CHANGEABLE_OUTPUTS: u16 = 12;
 /// How many XLR outputs this desk has, by the first byte of its version.
 fn outputs_of(model: Option<&u8>) -> u8 {
@@ -656,9 +656,10 @@ pub fn fixed(addr: &str) -> bool {
     matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Library))
 }
 
-/// Only read in SQ MixPad 1.6.1, never seen at work.
+/// A guess: never seen at work, and it has one source only or the page can't show what the desk has. Outputs 13 to 16 and AES, because no state with them was read.
+/// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a real desk's state has where we read it. The direct outs, the jacks A and B (rows 16 and 17) and the outputs on SLink, USB, the I/O Port and for personal mixers.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..))) || ["/config/dirout/", "/config/automix/"].iter().any(|a| addr.starts_with(a)) || ["/dirout/level", "/config/tap"].iter().any(|a| addr.ends_with(a)) || addr.contains("/preamp/tube/")
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..=15 | 18..=19))) || addr.starts_with("/config/automix/") || addr.ends_with("/config/tap") || addr.contains("/preamp/tube/")
 }
 /// The same for one value of a control that is proven otherwise: setting an output to nothing.
 pub fn unproven_value(addr: &str, v: &Val) -> bool {
@@ -1106,7 +1107,7 @@ mod tests {
         // What all direct outs follow, as SQ MixPad 1.6.1 sent it, and where a real SQ-5's state has it.
         let direct = |a: &str, v| write(&format!("/config/dirout/{a}"), &Val::Int(v)).concat();
         assert_eq!((direct("source", 4), direct("source", 6), direct("mute", 0), direct("fader", 1), direct("mutegroup", 1)), (hex("F7 3A 07 13 04 00 00 00"), hex("F7 3A 07 13 06 00 00 00"), hex("F7 3A 07 14 00 00 00 00"), hex("F7 3A 07 15 01 00 00 00"), hex("F7 3A 07 18 01 00 00 00")));
-        assert!(direct("source", 7).is_empty() && unproven("/config/dirout/dcamute") && unproven("/ch/03/dirout/level") && !unproven("/ch/03/preamp/trim"));
+        assert!(direct("source", 7).is_empty() && !unproven("/config/dirout/dcamute") && !unproven("/ch/03/dirout/level") && !unproven("/ch/03/preamp/trim"));
         assert_eq!(write("/ch/03/dirout/level", &Val::Float(db_to_level(-6.0))).concat(), hex("F7 38 07 19 02 00 00 7A"));
         // As another remote app sent them: an automixer off, where aux 1 takes its sound, and the tube stage of input 1.
         let sent = |a: &str, v: Val| write(a, &v).concat();
@@ -1244,9 +1245,9 @@ mod tests {
         assert_eq!([far("/outputs/slink/001/src"), far("/outputs/slink/128/src"), far("/outputs/me/01/src"), far("/outputs/me/40/src"), far("/outputs/usb/01/src"), far("/outputs/usb/32/src"), far("/outputs/io/001/src"), far("/outputs/io/128/src")],
             [[0, 0x1c], [0x7f, 0x1c], [0x14, 0x1b], [0x3b, 0x1b], [0, 0x1d], [0x1f, 0x1d], [0, 0x1e], [0x7f, 0x1e]].map(|x| x.to_vec()));
         assert_eq!(change("/outputs/usb/02/src", &Val::Int(3), &Val::Int(0)).concat(), hex("F7 0B 0B 0C 58 00 01 1D"));
-        assert!(unproven("/outputs/usb/01/src") && unproven("/outputs/io/128/src"));
+        assert!(!unproven("/outputs/usb/01/src") && !unproven("/outputs/io/128/src") && !unproven("/outputs/me/01/src"));
         assert_eq!((message(8, &hex("15 0B 0D 68 10 01 1C"), 12), message(8, &hex("15 0B 0D 68 0F 15 1B"), 12)), (Some(Said::Value("/outputs/slink/002/src".into(), Val::Int(2))), Some(Said::Value("/outputs/me/02/src".into(), Val::Int(1)))));
-        assert!(!unproven("/outputs/local/12/src") && unproven("/outputs/local/13/src") && unproven("/outputs/local/17/src") && !fixed("/outputs/local/13/src"));
+        assert!(!unproven("/outputs/local/12/src") && unproven("/outputs/local/13/src") && unproven("/outputs/local/16/src") && !unproven("/outputs/local/17/src") && !unproven("/outputs/local/18/src") && unproven("/outputs/local/19/src") && unproven("/outputs/local/20/src") && !fixed("/outputs/local/13/src"));
         assert!(unproven_value("/outputs/local/01/src", &Val::Int(0)) && !unproven_value("/outputs/local/01/src", &Val::Int(1)) && !unproven_value("/ch/01/config/source", &Val::Int(0)));
         assert_eq!((change("/outputs/local/01/src", &Val::Int(3), &Val::Int(0)).concat(), change("/outputs/local/02/src", &Val::Int(4), &Val::Int(0)).concat()), (hex("F7 0B 0B 0C 58 00 00 1A"), hex("F7 0B 0B 0C 58 00 01 1A")));
         assert!(change("/outputs/local/01/src", &Val::Int(133), &Val::Int(0)).is_empty() && change("/outputs/local/01/src", &Val::Int(0), &Val::Int(0)).is_empty()); // what feeds it isn't known
