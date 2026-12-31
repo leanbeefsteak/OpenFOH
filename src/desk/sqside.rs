@@ -219,8 +219,8 @@ const EQ: &[Setting] = &[
     ("eq/4/type", 0xff, 0x11, 0x19, 147, Kind::Code(&[0, 7, 10])),
 ];
 const OUTPUT: &[&[Setting]] = &[EQ, COMP, DELAY, INSERT, FEEDS, &[("geq/on", 0x38, 0x12, 0x0c, 241, Kind::Switch)]];
-/// An aux also has where it takes its sound from: after the preamp, the EQ, the compressor or the delay. Unproven, as the tube stage.
-const AUX: &[&[Setting]] = &[EQ, COMP, DELAY, INSERT, FEEDS, &[("geq/on", 0x38, 0x12, 0x0c, 241, Kind::Switch), ("config/tap", 0xff, 0x07, 0x12, 328, Kind::Code(&[0, 1, 2, 3]))]];
+/// An aux also has where it takes its sound from: after the preamp (0), the EQ (2), the compressor (4) or the delay (3), as SQ MixPad 1.6.1 sends them and shows a real desk's state. The same numbers as where solo listens.
+const AUX: &[&[Setting]] = &[EQ, COMP, DELAY, INSERT, FEEDS, &[("geq/on", 0x38, 0x12, 0x0c, 241, Kind::Switch), ("config/tap", 0xff, 0x07, 0x12, 328, Kind::Code(&[0, 2, 4, 3]))]];
 /// Do the talkback and the signal generator go there?
 const FEEDS: &[Setting] = &[("talk", 0x43, 0x0b, 0x0f, 331, Kind::High), ("siggen", 0x44, 0x0b, 0x0e, 330, Kind::Switch)];
 /// Scenes leave this strip alone.
@@ -271,7 +271,7 @@ const ODD: &[(u8, u8, Setting)] = &[
     // The talkback's own socket. Its 48 V is left out: nobody has seen that message.
     (58, 1, ("/config/talk/gain", 0x43, 0x0c, 0x0c, PREAMPS + 58 * 4, Kind::Db(0., 60.))),
     (58, 1, ("/config/talk/pad", 0x43, 0x0c, 0x0e, PREAMPS + 58 * 4 + 3, Kind::Switch)),
-    // The two automixers. The desk counts the other way round: 1 is off. Unproven, as the tube stage.
+    // The two automixers. The desk counts the other way round: 1 is off. SQ MixPad 1.6.1 sends the same, and shows both on for a real desk's state with 0.
     (0, 0, ("/config/automix/1/on", 0xff, 0x16, 0x0c, 90_069, Kind::Not)),
     (1, 0, ("/config/automix/2/on", 0xff, 0x16, 0x0c, 90_070, Kind::Not)),
     (0, 0, ("/config/siggen/type", 0x44, 0x15, 0x1b, 83_071, Kind::Code(&[0, 1, 2, 3]))),
@@ -657,9 +657,9 @@ pub fn fixed(addr: &str) -> bool {
 }
 
 /// A guess: never seen at work, and it has one source only or the page can't show what the desk has. Outputs 13 to 16 and AES, because no state with them was read.
-/// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a real desk's state has where we read it. The direct outs, the jacks A and B (rows 16 and 17) and the outputs on SLink, USB, the I/O Port and for personal mixers.
+/// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a real desk's state has where we read it. The direct outs, the jacks A and B (rows 16 and 17), the outputs on SLink, USB, the I/O Port and for personal mixers, the automixers' switches and where an aux takes its sound.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..=15 | 18..=19))) || addr.starts_with("/config/automix/") || addr.ends_with("/config/tap") || addr.contains("/preamp/tube/")
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..=15 | 18..=19))) || addr.contains("/preamp/tube/")
 }
 /// The same for one value of a control that is proven otherwise: setting an output to nothing.
 pub fn unproven_value(addr: &str, v: &Val) -> bool {
@@ -1112,8 +1112,8 @@ mod tests {
         // As another remote app sent them: an automixer off, where aux 1 takes its sound, and the tube stage of input 1.
         let sent = |a: &str, v: Val| write(a, &v).concat();
         assert_eq!((sent("/config/automix/1/on", Val::Int(0)), sent("/config/automix/2/on", Val::Int(1))), (hex("F7 FF 16 0C 00 00 01 00"), hex("F7 FF 16 0C 01 00 00 00")));
-        assert_eq!((sent("/bus/01/config/tap", Val::Int(0)), sent("/ch/01/preamp/tube/mode", Val::Int(4)), sent("/ch/01/preamp/tube/level", Val::Float(0.75))), (hex("F7 FF 07 12 58 00 00 00"), hex("F7 FF 0D 15 00 00 04 00"), hex("F7 FF 0D 14 00 00 00 83")));
-        assert!(unproven("/config/automix/2/on") && unproven("/bus/03/config/tap") && unproven("/ch/09/preamp/tube/on") && !unproven("/config/mutename/1"));
+        assert_eq!((sent("/bus/01/config/tap", Val::Int(2)), sent("/ch/01/preamp/tube/mode", Val::Int(4)), sent("/ch/01/preamp/tube/level", Val::Float(0.75))), (hex("F7 FF 07 12 58 00 04 00"), hex("F7 FF 0D 15 00 00 04 00"), hex("F7 FF 0D 14 00 00 00 83")));
+        assert!(!unproven("/config/automix/2/on") && !unproven("/bus/03/config/tap") && unproven("/ch/09/preamp/tube/on") && !unproven("/config/mutename/1"));
         // Where an insert goes, as SQ MixPad 1.6.1 sent it for input 5: to output 2 and back from socket 7, and then to nowhere.
         let goes = |v| write("/ch/05/insert/patch", &Val::Int(v)).concat();
         assert_eq!((goes(2 + 16 + 6), goes(1)), (hex("7F 08 17 00 00 00 10 10 0D 04 00 00 00 01 00 1A 00 00 00 00 00 06 00 01 00 00 00 00 00"), hex("7F 08 17 00 00 00 10 10 0D 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00")));

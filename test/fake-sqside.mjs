@@ -160,7 +160,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     }
     // What another remote app sends: an automixer (1 is off), where an aux takes its sound, and an input's tube stage.
     if (part === 0x16 && number === 0x0c && strip < 2 && !modifier && low < 2 && !high) { state[90069 + strip] = low; me.heard.push(['automixer', strip, low]); return pass(); }
-    if (block === 0xff && part === 7 && number === 0x12 && strip >= 88 && strip < 100 && !modifier && low < 4 && !high) { state[STRIP(strip) + 328] = low; me.heard.push([strip, 'tap', low]); return pass(); }
+    if (block === 0xff && part === 7 && number === 0x12 && strip >= 88 && strip < 100 && !modifier && [0, 2, 3, 4].includes(low) && !high) { state[STRIP(strip) + 328] = low; me.heard.push([strip, 'tap', low]); return pass(); }
     if (part === 0x0d && strip < 48 && !modifier && { 0x0c: low < 2 && !high, 0x14: true, 0x15: low < 6 && !high }[number]) {
       if (number === 0x14) state.writeUInt16LE(low + 256 * high, STRIP(strip) + 60); else state[STRIP(strip) + (number === 0x0c ? 81 : 67)] = low;
       me.heard.push([strip, 'tube', number, low + 256 * high]); return pass();

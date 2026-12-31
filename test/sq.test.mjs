@@ -73,7 +73,7 @@ test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline
   assert.ok(Object.values(S.EFFECTS).every(([, controls]) => new Set(controls.map(([n]) => n)).size === controls.length)); // no name twice
   assert.deepEqual([1, 10, 11, 12].map((n) => { const [a, , spec] = S.ROUTING.find((g) => g.title === 'Local outputs').rows[n - 1]; return spec.names[S.start(a)]; }), ['Aux 1 L', 'Aux 10 L', 'Main L', 'Main R']);
   assert.deepEqual(S.ROUTING.find((g) => g.title === 'Local outputs').rows.map(([a]) => S.unproven(a)), Array.from({ length: 20 }, (_, i) => i >= 12 && ![16, 17].includes(i))); // unproven: 13 to 16 and AES. The jacks A and B are checked
-  assert.ok(S.checked('/outputs/local/17/src') && S.checked('/config/dirout/fader') && S.checked('/ch/01/dirout/level') && !S.checked('/outputs/local/13/src') && !S.checked('/ch/01/mix/fader'));
+  assert.ok(S.checked('/outputs/local/17/src') && S.checked('/config/dirout/fader') && S.checked('/ch/01/dirout/level') && S.checked('/config/automix/1/on') && S.checked('/bus/01/config/tap') && !S.unproven('/bus/01/config/tap') && S.unproven('/ch/01/preamp/tube/on') && !S.checked('/outputs/local/13/src') && !S.checked('/ch/01/mix/fader'));
   assert.deepEqual([S.start('/-stat/solosw/01'), S.start('/ch/01/mix/01/pre'), S.start('/ch/01/mix/01/on'), S.SOLOS, S.ALL.filter((s) => s.solo).length], [0, 0, 1, 91, 91]);
   assert.deepEqual([S.geqFor(S.MAIN).length, S.geqFor(ch).length, S.insertFor(ch).length, S.start('/main/st/geq/1k'), S.start('/headamp/001/gain'), S.start('/headamp/001/phantom'), S.start('/ch/01/preamp/trim')], [29, 0, 2, 0.5, 0, 0, 0.5]);
   // Only the desk's mic sockets and SLink have a preamp. The source's place in its list is the number.

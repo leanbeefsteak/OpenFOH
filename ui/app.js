@@ -1787,7 +1787,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls are guesses: they have one source only, or the page can’t show what the desk has. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, setting an output to nothing, changing outputs 13 to 16 and AES, where an input’s insert goes, the automixers, where an aux takes its sound and the tube stage on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, setting an output to nothing, changing outputs 13 to 16 and AES, where an input’s insert goes and the tube stage on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

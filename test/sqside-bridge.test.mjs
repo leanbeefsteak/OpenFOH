@@ -496,7 +496,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => page.v[auto] === 1 && page.v[tap] === 0 && page.v[tube] === 0, 'the three as the desk has them');
     page.press(auto, 0); page.press(tap, 2); page.press(tube, 5);
     await until(() => side.heard.at(-1)[1] === 'tube', 'the three settings');
-    assert.deepEqual(side.heard.slice(-3), [['automixer', 1, 1], [89, 'tap', 2], [3, 'tube', 0x15, 5]]);
+    assert.deepEqual(side.heard.slice(-3), [['automixer', 1, 1], [89, 'tap', 4], [3, 'tube', 0x15, 5]]); // after the compressor is 4 at the desk
     // Where the insert of input 5 goes: to output 2 and back from socket 7, and then nowhere.
     const goes = '/ch/05/insert/patch';
     page.send({ get: [goes] });

@@ -299,6 +299,13 @@ On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same 
 | Additive, Sel Follow PAFL, LR to PAFL, PAFL Follow Mix, Output AFL, Input AFL, Input Override Mix | `15 n v 00 00 00` with n 0E, 0F, 10, 11, 12, 13, 14. The first six are the numbers that the notes about a real SQ-5 have too |
 | Inputs 1 and 2 as a stereo pair (Mixer Config, Apply) | `01 0D 01 00 F0 00`: 4 bytes with one bit for each pair, low byte first. Pairs 41/42 to 47/48 were already stereo |
 | Recalling a factory effect | See "Loading an effect" above |
+| Loading a compressor type from the library (Lib on the Compressor page) | `04 0C`, the input, `01`, and the entry: 23 hex for Opto, 24 for 16T and 27 for Mighty were seen. In the order of MixPad's list that makes 20 Manual Peak, 21 Manual RMS, 22 Ducker, 25 16VU, 26 PeakLimiter76, 28 OptTronik and 29 Bus, which is a **guess** |
+| Loading the Tube Stage preamp model (Lib on the Preamp page) | `04 0C`, the input, `01`, `01` |
+| The dials of the other compressor types | Part `13`, the input, `00`, the value. Opto, 16T and 16VU: `0E` threshold, `0F` ratio, `23` gain. Opto also `14` attack (0 to 2), `16` burn, `17` transient. 16T also `13` knee. Ducker: `1A` threshold, `1B` depth, `18` attack, `1C` hold, `19` release, with dB as 8000 hex + 256 for each. Peak limiter: `21` input, `22` output, `1E` attack, `1F` release, `1D` ratio (4, 3, 2, 1 for 20, 12, 8, 4). Mighty: `25` threshold, `26` release, `23` output, `24` detector. OptTronik: `10` gain and `29` peak reduction (0 to 100), `28` limit. Not seen: Opto's recovery, the peak limiter's ALL, OptTronik's emphasis and output |
+| Automixers: in or out (Utility, AMM) | `16 0C`, the automixer, `00`, 1 for out and 0 for in |
+| Automixers: an input into a place | `16 0D`, the place, `00`, the input. Automixer 2's first place is 18 hex, so each has 24 |
+| Automixers: follow fader, side chain filter | `16 14` with 0 or 1 as the first data byte. `16 12` and `16 13` for the high and low cut, with the value in the first two data bytes |
+| Where an aux takes its sound (Routing, the aux's cog) | `07 12`, the aux, `00`, and 0, 2, 4 or 3: see below |
 
 ### Left out, for a real desk to settle
 
@@ -311,10 +318,10 @@ On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same 
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
 | Saving, renaming and deleting scenes 257 to 300, talk, the talkback's 48 V | See above |
 | Changing the outputs from 13 on | See above |
-| Automix | The two automixers can be turned on and off, as unproven controls under Routing. Another remote app sends `16 0C`, the automixer (0 or 1), `00`, and 1 for off or 0 for on. In P's state bytes 90,069 and 90,070 hold the same: 0 is on. Which channels are in an automixer isn't known |
-| Where an aux takes its sound | An unproven control under Routing: `07 12`, the aux, `00`, and 0 to 3 for after the preamp, EQ, compressor or delay. Byte 328 of the aux's record. Same source |
-| An input's tube stage | Unproven controls on the input's page: part `0D`, with `0C` for on, `14` for the level (-24 to 12 dB) and `15` for the mode (0 to 5: pentode, triode, warm pentode, dual pentode, pentode triode, high drive). In the record: bytes 81, 60 and 67. Its fine dial (`16`, byte 68) is left out. Same source |
-| A compressor's type | Byte 301 of the record, which is also the detector: 0 peak, 1 RMS, 2 Opto, 3 16T, 4 16 VU, 5 Ducker, 6 Peak limiter, 7 Mighty, 8 Opt Tronik, 9 Bus. OpenFOH shows it and can only set the first two. The other types have dials of their own, which aren't built. Same source |
+| Automix | The two automixers can be turned on and off under Routing: checked, not tried on a real desk. SQ MixPad 1.6.1 and another remote app both send `16 0C`, the automixer (0 or 1), `00`, and 1 for off or 0 for on. In P's state bytes 90,069 and 90,070 are 0, and MixPad shows both automixers in. Which channels are in an automixer, following the fader and the side chain filter aren't built: MixPad's messages for them are in the table above, but where the state has them isn't known |
+| Where an aux takes its sound | Under Routing: checked, not tried on a real desk. SQ MixPad 1.6.1 sends `07 12`, the aux, `00`, and 0 for after the preamp, 2 the EQ, 4 the compressor, 3 the delay and automixer: the same numbers as where solo listens. Byte 328 of the aux's record is 2 for aux 1 in P's state, and MixPad shows it after the EQ. Another remote app numbers them 0 to 3, which OpenFOH followed for a day: that was wrong |
+| An input's tube stage | Unproven controls on the input's page: part `0D`, with `0C` for on, `14` for the level (-24 to 12 dB) and `15` for the mode (0 to 5: pentode, triode, warm pentode, dual pentode, pentode triode, high drive). In the record: bytes 81, 60 and 67. Its fine dial (`16`, byte 68) is left out. Source: another remote app only. SQ MixPad 1.6.1 was only seen loading the model: `04 0C`, the input, `01`, `01`. Where the state says that an input has the model isn't known, so MixPad couldn't be made to show its dials |
+| A compressor's type | Byte 301 of the record, which is also the detector: 0 peak, 1 RMS, 2 Opto, 3 16T, 4 16 VU, 5 Ducker, 6 Peak limiter, 7 Mighty, 8 Opt Tronik, 9 Bus. SQ MixPad 1.6.1 was shown P's state with 2 to 9 in inputs 1 to 8 and drew exactly these, but the plain compressor for 9 on an input. OpenFOH shows the type and can only set the first two. Loading another type and the types' own dials aren't built: MixPad's messages are in the table above |
 | A mute group's name | Shown on its key: from byte 42,661 on, 24 bytes for each group. Changing it isn't built. Same source |
 | Where the spectrum listens | Not built, because OpenFOH can't draw the SQ's spectrum. Another remote app sends `34 12 00 FF 02 00` and `34 11 00`, the strip (FF for PAFL), and keeps it near byte 90,682 |
 | Linking strips | The page shows linked inputs, but nobody has seen how to change it |
@@ -337,7 +344,9 @@ Nobody has tried these on a real desk. **Checked** means two things agree: SQ Mi
 | Where an input's insert goes | Guess | MixPad sent it, but where the state has it isn't known |
 | Loading a factory effect | Guess | The order of the entries is a guess, and the desk doesn't say which one is loaded |
 | Asking the desk for its effect list | Guess | Never seen sent |
-| The automixers, where an aux takes its sound, the tube stage | Guess | Message and place both come from one other remote app |
+| The automixers' switches | Checked | MixPad and another remote app send the same, and MixPad shows P's state as OpenFOH reads it |
+| Where an aux takes its sound | Checked | MixPad sent all four, and shows P's state as OpenFOH reads it |
+| An input's tube stage | Guess | The dials' messages and places come from one other remote app. MixPad was only seen loading the model |
 
 ### For the first person with a real SQ
 
