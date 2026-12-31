@@ -752,7 +752,7 @@ function configPage(s) {
   const name = titles.length ? panel(titles[0], S.hasName(s) ? tile(`${b}/config/name`, 'Name', S.text) : null, S.hasColour(s) ? tile(`${b}/config/color`, 'Colour',
     S.pick(S.COLOURNAMES)) : null) : null;
   const from = S.inputOf(s), input = from ? [panel('Source', ...tiles(at, from.source), ampTiles(s))] : [];
-  if (from?.pre.length) input.push(panel('Input', ...tiles(at, from.pre)));
+  if (from?.pre.length) input.push(panel('Input', ...tiles(at, from.pre.filter(([a]) => proven(at + a)))));
   for (const [title, part] of [['Low cut', 'preamp'], ['Delay', 'delay']]) { const list = filterFor(s).filter(([a]) => a.startsWith(part)); if (list.length) input.push(panel(title, ...tiles(at, list))); }
   const groups = S.groupsOf(s), el = h('div', { class: 'panels' }, ...input, name,
     ...S.extrasFor(s).map(([title, all, when]) => {
@@ -1051,7 +1051,7 @@ function filterFor(s) { return S.filterFor(s).filter(([a]) => proven(`${s.base}/
 let doubted = false;
 function doubt(s) {
   const text = S.doubtOf(s);
-  if (!text || !proven(`${s.base}/eq/on`) || !eqBands(s)) return null;
+  if (!text || offline || !status.unproven) return null;
   if (!doubted) { doubted = true; sure(`${text} Go on?`).then((yes) => { if (!yes) { doubted = false; go({ page: 'Mix', strip: null }); } }); }
   return h('p', { class: 'dim', style: 'margin:0;padding:8px 12px' }, text);
 }
@@ -1787,7 +1787,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls were only read in the maker’s own app or firmware. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, setting an output to nothing, changing outputs 13 to 16, the jacks and AES, what direct outs follow and where an input’s insert goes on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack on the SQ, setting an output to nothing, changing outputs 13 to 16, the jacks, AES and the outputs on SLink, USB and the I/O Port, what direct outs follow and their level, and where an input’s insert goes on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

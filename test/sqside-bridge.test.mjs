@@ -61,7 +61,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   });
   await t.test('every setting on the page for it is one that the desk tells', async () => {
     const wanted = S.ALL.flatMap((s) => [...(S.hasName(s) ? ['config/name'] : []), ...(S.inputOf(s)?.source ?? []).map(([a]) => a), ...[...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s)].map(([a]) => a), ...[...(S.inputOf(s)?.pre ?? []), ...S.insertFor(s), ...S.geqFor(s)].map(([a]) => a), ...(S.targetsOf(s) ?? []).filter((x) => S.sendOf(s, x).tap).map((x) => `mix/${S.nn(x.n)}/pre`), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : []), ...(S.eqBands(s) ? ['eq/on'] : []), ...[1, 2, 3, 4].slice(0, S.eqBands(s)).flatMap((i) => S.eqBand(s, i).map(([a]) => `eq/${i}/${a}`))].map((a) => `${s.base}/${a}`));
-    assert.equal(wanted.length, 48 * 51 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 56 * 16 + 8);
+    assert.equal(wanted.length, 48 * 52 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 56 * 16 + 8);
     const setup = [...S.ALL.map((s) => `${s.base}/config/color`), ...S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/\/(mix|to)\//.test(a)), ...[...S.MONITOR, ...S.SOLO, ...S.TALKBACK].map(([a]) => a), S.TEMPO[0], ...Array.from({ length: 8 }, (_, i) => [`/fx/${i + 1}/type`, `/fx/${i + 1}/name`]).flat(), '/-snap/01/name', '/-snap/300/name'].filter((a) => !/local\/1[3-6]\//.test(a)); // an SQ-5 has 12 XLR outputs
     wanted.push(...setup);
     page.send({ get: wanted.filter((a) => !SIDE.includes(a)) }); // those are known, so waiting for them would end before the answer comes
@@ -474,14 +474,22 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     page.press(out(2), 0); page.press(out(17), 1);
     await until(() => `${side.output(1)}` === '0,0' && `${side.output(0x20)}` === '104,15', 'an output with nothing, and jack A with the main mix');
     assert.deepEqual(side.heard.slice(-2), [['output', 1, fed, 0], ['output', 0x20, 104, 0x0f]]);
-    // What direct outs follow: sent, and then "not shown" again, because the desk never tells.
-    const follow = '/config/dirout/fader', taken = '/config/dirout/source';
-    page.send({ get: [follow, taken] });
-    await until(() => page.v[follow] === 0 && page.v[taken] === 0, 'the direct outs, not shown');
-    page.press(follow, 2); page.press(taken, 3);
-    await until(() => side.direct.length === 2, 'both settings');
-    assert.deepEqual(side.direct, [[0x15, 1], [0x13, 6]]);
-    await until(() => page.v[follow] === 0 && page.v[taken] === 0, 'not shown again', 8000);
+    // The other kinds of outputs: the second USB output and the first for personal mixers.
+    const usb = '/outputs/usb/02/src', me = '/outputs/me/01/src';
+    page.send({ get: [usb, me] });
+    await until(() => page.v[usb] === 0 && page.v[me] === 0, 'the other outputs');
+    page.press(usb, 2); page.press(me, 3);
+    await until(() => `${side.output(237)}` === '104,16' && `${side.output(64)}` === '88,15', 'USB 2 with main right, and the first personal mixer output with aux 1');
+    assert.deepEqual(side.wrong, []);
+    // What direct outs follow, and the level of one: sent, and shown as the desk has it.
+    const follow = '/config/dirout/fader', taken = '/config/dirout/source', lvl = '/ch/03/dirout/level';
+    page.send({ get: [follow, taken, lvl] });
+    await until(() => page.v[follow] === 0 && page.v[taken] === 0 && page.v[lvl] !== undefined, 'the direct outs');
+    page.press(follow, 1); page.press(taken, 6); page.press(lvl, 0.6); // -6 dB
+    await until(() => side.direct.length === 2 && side.heard.at(-1)[1] === 'direct out', 'the three settings');
+    assert.deepEqual([side.direct, side.heard.at(-1)], [[[0x15, 1], [0x13, 6]], [2, 'direct out', 0x7a00]]);
+    await sleep(6500); // the whole state was read again
+    assert.deepEqual([page.v[follow], page.v[taken]], [1, 6]);
     // Where the insert of input 5 goes: to output 2 and back from socket 7, and then nowhere.
     const goes = '/ch/05/insert/patch';
     page.send({ get: [goes] });

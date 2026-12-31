@@ -227,7 +227,8 @@ All of this is **reported** by Y from one SQ-5 with firmware 1.6.0, and nothing 
 - **Scenes** count from 0 in the messages and from 1 on the desk (Y). They are still loaded over the first connection. Saving, renaming and deleting go over this one, see below.
 - **Outputs:** they count from 0. Kinds: 0F left (or mono), 10 right, 16 and 17 an FX return's left and right with its number from 0 where the strip is, 11 the monitor (0 and 1 solo, 2 to 4 listen left, right and mono, 5 talkback), and in the state 01 one of the desk's own inputs and 00 nothing. 1A means the desk's own outputs. hrueger has 1B for a personal mixer system, 1C SLink, 1D USB and 1E the I/O Port.
   - The table has 436 places. That the first 12 are the desk's own XLR outputs is Y's **guess**. In the state of P they hold 10 likely feeds and the listening bus, which fits.
-  - An SQ-5 has 12 XLR outputs, an SQ-6 has 14 and an SQ-7 has 16, each with two jacks A and B after them (**confirmed**, S). P had it second hand that the jacks are the next numbers, 13 and 14 on an SQ-5. SQ MixPad 1.6.1 says otherwise: to a pretend SQ-5 and a pretend SQ-7 alike it sent 20 and 21 (hex) for A and B and 28 and 29 for AES left and right, and 0C to 0F for outputs 13 to 16 of the SQ-7 (see "Seen from SQ MixPad 1.6.1" below). OpenFOH follows that. It shows as many XLR outputs as the model has, 12 for a model it doesn't know, and then A, B and AES. **Guess:** the state has them at the same places of the table. Changing anything after output 12 is an unproven control.
+  - An SQ-5 has 12 XLR outputs, an SQ-6 has 14 and an SQ-7 has 16, each with two jacks A and B after them (**confirmed**, S). P had it second hand that the jacks are the next numbers, 13 and 14 on an SQ-5. SQ MixPad 1.6.1 says otherwise: to a pretend SQ-5 and a pretend SQ-7 alike it sent 20 and 21 (hex) for A and B and 28 and 29 for AES left and right, and 0C to 0F for outputs 13 to 16 of the SQ-7 (see "Seen from SQ MixPad 1.6.1" below). OpenFOH follows that. It shows as many XLR outputs as the model has, 12 for a model it doesn't know, and then A, B and AES. The state has them at the same places of the table: in the whole state of P's real SQ-5, places 20 and 21 hold the main mix's left and right side, and another remote app shows that state with the main mix on A and B. Changing anything after output 12 is an unproven control.
+  - **The other kinds of outputs** are in the same table (the state of P, read through another remote app that was given changed copies of it): personal mixers from place 64 (40 of them), SLink from 108 (128), USB from 236 (32), the I/O Port from 284 (128). In a message each kind counts from 0 and has its own last byte (1C SLink, 1D USB, 1E I/O Port), but personal mixers count from 14 hex. For those SQ MixPad sends 1B as the last byte and the other app sends 25. OpenFOH sends MixPad's. All of them are unproven controls, under Routing.
   - **Unknown:** what the desk does with an aux or group that isn't set up on it. The page offers all of them.
   - Sending: hrueger, who calls it done but, unlike other settings, not confirmed, and has no way to read it back. W took it from there and hasn't tried it. P sent 10 to a real SQ-5 for the right one of two linked inputs, and it worked. That it does for the right side of a mix too is a **guess**.
   - **Two linked inputs** share the number of the left one: 0F is the left and 10 the right (**reported**, P). So input 27 with 10 shows as "Ch 28 direct". The desk ignores a message that names the right one itself (P). So picking the direct out of the right one of a pair here does nothing, and the page goes back.
@@ -275,7 +276,7 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 
 ### Seen from SQ MixPad 1.6.1 with a pretend desk
 
-On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same computer, and every message it sent was written down. This shows what the maker's app sends. It doesn't show what a real desk does with it. What OpenFOH sends from this table is an unproven control: taking away what feeds an output, outputs 13 to 16, the jacks and AES, where direct outs are taken and what they follow, and where an input's insert goes. The first byte after `F7` is left out: it changed from message to message.
+On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same computer, and every message it sent was written down. This shows what the maker's app sends. It doesn't show what a real desk does with it. What OpenFOH sends from this table is an unproven control: taking away what feeds an output, outputs 13 to 16, the jacks and AES, where direct outs are taken, what they follow and their level, where an input's insert goes, and the outputs on SLink, USB, the I/O Port and for personal mixers. The first byte after `F7` is left out: it changed from message to message.
 
 | Done in the app | Sent |
 |---|---|
@@ -303,13 +304,13 @@ On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same 
 | What | Why |
 |---|---|
 | Loading an effect | The message and a table of 110 entries are read (A), but not whether the desk counts them the same way |
-| Where direct outs are taken and what they follow | An unproven control, sent as SQ MixPad 1.6.1 does. Where the state has it isn't known, so the page can't show what the desk has: each one says "Not shown", also after it was sent |
-| The level of a direct out | SQ MixPad 1.6.1 shows what to send, but not where the state has it. A fader that can't show where it stands isn't offered |
+| Where direct outs are taken and what they follow | Shown as the desk has it. Changing it is an unproven control, sent as SQ MixPad 1.6.1 does. In the state (P's real SQ-5, read through another remote app with one byte or bit changed at a time): byte 83,064 is where they are taken, 0 to 6 in the order after the preamp, low cut, gate, insert, EQ, compressor, delay. Byte 83,065 has a bit for each thing they follow: 0 faders, 1 mutes, 2 DCA faders, 3 DCA mutes, 4 mute groups |
+| The level of a direct out | The same: 2 bytes at 326 of an input's record, as a fader. The message is `07 19`, the input, `00` and the level |
 | Where an insert goes | For inputs an unproven control, sent as SQ MixPad 1.6.1 does: one of the first 12 outputs to send to, with one of the first 16 sockets to return from, or nowhere. The page can't show where it goes now. For mixes the message wasn't seen |
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
 | Saving, renaming and deleting scenes 257 to 300, talk, the talkback's 48 V | See above |
 | Changing the outputs from 13 on | See above |
-| Outputs on SLink, USB and the I/O Port | See above |
+| Automix | Another remote app sends `16 0C`, the automixer (0 or 1), `00`, and 1 or 0 for its switch, and reads something at bytes 90,068 and 90,070 of the state. What the values mean wasn't settled, so it isn't built |
 | Linking strips | The page shows linked inputs, but nobody has seen how to change it |
 
 **SQ+:** nobody has looked at its second connection, so OpenFOH doesn't open it.

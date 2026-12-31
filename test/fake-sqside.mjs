@@ -152,8 +152,13 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     }
     // Loading an entry of the factory library, as SQ MixPad builds it. What a real desk does with it is unknown, so this one only notes it.
     if (!block && part === 4 && number === 0x0f && strip < 8 && modifier === 1) return me.loads.push([strip, low + 256 * high]);
-    if (block === 0x3a && part === 7 && number >= 0x13 && number <= 0x18 && !modifier && !low && !high) return me.direct.push([number, strip]);
     const pass = () => me.tell([0xf7, block, part, number, strip, modifier, low, high], c), inline = SETUP[`${block} ${part} ${number}`], n = strip + 256 * modifier;
+    // For all direct outs: where they are taken, and one bit for each thing they follow.
+    if (block === 0x3a && part === 7 && number >= 0x13 && number <= 0x18 && !modifier && !low && !high) {
+      if (number === 0x13) state[83064] = strip; else keep(83065, [1, 0, 3, 2, 4][number - 0x14], strip);
+      me.direct.push([number, strip]); return pass();
+    }
+    if (block === 0x38 && part === 7 && number === 0x19 && strip < 48 && !modifier) { state.writeUInt16LE(low + 256 * high, STRIP(strip) + 326); me.heard.push([strip, 'direct out', low + 256 * high]); return pass(); }
     if (inline && !low && !high) { const [name, at, bit] = inline; if (bit !== undefined && n > 1) return me.wrong.push(['a switch', name, n]); keep(at, bit, n); me.heard.push([name, n]); return pass(); }
     if (block === 0x40 && part === 0x17 && number === 0x0c && strip < 8 && modifier < 66) {
       const known = FXRANGES[state[FX(strip) + 1]], [least, most] = known ? known[modifier] ?? [1, 0] : [0, 0xffff], v = low + 256 * high;
@@ -166,9 +171,12 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     if (part === 0x13 && number === 0x2a && strip < 48 && !modifier && low < 48 && !high) { state.set(low === strip ? [0, 0, 0] : [low, 0, 0x0d], STRIP(strip) + 36); me.heard.push([strip, 'key', low]); return pass(); }
     if (part === 0x0b && number === 0x0c && !strip && !modifier && fed && high === 0x20) { me.patch(low, 0, 0); me.heard.push([low, 'source', 0, 0]); return pass(); }
     // Also taking away what feeds an output (0C), which names it. As SQ MixPad 1.6.1 sends both.
-    if (block === 0x0b && part === 0x0b && (number === 0x0d || (number === 0x0c && !modifier && state[81292 + 4 * low] === strip)) && low < 0x2a && high === 0x1a) {
-      state.set(number === 0x0c ? [0, 0, 0, 0xfe] : [strip, 0, modifier, 0xfe], 81292 + 4 * low);
-      me.heard.push(['output', low, strip, modifier]);
+    if (block === 0x0b && part === 0x0b && number >= 0x0c && number <= 0x0d && high >= 0x1a && high <= 0x1e) {
+      // Where the table has it: the desk's own, then personal mixers (counted from 14 hex), SLink, USB and the I/O Port.
+      const at = { 0x1a: low < 0x2a ? low : -1, 0x1b: low >= 0x14 && low < 0x3c ? 44 + low : -1, 0x1c: low < 128 ? 108 + low : -1, 0x1d: low < 32 ? 236 + low : -1, 0x1e: low < 128 ? 284 + low : -1 }[high];
+      if (at < 0 || (number === 0x0c && (modifier || state[81292 + 4 * at] !== strip))) return me.wrong.push(['no such output', low, high]);
+      state.set(number === 0x0c ? [0, 0, 0, 0xfe] : [strip, 0, modifier, 0xfe], 81292 + 4 * at);
+      me.heard.push(['output', at, strip, modifier]);
       return me.tell([0xf7, 0x15, part, number, strip, modifier, low, high], c);
     }
     if (part === 0x0b && number === 0x0d && fed && high === 0x20) {
