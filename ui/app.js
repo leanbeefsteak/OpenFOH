@@ -824,7 +824,7 @@ const mainPage = (s) => h('div', { class: 'strips' }, ...S.mainsOf(s).map(({ to,
 const withModels = (part, usual) => (s, stage) => {
   const plugin = S.pluginOf(s, part);
   if (!plugin) return usual(s, stage);
-  const page = h('div', { style: 'height:100%' }), choose = [plugin.at, 'Model', plugin.spec, plugin.opt];
+  const page = h('div', { style: 'height:100%' }), choose = [plugin.at, plugin.label ?? 'Model', plugin.spec, plugin.opt];
   let shown;
   bind(plugin.at, (v) => {
     if (shown !== undefined) { if (v !== shown) render(); return; }
