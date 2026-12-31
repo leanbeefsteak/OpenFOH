@@ -61,7 +61,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   });
   await t.test('every setting on the page for it is one that the desk tells', async () => {
     const wanted = S.ALL.flatMap((s) => [...(S.hasName(s) ? ['config/name'] : []), ...(S.inputOf(s)?.source ?? []).map(([a]) => a), ...[...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s)].map(([a]) => a), ...[...(S.inputOf(s)?.pre ?? []), ...S.insertFor(s), ...S.geqFor(s)].map(([a]) => a), ...(S.targetsOf(s) ?? []).filter((x) => S.sendOf(s, x).tap).map((x) => `mix/${S.nn(x.n)}/pre`), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : []), ...(S.eqBands(s) ? ['eq/on'] : []), ...[1, 2, 3, 4].slice(0, S.eqBands(s)).flatMap((i) => S.eqBand(s, i).map(([a]) => `eq/${i}/${a}`))].map((a) => `${s.base}/${a}`));
-    assert.equal(wanted.length, 48 * 55 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 56 * 16 + 8);
+    assert.equal(wanted.length, 48 * 55 + 8 * 18 + 31 * 63 + 24 * 2 + 4 + 56 * 16 + 8);
     const setup = [...S.ALL.map((s) => `${s.base}/config/color`), ...S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/\/(mix|to)\//.test(a)), ...[...S.MONITOR, ...S.SOLO, ...S.TALKBACK].map(([a]) => a), S.TEMPO[0], ...Array.from({ length: 8 }, (_, i) => [`/fx/${i + 1}/type`, `/fx/${i + 1}/name`]).flat(), '/-snap/01/name', '/-snap/300/name'].filter((a) => !/local\/1[3-6]\//.test(a)); // an SQ-5 has 12 XLR outputs
     wanted.push(...setup);
     page.send({ get: wanted.filter((a) => !SIDE.includes(a)) }); // those are known, so waiting for them would end before the answer comes
@@ -268,21 +268,23 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
       await until(() => `${side.output(11)}` === `${[strip, kind]}` && other.v[at(12)] === is(name), name);
     }
     assert.ok(side.heard.slice(before).every(([what, n]) => what === 'output' && n === 11) && side.heard.length === before + 6);
-    page.press(at(1), 0); // unproven, so nothing is sent and the page is put right
-    await until(() => page.v[at(1)] === is('Aux 1 L'), 'back to what the desk has', 3000);
+    page.press(at(1), 0); // nothing: the desk is told what to take away
+    await until(() => `${side.output(0)}` === '0,0' && other.v[at(1)] === 0, 'nothing on output 1', 3000);
+    page.press(at(1), is('Aux 1 L'));
+    await until(() => `${side.output(0)}` === `${[88, 0x0f]}`, 'aux 1 again');
     side.changeOutput(0, 5, 1);
     await until(() => pages.every((p) => p.v[at(1)] === spec.names.length - 1), 'one of the desk’s inputs, straight to an output');
     side.changeOutput(0, 88, 0x0f);
     await until(() => pages.every((p) => p.v[at(1)] === is('Aux 1 L')), 'the desk’s own change');
-    assert.deepEqual([side.heard.length, side.wrong], [before + 6, []]);
-    // An SQ-5 has 12 XLRs, so 13 to 16 stay empty. Its jacks A and B are rows 17 and 18, at places 20 and 21 (hex). Changing outputs 13 to 16 and AES is unproven, so nothing is sent.
+    assert.deepEqual([side.heard.length, side.wrong], [before + 8, []]);
+    // An SQ-5 has 12 XLRs, so 13 to 16 stay empty. Its jacks A and B are rows 17 and 18, at places 20 and 21 (hex).
     assert.deepEqual(await read([at(17), at(18)]), [0, 0]);
     side.changeOutput(0x20, 26, 0x0f); side.changeOutput(0x21, 26, 0x10);
     await until(() => page.v[at(18)] === is('Ch 28 direct') && page.v[at(17)] === is('Ch 27 direct'), 'two linked inputs, the right one as input 27 with 10');
     page.send({ get: [at(13)] });
-    page.press(at(19), 1); page.press(at(13), 1); // AES and output 13 are unproven
+    page.press(at(19), 1); page.press(at(13), 1); // AES is at place 28 (hex), and an SQ-5 has no output 13
     await sleep(700);
-    assert.deepEqual([side.output(0x20), side.output(12), other.v[at(13)], side.heard.length, side.wrong], [[26, 0x0f], [0, 0], undefined, before + 6, []]);
+    assert.deepEqual([side.output(0x20), side.output(12), side.output(0x28)[0] > 0, other.v[at(13)], side.heard.length, side.wrong], [[26, 0x0f], [0, 0], true, undefined, before + 9, []]);
   });
   await t.test('groups and auxes that aren’t set up on the desk stay empty', async () => {
     const there = ['/grp/02/config/name', '/bus/10/eq/on', '/ch/01/mix/10/pre', '/ch/01/mix/13/pre'], gone = ['/grp/03/config/name', '/bus/11/eq/on', '/ch/01/mix/11/pre'];
@@ -533,12 +535,16 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     // Where the insert of input 5 goes: to output 2 and back from socket 7, and then nowhere.
     const goes = '/ch/05/insert/patch';
     page.send({ get: [goes] });
-    await until(() => page.v[goes] === 0, 'the insert, not shown');
+    await until(() => page.v[goes] === 1, 'the insert goes nowhere');
     page.press(goes, 2 + 16 + 6);
     await until(() => side.inserts.length === 1, 'the insert');
     page.press(goes, 1);
     await until(() => side.inserts.length === 2, 'the insert, to nowhere');
     assert.deepEqual(side.inserts, [[4, 1, 0x1a, 6, 1, 0], [4, 0, 0, 0, 0, 1]]);
+    // The main mix's goes to two outputs, and an automixer's place has its own switch and level.
+    page.press('/main/st/insert/patch', 2); page.press('/config/automix/place/02/on', 1); page.press('/config/automix/place/02/level', 0.6);
+    await until(() => side.inserts.length === 3 && side.heard.some((h) => `${h}` === 'place on,1,1') && side.heard.some((h) => `${h}` === `place level,1,${0x8300}`), 'the main mix’s insert and an automixer’s place');
+    assert.deepEqual(side.inserts[2], [104, 0, 0x1a, 0, 1, 0]);
     page.press(load, 513); page.press(load, 0); // past the end of the library, and nothing
     // The desk's own list of effects is only asked for with the switch on, and then shows as the desk has it.
     const ask = '/fx/library/ask', names = '/fx/library';

@@ -179,6 +179,9 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
       state[89904 + (strip >> 3)] &= ~(1 << (strip & 7));
       return me.heard.push(['place', strip, 'empty']);
     }
+    // A place's own switch and level, as SQ MixPad 1.6.1 sends them.
+    if (part === 0x16 && number === 0x10 && strip < 48 && !modifier && low < 2 && !high) { state[89912 + (strip >> 3)] = (state[89912 + (strip >> 3)] & ~(1 << (strip & 7))) | (low << (strip & 7)); return me.heard.push(['place on', strip, low]); }
+    if (part === 0x16 && number === 0x11 && strip < 48 && !modifier) { state.writeUInt16LE(low + 256 * high, 89920 + 2 * strip); return me.heard.push(['place level', strip, low + 256 * high]); }
     // For both automixers, with the value where the others have the strip: following the faders, and the side chain's two filters.
     if (part === 0x16 && [0x12, 0x13, 0x14].includes(number) && !low && !high) {
       if (number === 0x14) state[90071] = strip; else state.writeUInt16LE(strip + 256 * modifier, number === 0x12 ? 90016 : 90018);
@@ -285,7 +288,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
           if (me.strange) now.fill(0, 880, 884);
           setTimeout(() => c.say([...frame(4, now), 0]), me.slow); // with one of those stray zeros
         } else if (kind === 5) me.alive++;
-        else if (kind === 8 && len === 23 && p[1] === 0x10 && p[2] === 0x0d) me.inserts.push([p[3], p[7], p[9], p[15], p[17], p[20]]); // an insert's send and return
+        else if (kind === 8 && len === 23 && p[1] === 0x10 && p[2] === 0x0d) { me.inserts.push([p[3], p[7], p[9], p[15], p[17], p[20]]); state.set([p[15], 0, p[17], 0xfe], STRIP(p[3]) + 28); state.set([p[7], 0, p[9] ? 1 : 0, 0xfe], STRIP(p[3]) + 40); } // an insert's send and return, kept where SQ MixPad 1.6.1 draws them from
         else if (kind === 8 && len === 14 && p[0] === 0x18 && p[1] === 0x18) {
           if (p[2] === 0x0c && !p[3]) continue; // goes with a name
           if (p[2] !== 7 || p[3]) { me.wrong.push(['a label of', p[2], p[3]]); continue; }
