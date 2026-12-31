@@ -309,7 +309,7 @@ function choices(a, label, names) {
   });
   return h('div', { class: 'choices', role: 'group', 'aria-label': label }, ...btns);
 }
-function control(a, label, spec, { confirmOn, confirmOff, danger } = {}) {
+function control(a, label, spec, { confirmOn, confirmOff, danger, blind } = {}) {
   /** Asks first. The control may have been replaced meanwhile, because the channel now plays another socket. */
   const agreed = async (text, el) => {
     if (!text) return true;
@@ -330,7 +330,10 @@ function control(a, label, spec, { confirmOn, confirmOff, danger } = {}) {
   if (spec.kind === 'enum') {
     const el = h('select', { disabled: true, title, 'aria-label': label, onchange: async () => {
       const i = el.selectedIndex;
-      if (await agreed(i ? confirmOn : confirmOff ?? confirmOn, el)) set(a, i);
+      if (await agreed(i ? confirmOn : confirmOff ?? confirmOn, el)) {
+        set(a, i);
+        if (blind && i) say(`Sent: ${label}, ${spec.names[i]}. The desk doesn’t tell what it is set to, so this can’t be shown.`); // the control itself goes back to its first entry
+      }
       else el.selectedIndex = vals.get(a) ?? -1;
     } }, ...spec.names.map((n) => h('option', {}, n)));
     el.selectedIndex = -1;
