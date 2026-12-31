@@ -191,6 +191,7 @@ const PLUS = desk(6), SQ = {
   start(a) {
     const [, kind, id, part, x, last] = a.split('/');
     if (kind === '-snap') return '';
+    if (id === 'automix' && ['follow', 'hpf', 'lpf'].includes(part)) return { follow: 1, hpf: Math.log10(250 / 20) / 3, lpf: Math.log10(5000 / 20) / 3 }[part]; // as a real desk had them
     if (kind === 'outputs') return id !== 'local' || part > 12 ? 0 : part > 10 ? part - 10 : 2 * part + 1; // auxes 1 to 10, then main left and right
     if (kind === 'fx') return a === '/fx/tempo' ? 450 / 1950 : part === 'type' ? [1, 2, 1, 3][id - 1] ?? 0 : part === 'load' ? 0 : part === 'name' ? '' : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
     if (kind === 'config' && id !== 'mute') return { siggen: { type: 2, f: EQ.f.from(1000), mute: 1 }, pafl: { trim: 1, source: 3, main: 1, outafl: 1 }, talk: { trim: 0.5, latch: 1 } }[id]?.[part] ?? 0;
