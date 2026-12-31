@@ -158,6 +158,13 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
       if (number === 0x13) state[83064] = strip; else keep(83065, [1, 0, 3, 2, 4][number - 0x14], strip);
       me.direct.push([number, strip]); return pass();
     }
+    // What another remote app sends: an automixer (1 is off), where an aux takes its sound, and an input's tube stage.
+    if (part === 0x16 && number === 0x0c && strip < 2 && !modifier && low < 2 && !high) { state[90069 + strip] = low; me.heard.push(['automixer', strip, low]); return pass(); }
+    if (block === 0xff && part === 7 && number === 0x12 && strip >= 88 && strip < 100 && !modifier && low < 4 && !high) { state[STRIP(strip) + 328] = low; me.heard.push([strip, 'tap', low]); return pass(); }
+    if (part === 0x0d && strip < 48 && !modifier && { 0x0c: low < 2 && !high, 0x14: true, 0x15: low < 6 && !high }[number]) {
+      if (number === 0x14) state.writeUInt16LE(low + 256 * high, STRIP(strip) + 60); else state[STRIP(strip) + (number === 0x0c ? 81 : 67)] = low;
+      me.heard.push([strip, 'tube', number, low + 256 * high]); return pass();
+    }
     if (block === 0x38 && part === 7 && number === 0x19 && strip < 48 && !modifier) { state.writeUInt16LE(low + 256 * high, STRIP(strip) + 326); me.heard.push([strip, 'direct out', low + 256 * high]); return pass(); }
     if (inline && !low && !high) { const [name, at, bit] = inline; if (bit !== undefined && n > 1) return me.wrong.push(['a switch', name, n]); keep(at, bit, n); me.heard.push([name, n]); return pass(); }
     if (block === 0x40 && part === 0x17 && number === 0x0c && strip < 8 && modifier < 66) {
@@ -270,7 +277,10 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     if (!me.meters || me.silent) return;
     const db = (v) => Math.max(0, Math.min(65535, Math.round(0x8000 + 256 * (v ?? -128)))), words = (kind, list) => frame(kind, list.flatMap((v) => [v & 255, v >> 8]));
     const inputs = Array.from({ length: 48 }, (_, i) => { const w = new Array(11).fill(0x8000); w[0] = db(me.levels[i]); [w[8], w[9]] = (me.taken[i] ?? [0, 0]).map(db); return w; }).flat();
-    const outputs = [88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 104, 115, 116, 117].flatMap((strip) => [0, 1].flatMap((side) => { const w = new Array(9).fill(0x8000); w[6] = db([me.levels[strip]].flat()[side]); return w; }));
+    // The 12 mixes are the groups first and then the auxes, then LR and 3 matrices. From number 468 on, 18 numbers for each effect: 2 is the send's level, 3 and 4 the return's sides.
+    const groups = state[61], mixes = Array.from({ length: 12 }, (_, i) => (i < groups ? 72 + i : 88 + i - groups));
+    const outputs = [...mixes, 104, 115, 116, 117].flatMap((strip) => [0, 1].flatMap((side) => { const w = new Array(9).fill(0x8000); w[6] = db([me.levels[strip]].flat()[side]); return w; }));
+    outputs.push(...new Array(468 - outputs.length).fill(0x8000), ...Array.from({ length: 8 }, (_, e) => { const w = new Array(18).fill(0x8000), [l, r] = [me.levels[64 + e]].flat(); w[2] = db(e < 4 ? [me.levels[107 + e]].flat()[0] : undefined); [w[3], w[4]] = [db(l), db(r ?? l)]; return w; }).flat());
     // ipavlex: 40 buses of 6 numbers. 23 is LR, 24 to 35 the mixes, 36 to 39 the FX sends. Left and right come twice, from two places, and the last number is never a level.
     const buses = Array.from({ length: 40 }, (_, bus) => { const [l, r] = [me.levels[bus === 23 ? 104 : bus > 35 ? 107 + bus - 36 : bus > 23 ? 88 + bus - 24 : -1]].flat(); return [db(l - 3), db(r - 3), 0, db(l), db(r), 0xffff]; }).flat();
     const keys = new Array(24).fill(0);

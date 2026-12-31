@@ -264,13 +264,14 @@ By UDP from the desk's address, about 150 messages a second (Y, on an SQ-5): `7F
 | Kind | What |
 |---|---|
 | 06 | 48 inputs, 11 numbers each: 0 is the level, 8 what the gate takes away, 9 the compressor. The gate's number moves with the gate off too, so OpenFOH shows it only while it is on |
-| 07 | 9 numbers each for left and right of auxes 1 to 12, LR and matrices 1 to 3: 6 is the level after the fader and mute |
+| 07 | 9 numbers each for left and right of the 12 mixes, LR and matrices 1 to 3: 6 is the level after the fader and mute. Then the effects, see below |
 | 09 | The solo keys that are lit: bit 32 + strip. Y saw two inputs, the other strips are a **guess** |
 | 17 | 48 inputs, one number each: the level after the fader (P). Not used, because 06 has more |
 | 18 | 40 buses, 6 numbers each (P): 0 and 1 are left and right, 3 and 4 the same from another place, 2 and 5 are no levels. From F000 on it isn't a level either. OpenFOH takes the louder of the two places. Bus 23 is LR and 24 to 35 the mixes, tried with one signal at a time. 36 to 39 are the FX sends by their place only: P hasn't tried that. OpenFOH uses it for those 4, so their meters may be **wrong** |
 | 16 | The same buses about 10 dB lower, maybe before the fader (P). Not used |
 
-- **Groups, stereo inputs and FX returns have no meter.** Where the last two are is unknown. For groups, P writes that they aren't in 18, and neither are the matrices. He also numbers the 12 mixes with the auxes first and then the groups, so on a desk with 10 auxes the last two of the 12 could be groups 1 and 2. That is only a **guess**, so it isn't shown.
+- **Groups, FX sends and FX returns** are in kind 07 too. This is how another remote app reads it: it was sent made-up meters with one number loud at a time, and its meters were watched. Of the 12 mixes the groups come first and then the auxes, so on a desk with 2 groups aux 1 is the third. OpenFOH takes the number of groups from the state. From number 468 on there are 18 numbers for each of 8 effects: 2 is the FX send's level, 3 and 4 the FX return's left and right. A packet too short for that still gives the FX sends from kind 18. That app showed the state of a desk with 10 auxes and 2 stereo groups, and with no groups the order is as Y has it. Matrices 4 to 6 and stereo inputs still have no meter.
+- **The same app reads an input differently from us:** its level is number 5 of the 11 and not 0, its gate is 7 and not 8, and 6 is a second level. For a linked pair it shows the next input's number 5 as the right side. OpenFOH keeps Y's numbers until a real desk says which is right. Kinds 09, 16, 17, 18 and every other one up to 2F move none of that app's meters.
 - **Two readings of kind 07.** Y, whom we follow, heard a known sound and has LR after the 12 auxes, then the matrices. P, who doesn't use 07, writes that the four FX sends come after the 12 mixes, and then LR. If he is right, our LR meter shows FX send 1 and our matrix meters FX sends 2 to 4. Neither has published a recording, so this is open.
 - P takes 32768 for the highest level and not the normal one. Then all our meters would be 18 dB too low.
 
@@ -310,7 +311,12 @@ On 30 December 2026 SQ MixPad 1.6.1 was connected to a pretend desk on the same 
 | Changing the name or colour of a DCA | Y's table has it, but Y's own program refuses to do it |
 | Saving, renaming and deleting scenes 257 to 300, talk, the talkback's 48 V | See above |
 | Changing the outputs from 13 on | See above |
-| Automix | Another remote app sends `16 0C`, the automixer (0 or 1), `00`, and 1 or 0 for its switch, and reads something at bytes 90,068 and 90,070 of the state. What the values mean wasn't settled, so it isn't built |
+| Automix | The two automixers can be turned on and off, as unproven controls under Routing. Another remote app sends `16 0C`, the automixer (0 or 1), `00`, and 1 for off or 0 for on. In P's state bytes 90,069 and 90,070 hold the same: 0 is on. Which channels are in an automixer isn't known |
+| Where an aux takes its sound | An unproven control under Routing: `07 12`, the aux, `00`, and 0 to 3 for after the preamp, EQ, compressor or delay. Byte 328 of the aux's record. Same source |
+| An input's tube stage | Unproven controls on the input's page: part `0D`, with `0C` for on, `14` for the level (-24 to 12 dB) and `15` for the mode (0 to 5: pentode, triode, warm pentode, dual pentode, pentode triode, high drive). In the record: bytes 81, 60 and 67. Its fine dial (`16`, byte 68) is left out. Same source |
+| A compressor's type | Byte 301 of the record, which is also the detector: 0 peak, 1 RMS, 2 Opto, 3 16T, 4 16 VU, 5 Ducker, 6 Peak limiter, 7 Mighty, 8 Opt Tronik, 9 Bus. OpenFOH shows it and can only set the first two. The other types have dials of their own, which aren't built. Same source |
+| A mute group's name | Shown on its key: from byte 42,661 on, 24 bytes for each group. Changing it isn't built. Same source |
+| Where the spectrum listens | Not built, because OpenFOH can't draw the SQ's spectrum. Another remote app sends `34 12 00 FF 02 00` and `34 11 00`, the strip (FF for PAFL), and keeps it near byte 90,682 |
 | Linking strips | The page shows linked inputs, but nobody has seen how to change it |
 
 **SQ+:** nobody has looked at its second connection, so OpenFOH doesn't open it.

@@ -61,7 +61,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
   });
   await t.test('every setting on the page for it is one that the desk tells', async () => {
     const wanted = S.ALL.flatMap((s) => [...(S.hasName(s) ? ['config/name'] : []), ...(S.inputOf(s)?.source ?? []).map(([a]) => a), ...[...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s)].map(([a]) => a), ...[...(S.inputOf(s)?.pre ?? []), ...S.insertFor(s), ...S.geqFor(s)].map(([a]) => a), ...(S.targetsOf(s) ?? []).filter((x) => S.sendOf(s, x).tap).map((x) => `mix/${S.nn(x.n)}/pre`), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : []), ...(S.eqBands(s) ? ['eq/on'] : []), ...[1, 2, 3, 4].slice(0, S.eqBands(s)).flatMap((i) => S.eqBand(s, i).map(([a]) => `eq/${i}/${a}`))].map((a) => `${s.base}/${a}`));
-    assert.equal(wanted.length, 48 * 52 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 56 * 16 + 8);
+    assert.equal(wanted.length, 48 * 55 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 56 * 16 + 8);
     const setup = [...S.ALL.map((s) => `${s.base}/config/color`), ...S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/\/(mix|to)\//.test(a)), ...[...S.MONITOR, ...S.SOLO, ...S.TALKBACK].map(([a]) => a), S.TEMPO[0], ...Array.from({ length: 8 }, (_, i) => [`/fx/${i + 1}/type`, `/fx/${i + 1}/name`]).flat(), '/-snap/01/name', '/-snap/300/name'].filter((a) => !/local\/1[3-6]\//.test(a)); // an SQ-5 has 12 XLR outputs
     wanted.push(...setup);
     page.send({ get: wanted.filter((a) => !SIDE.includes(a)) }); // those are known, so waiting for them would end before the answer comes
@@ -146,7 +146,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     }
     side.change(4, 'comp rms', 5);
     page.send({ get: ['/ch/05/dyn/det'] });
-    await until(() => page.v['/ch/05/dyn/det'] === 2, 'a compressor of another type');
+    await until(() => page.v['/ch/05/dyn/det'] === 5, 'a compressor of another type');
     assert.deepEqual([side.heard.length - from, side.wrong], [5, []]);
   });
   await t.test('trim, polarity, inserts, graphic EQ and groups', async () => {
@@ -362,12 +362,12 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     side.list[6] = null;
   });
   await t.test('meters show the right strip, and what a gate or compressor takes away only while it is on', async () => {
-    Object.assign(side.levels, { 0: 18, 47: -12, 88: [8, -2], 104: [-2, 18], 117: [-128, 8], 110: [-2, 8] });
+    Object.assign(side.levels, { 0: 18, 47: -12, 88: [8, -2], 104: [-2, 18], 117: [-128, 8], 110: [-2, 8], 64: [15, 10] });
     side.taken[1] = [-20, -6]; side.taken[2] = [-20, -6];
     side.change(1, 'gate on', 1); side.change(1, 'comp on', 1); side.change(2, 'gate on', 0); side.change(2, 'comp on', 0);
-    const db = (at, i = 1) => Math.round(20 * Math.log10(page.meters[at[0]]?.[at[i]])), strips = [S.CH[0], S.CH[47], S.BUS[0], S.MAIN, S.MTX[2], S.FXS[3]];
+    const db = (at, i = 1) => Math.round(20 * Math.log10(page.meters[at[0]]?.[at[i]])), strips = [S.CH[0], S.CH[47], S.BUS[0], S.MAIN, S.MTX[2], S.FXS[3], S.FXR[0]];
     await until(() => db(S.meterOf(S.CH[0])) === 0 && db(S.compMeterOf(S.CH[1])) === -6 && db(S.compMeterOf(S.CH[2])) === 0, () => `levels ${strips.map((s) => db(S.meterOf(s)))}, taken ${[1, 2].map((i) => db(S.compMeterOf(S.CH[i])))}`);
-    assert.deepEqual(strips.map((s) => [db(S.meterOf(s)), S.meterOf(s)[2] && db(S.meterOf(s), 2)]), [[0, undefined], [-30, undefined], [-10, -20], [-20, 0], [-128, -10], [-20, -10]]);
+    assert.deepEqual(strips.map((s) => [db(S.meterOf(s)), S.meterOf(s)[2] && db(S.meterOf(s), 2)]), [[0, undefined], [-30, undefined], [-10, -20], [-20, 0], [-128, -10], [-20, -20], [-3, -8]]); // an FX send has one level, and an FX return two
     assert.deepEqual([1, 2].map((i) => [db(S.gateMeterOf(S.CH[i])), db(S.compMeterOf(S.CH[i]))]), [[-20, -6], [0, 0]]);
     side.change(1, 'comp on', 0);
   });
@@ -490,6 +490,13 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     assert.deepEqual([side.direct, side.heard.at(-1)], [[[0x15, 1], [0x13, 6]], [2, 'direct out', 0x7a00]]);
     await sleep(6500); // the whole state was read again
     assert.deepEqual([page.v[follow], page.v[taken]], [1, 6]);
+    // What another remote app sends: an automixer off, where aux 2 takes its sound, and the tube stage of input 4.
+    const auto = '/config/automix/2/on', tap = '/bus/02/config/tap', tube = '/ch/04/preamp/tube/mode';
+    page.send({ get: [auto, tap, tube] });
+    await until(() => page.v[auto] === 1 && page.v[tap] === 0 && page.v[tube] === 0, 'the three as the desk has them');
+    page.press(auto, 0); page.press(tap, 2); page.press(tube, 5);
+    await until(() => side.heard.at(-1)[1] === 'tube', 'the three settings');
+    assert.deepEqual(side.heard.slice(-3), [['automixer', 1, 1], [89, 'tap', 2], [3, 'tube', 0x15, 5]]);
     // Where the insert of input 5 goes: to output 2 and back from socket 7, and then nowhere.
     const goes = '/ch/05/insert/patch';
     page.send({ get: [goes] });

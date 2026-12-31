@@ -18,7 +18,7 @@ function nameOf(a) {
 /** Every setting the screens can show or change. */
 function everything() {
   // The generator, the talkback and the like aren't in the document.
-  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/^\/(config\/siggen|config\/dirout|outputs)|\/(config\/source|preamp\/\w+|siggen|talk|safe)$/.test(a));
+  const out = S.ROUTING.flatMap((g) => g.rows.map(([a]) => a)).filter((a) => !/^\/(config\/siggen|config\/dirout|config\/automix|outputs)|\/(config\/source|config\/tap|preamp\/\w+|siggen|talk|safe)$/.test(a));
   for (const s of S.ALL) {
     const mix = s.type === 'dca' ? s.base : `${s.base}/mix`;
     out.push(`${mix}/fader`, `${mix}/on`, ...(S.hasPan(s) ? [`${mix}/pan`] : []));

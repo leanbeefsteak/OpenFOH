@@ -120,7 +120,7 @@ enum Kind {
     Not,
     /// A switch that is one bit of its byte in the state.
     Bit(u8),
-    /// One byte or number: 0 is peak and 1 is RMS. The other types come out as 2, which can't be sent.
+    /// One byte or number: 0 is peak and 1 is RMS. 2 to 9 are the compressor's other types, which can only be looked at, and anything else comes out as 10.
     Detector,
     /// One byte or number: the place in this list.
     Code(&'static [u16]),
@@ -154,6 +154,10 @@ const INPUT: &[Setting] = &[
     ("preamp/invert", 0x38, 0x0c, 0x10, 332, Kind::Bit(0)),
     // Unproven to change, as the settings for all direct outs.
     ("dirout/level", 0x38, 0x07, 0x19, 326, Kind::Fader),
+    // The tube stage. Unproven: the messages are what another remote app sends, and the places where it showed a real SQ-5's state. Its fine dial is left out.
+    ("preamp/tube/on", 0xff, 0x0d, 0x0c, 81, Kind::Switch),
+    ("preamp/tube/level", 0xff, 0x0d, 0x14, 60, Kind::Db(-24., 12.)),
+    ("preamp/tube/mode", 0xff, 0x0d, 0x15, 67, Kind::Code(&[0, 1, 2, 3, 4, 5])),
     ("preamp/hpon", 0x08, 0x0e, 0x0c, 87, Kind::Switch),
     ("preamp/hpf", 0x08, 0x0e, 0x0d, 84, Kind::Hz(20., 2000.)),
     ("preamp/hpslope", 0x38, 0x0e, 0x0e, 86, Kind::Code(&[1, 2, 3])),
@@ -215,6 +219,8 @@ const EQ: &[Setting] = &[
     ("eq/4/type", 0xff, 0x11, 0x19, 147, Kind::Code(&[0, 7, 10])),
 ];
 const OUTPUT: &[&[Setting]] = &[EQ, COMP, DELAY, INSERT, FEEDS, &[("geq/on", 0x38, 0x12, 0x0c, 241, Kind::Switch)]];
+/// An aux also has where it takes its sound from: after the preamp, the EQ, the compressor or the delay. Unproven, as the tube stage.
+const AUX: &[&[Setting]] = &[EQ, COMP, DELAY, INSERT, FEEDS, &[("geq/on", 0x38, 0x12, 0x0c, 241, Kind::Switch), ("config/tap", 0xff, 0x07, 0x12, 328, Kind::Code(&[0, 1, 2, 3]))]];
 /// Do the talkback and the signal generator go there?
 const FEEDS: &[Setting] = &[("talk", 0x43, 0x0b, 0x0f, 331, Kind::High), ("siggen", 0x44, 0x0b, 0x0e, 330, Kind::Switch)];
 /// Scenes leave this strip alone.
@@ -265,6 +271,9 @@ const ODD: &[(u8, u8, Setting)] = &[
     // The talkback's own socket. Its 48 V is left out: nobody has seen that message.
     (58, 1, ("/config/talk/gain", 0x43, 0x0c, 0x0c, PREAMPS + 58 * 4, Kind::Db(0., 60.))),
     (58, 1, ("/config/talk/pad", 0x43, 0x0c, 0x0e, PREAMPS + 58 * 4 + 3, Kind::Switch)),
+    // The two automixers. The desk counts the other way round: 1 is off. Unproven, as the tube stage.
+    (0, 0, ("/config/automix/1/on", 0xff, 0x16, 0x0c, 90_069, Kind::Not)),
+    (1, 0, ("/config/automix/2/on", 0xff, 0x16, 0x0c, 90_070, Kind::Not)),
     (0, 0, ("/config/siggen/type", 0x44, 0x15, 0x1b, 83_071, Kind::Code(&[0, 1, 2, 3]))),
     (0, 0, ("/config/siggen/f", 0x44, 0x15, 0x1c, 83_066, FREQ)),
     (0, 0, ("/config/siggen/level", 0x44, 0x15, 0x1d, 83_068, Kind::Db(-72., 18.))),
@@ -412,7 +421,7 @@ fn preamp(socket: u8, kind: u8) -> Option<usize> {
 }
 /// Our name, how many, the desk's number of the first one, and what we know they have.
 const STRIPS: [(&str, u8, u8, &[&[Setting]]); 7] =
-    [("ch", 48, 0, &[INPUT, EQ, COMP, DELAY, INSERT, SAFE]), ("fxrtn", 8, 64, &[EQ, SAFE]), ("grp", 12, 72, OUTPUT), ("bus", 12, 88, OUTPUT), ("main", 1, 104, OUTPUT), ("fxsend", 4, 107, &[]), ("mtx", 6, 115, OUTPUT)];
+    [("ch", 48, 0, &[INPUT, EQ, COMP, DELAY, INSERT, SAFE]), ("fxrtn", 8, 64, &[EQ, SAFE]), ("grp", 12, 72, OUTPUT), ("bus", 12, 88, AUX), ("main", 1, 104, OUTPUT), ("fxsend", 4, 107, &[]), ("mtx", 6, 115, OUTPUT)];
 
 /// What can feed an input: the desk's number for the kind of socket, the first one, and how many the page offers. Our value 0 is none, and then they follow in
 /// this order. The second row is ST1 to ST3, left and right: that is how a real SQ-5 had its inputs of those names.
@@ -601,6 +610,8 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
         let dca = DCAS.0 + i * DCAS.1;
         all.insert(format!("/dca/{}/config/name", i + 1), What::DcaName(dca + DCAS.2));
         all.insert(format!("/dca/{}/config/color", i + 1), What::Colour(None, dca));
+        // A mute group's name is kept the same way, 24 bytes for each group. Where: as the tube stage.
+        all.insert(format!("/config/mutename/{}", i + 1), What::DcaName(42_661 + 24 * i));
         let slot = EFFECTS.0 + i * EFFECTS.1;
         all.insert(format!("/fx/{}/type", i + 1), What::EffectKind(slot + 1));
         all.insert(format!("/fx/{}/name", i + 1), What::EffectName(slot + 2));
@@ -647,7 +658,7 @@ pub fn fixed(addr: &str) -> bool {
 
 /// Only read in SQ MixPad 1.6.1, never seen at work.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..))) || addr.starts_with("/config/dirout/") || addr.ends_with("/dirout/level")
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..))) || ["/config/dirout/", "/config/automix/"].iter().any(|a| addr.starts_with(a)) || ["/dirout/level", "/config/tap"].iter().any(|a| addr.ends_with(a)) || addr.contains("/preamp/tube/")
 }
 /// The same for one value of a control that is proven otherwise: setting an output to nothing.
 pub fn unproven_value(addr: &str, v: &Val) -> bool {
@@ -724,6 +735,9 @@ struct Side {
     rest: Vec<u8>,
     /// The first byte of the desk's version, once it is known.
     model: Option<u8>,
+    /// How many of the 12 mixes are groups, from the state: in the meters the groups come first. And if the meters of the mixes also had the effects.
+    groups: u8,
+    fx_in_mixes: bool,
 }
 impl super::Side for Side {
     fn open(&self) -> Vec<u8> {
@@ -733,7 +747,7 @@ impl super::Side for Side {
         (ALIVE.to_vec(), None)
     }
     fn meters(&mut self, packet: &[u8], on: &dyn Fn(&str) -> bool) -> Vec<Said> {
-        meters(packet, on)
+        meters(packet, on, self.groups.into(), &mut self.fx_in_mixes)
     }
     fn decode(&mut self, bytes: &[u8]) -> Option<Vec<Said>> {
         self.rest.extend(bytes);
@@ -756,6 +770,9 @@ impl super::Side for Side {
             if kind == 2 {
                 self.model = p.first().copied();
             }
+            if kind == 4 && p.len() > MIXES.1 {
+                self.groups = p[MIXES.0].min(12);
+            }
             said.extend(message(kind, p, outputs_of(self.model.as_ref())));
             at += head + len;
         }
@@ -768,13 +785,18 @@ pub fn frame(kind: u8, p: &[u8]) -> Vec<u8> {
     [&[0x7f, kind][..], &(p.len() as u32).to_le_bytes(), p].concat()
 }
 
-/// Sets of levels for the page: the inputs, how much their gate and compressor take away, and left and right of 12 auxes, the main mix and 3 matrices, and of the 4 FX sends.
+/// Sets of levels for the page: the inputs, how much their gate and compressor take away, and left and right of 12 auxes, the main mix and 3 matrices, of the 4 FX sends, the 12 groups and the 8 FX returns.
 const LEVELS: u8 = 1;
 const REDUCTIONS: u8 = 2;
 const OUTPUTS: u8 = 3;
 const FX_SENDS: u8 = 4;
+const GROUP_LEVELS: u8 = 5;
+const FX_RETURNS: u8 = 6;
+/// Where the mixes' meters have the effects, in numbers: 18 for each, with the send's level at 2 and the return's left and right at 3 and 4.
+/// That, and that the groups come before the auxes, is how another remote app reads them: it was sent made-up meters.
+const FX_METERS: usize = 468;
 /// One UDP message of the meters, about 150 a second in 6 kinds. We know 4 of them. `on` says if a switch is on, because the gate's number moves without it too.
-fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
+fn meters(d: &[u8], on: impl Fn(&str) -> bool, groups: usize, fx_in_mixes: &mut bool) -> Vec<Said> {
     let [0x7f, kind, a, b, c, e, p @ ..] = d else { return vec![] };
     if u32::from_le_bytes([*a, *b, *c, *e]) as usize != p.len() {
         return vec![];
@@ -788,9 +810,22 @@ fn meters(d: &[u8], on: impl Fn(&str) -> bool) -> Vec<Said> {
             let taken = |i: usize, at, switch| if on(&format!("/ch/{:02}/{switch}/on", i + 1)) { word(i * 11 + at).min(0) } else { 0 };
             vec![set(LEVELS, (0..48).map(|i| level(i * 11)).collect()), set(REDUCTIONS, (0..48).flat_map(|i| [taken(i, 8, "gate"), taken(i, 9, "dyn")]).collect())]
         }
-        0x07 if p.len() >= 32 * 18 => vec![set(OUTPUTS, (0..32).map(|i| level(i * 9 + 6)).collect())],
+        0x07 if p.len() >= 32 * 18 => {
+            // A mix has 9 numbers for each side, and the 7th is its level. Of the 12, the groups come first and then the auxes.
+            let mix = |bus: Option<usize>| [0, 1].map(|side| bus.map_or(i16::MIN, |b| level((2 * b + side) * 9 + 6)));
+            let mut sets = vec![
+                set(OUTPUTS, (0..12).map(|a| Some(groups + a).filter(|b| *b < 12)).chain((12..16).map(Some)).flat_map(mix).collect()),
+                set(GROUP_LEVELS, (0..12).map(|g| Some(g).filter(|g| *g < groups)).flat_map(mix).collect()),
+            ];
+            if p.len() >= 2 * (FX_METERS + 8 * 18) {
+                *fx_in_mixes = true;
+                sets.push(set(FX_SENDS, (0..4).flat_map(|e| [level(FX_METERS + 18 * e + 2); 2]).collect()));
+                sets.push(set(FX_RETURNS, (0..8).flat_map(|e| [3, 4].map(|n| level(FX_METERS + 18 * e + n))).collect()));
+            }
+            sets
+        }
         // 40 buses, the last 4 are the FX sends. Each has left and right twice, from two places. From 0xf000 on it isn't a level.
-        0x18 if p.len() >= 40 * 12 => vec![set(FX_SENDS, (36..40).flat_map(|bus| [0, 1].map(|side| [0, 3].map(|tap| bus * 6 + tap + side).into_iter().filter(|i| word(*i) < 0x7000).map(level).max().unwrap_or(i16::MIN))).collect())],
+        0x18 if p.len() >= 40 * 12 && !*fx_in_mixes => vec![set(FX_SENDS, (36..40).flat_map(|bus| [0, 1].map(|side| [0, 3].map(|tap| bus * 6 + tap + side).into_iter().filter(|i| word(*i) < 0x7000).map(level).max().unwrap_or(i16::MIN))).collect())],
         // One bit per strip, from the 33rd on
         0x09 => SOLOS.iter().filter_map(|(strip, a)| Some(Said::Value(a.to_string(), Val::Int((p.get(4 + usize::from(strip / 8))? >> (strip % 8) & 1).into())))).collect(),
         _ => vec![],
@@ -938,7 +973,7 @@ impl Kind {
             Kind::Raw(a, b) => part(x, a.into(), b.into()),
             Kind::Fader => Val::Float(if n == 0 { 0.0 } else { db_to_level((x - 32768.0) / 256.0).max(0.001) }),
             Kind::Not => Val::Int((n <= 1).then_some(1 - n)?.into()),
-            Kind::Detector => Val::Int(n.min(2).into()),
+            Kind::Detector => Val::Int(n.min(10).into()),
             Kind::Code(list) => Val::Int(list.iter().position(|c| *c == n)? as i32),
             Kind::Db(a, b) => part((x - 32768.0) / 256.0, a, b),
             Kind::Hz(a, b) => part((x + 9206.0) / 15308.0, a.log10(), b.log10()),
@@ -1016,7 +1051,7 @@ mod tests {
         assert_eq!((one("F7 15 0B 0D 06 01 30 20"), one("F7 15 0B 0C 00 00 30 20")), (None, None)); // no such input
         let fed = |bytes| match one(bytes) { Some(Said::Value(a, Val::Int(v))) if a == "/ch/03/config/source" => v, x => panic!("{x:?}") };
         assert_eq!((fed("F7 15 0B 0C 00 00 02 20"), fed("F7 15 0B 0D 28 01 02 20"), fed("F7 15 0B 0D 06 09 02 20")), (0, 264, 264)); // unpatched, and a socket and a kind that we don't list
-        assert_eq!((Kind::Detector.read(5), Kind::Detector.out(&Val::Int(2))), (Some(Val::Int(2)), None));
+        assert_eq!((Kind::Detector.read(5), Kind::Detector.read(77), Kind::Detector.out(&Val::Int(2))), (Some(Val::Int(5)), Some(Val::Int(10)), None));
         // The same from another remote app and from recordings of a real SQ-5: SLink socket 12, local socket 2, and strips in groups
         assert_eq!(number("/headamp/050/gain", 0.5), hex("F7 08 0C 0C 0B 02 00 9E"));
         assert_eq!((write("/headamp/002/phantom", &Val::Int(1)).concat(), write("/headamp/002/pad", &Val::Int(0)).concat()), (hex("F7 38 0C 0D 01 01 01 00"), hex("F7 38 0C 0E 01 01 00 00")));
@@ -1060,19 +1095,24 @@ mod tests {
         for (addr, what) in ALL.iter().filter(|(a, _)| !["/config/", "/talk", "/siggen", "/safe"].iter().any(|b| a.starts_with(b) || a.ends_with(b))) {
             let What::Set(p) = what else { continue };
             // 07 is the mix. In 0C, 0C to 0E are a preamp's, and only the kinds of socket that have one may ever get those.
-            assert!([0x0c, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14].contains(&p.part) || [(0x07, 0x0f), (0x07, 0x19)].contains(&(p.part, p.number)), "{addr}");
+            assert!([0x0c, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14].contains(&p.part) || p.part == 0x0d || [(0x07, 0x0f), (0x07, 0x19), (0x07, 0x12)].contains(&(p.part, p.number)), "{addr}");
             assert_eq!((p.part, p.number < 0x0f, p.sub == 1 || p.sub == 2) == (0x0c, true, true), addr.starts_with("/headamp/") || (p.part == 0x0c && p.number < 0x0f), "{addr}");
         }
         assert_eq!(BY_NUMBER.len(), ALL.values().filter(|w| matches!(w, What::Set(_))).count()); // no two settings share a message
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8, 91, 80 * 2));
         // What all direct outs follow, as SQ MixPad 1.6.1 sent it, and where a real SQ-5's state has it.
         let direct = |a: &str, v| write(&format!("/config/dirout/{a}"), &Val::Int(v)).concat();
         assert_eq!((direct("source", 4), direct("source", 6), direct("mute", 0), direct("fader", 1), direct("mutegroup", 1)), (hex("F7 3A 07 13 04 00 00 00"), hex("F7 3A 07 13 06 00 00 00"), hex("F7 3A 07 14 00 00 00 00"), hex("F7 3A 07 15 01 00 00 00"), hex("F7 3A 07 18 01 00 00 00")));
         assert!(direct("source", 7).is_empty() && unproven("/config/dirout/dcamute") && unproven("/ch/03/dirout/level") && !unproven("/ch/03/preamp/trim"));
         assert_eq!(write("/ch/03/dirout/level", &Val::Float(db_to_level(-6.0))).concat(), hex("F7 38 07 19 02 00 00 7A"));
+        // As another remote app sent them: an automixer off, where aux 1 takes its sound, and the tube stage of input 1.
+        let sent = |a: &str, v: Val| write(a, &v).concat();
+        assert_eq!((sent("/config/automix/1/on", Val::Int(0)), sent("/config/automix/2/on", Val::Int(1))), (hex("F7 FF 16 0C 00 00 01 00"), hex("F7 FF 16 0C 01 00 00 00")));
+        assert_eq!((sent("/bus/01/config/tap", Val::Int(0)), sent("/ch/01/preamp/tube/mode", Val::Int(4)), sent("/ch/01/preamp/tube/level", Val::Float(0.75))), (hex("F7 FF 07 12 58 00 00 00"), hex("F7 FF 0D 15 00 00 04 00"), hex("F7 FF 0D 14 00 00 00 83")));
+        assert!(unproven("/config/automix/2/on") && unproven("/bus/03/config/tap") && unproven("/ch/09/preamp/tube/on") && !unproven("/config/mutename/1"));
         // Where an insert goes, as SQ MixPad 1.6.1 sent it for input 5: to output 2 and back from socket 7, and then to nowhere.
         let goes = |v| write("/ch/05/insert/patch", &Val::Int(v)).concat();
         assert_eq!((goes(2 + 16 + 6), goes(1)), (hex("7F 08 17 00 00 00 10 10 0D 04 00 00 00 01 00 1A 00 00 00 00 00 06 00 01 00 00 00 00 00"), hex("7F 08 17 00 00 00 10 10 0D 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00")));
@@ -1093,7 +1133,7 @@ mod tests {
         }
         assert_eq!(message(8, &list, 12), Some(Said::Values(vec![("/fx/library".into(), Val::Text("Empty Rack\nHall 480\n\nEighteen letters o".into()))])));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
-        assert_eq!(looked.len(), 16 + 16 + 48 + 300 + 1);
+        assert_eq!(looked.len(), 16 + 16 + 48 + 300 + 1 + 8);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
     }
 
@@ -1157,23 +1197,32 @@ mod tests {
         let mut inputs = vec![0u16; 48 * 11];
         inputs[11] = 0x8000 + 18 * 256; // input 2 clips
         (inputs[11 + 8], inputs[11 + 9]) = (0x8000 - 20 * 256, 0x8000 - 6 * 256);
-        let got = sets(meters(&packet(6, inputs), |a| a != "/ch/02/gate/on"));
+        let mut fx = false;
+        let got = sets(meters(&packet(6, inputs), |a| a != "/ch/02/gate/on", 0, &mut fx));
         assert_eq!((got.len(), got[0].0, got[0].1.len(), got[0].1[1], got[0].1[0]), (2, 1, 48, 0.0, -128.0));
         assert_eq!((got[1].0, got[1].1.len(), got[1].1[2], got[1].1[3]), (2, 96, 0.0, -6.0)); // its gate is off
         let mut outputs = vec![0u16; 32 * 9];
         outputs[25 * 9 + 6] = 0x8000; // the right of LR
-        let got = sets(meters(&packet(7, outputs), |_| true));
-        assert_eq!((got[0].0, got[0].1.len(), got[0].1[25], got[0].1[24]), (3, 32, -18.0, -128.0));
+        let got = sets(meters(&packet(7, outputs.clone()), |_| true, 0, &mut fx));
+        assert_eq!((got.len(), got[0].0, got[0].1.len(), got[0].1[25], got[0].1[24], fx), (2, 3, 32, -18.0, -128.0, false));
+        // With 2 groups those are the first two mixes, and aux 1 is the third. A longer packet also has the effects.
+        outputs.resize(FX_METERS + 8 * 18, 0);
+        (outputs[9 + 6], outputs[4 * 9 + 6], outputs[FX_METERS + 18 + 2], outputs[FX_METERS + 7 * 18 + 4]) = (0x8000 - 256, 0x8000 - 512, 0x8000 - 768, 0x8000 - 1024);
+        let got = sets(meters(&packet(7, outputs), |_| true, 2, &mut fx));
+        assert_eq!((got[0].1[0], got[0].1[20], got[0].1[25], got[1].0, got[1].1[1], got[1].1[4]), (-20.0, -128.0, -18.0, 5, -19.0, -128.0));
+        assert_eq!((got[2].0, &got[2].1[2..4], got[3].0, got[3].1[15], got[3].1.len(), fx), (4, &[-21.0, -21.0][..], 6, -22.0, 16, true));
+        fx = false;
         let mut buses = vec![0u16; 40 * 6];
         buses[37 * 6..][..6].copy_from_slice(&[0x7000, 0x8000, 0, 0x7800, 0xf000, 0xffff]); // FX send 2: the louder of two places, and what isn't a level
-        let got = sets(meters(&packet(0x18, buses), |_| true));
+        let got = sets(meters(&packet(0x18, buses.clone()), |_| true, 0, &mut fx));
+        assert!(meters(&packet(0x18, buses), |_| true, 0, &mut true).is_empty()); // not once the mixes' meters had the effects
         assert_eq!(got, [(4, vec![-128.0, -128.0, -26.0, -18.0, -128.0, -128.0, -128.0, -128.0])]);
         let mut keys = [0u8; 24];
         keys[4 + 3] = 1 << 3; // input 0x1b
-        let lit: Vec<_> = meters(&frame(9, &keys), |_| true).into_iter().filter_map(|s| if let Said::Value(a, Val::Int(1)) = s { Some(a) } else { None }).collect();
+        let lit: Vec<_> = meters(&frame(9, &keys), |_| true, 0, &mut fx).into_iter().filter_map(|s| if let Said::Value(a, Val::Int(1)) = s { Some(a) } else { None }).collect();
         assert_eq!(lit, ["/-stat/solosw/28"]);
         for bad in [&[][..], &[0x7f], &frame(6, &[0; 20]), &frame(7, &[0; 575]), &frame(9, &[]), &frame(0x18, &[0; 479]), &frame(0x16, &[0; 900]), &frame(6, &[0; 1056])[..1000]] {
-            assert!(meters(bad, |_| true).is_empty());
+            assert!(meters(bad, |_| true, 0, &mut fx).is_empty());
         }
     }
 
