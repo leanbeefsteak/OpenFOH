@@ -504,18 +504,29 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     page.press(place, 3);
     await until(() => side.heard.at(-1)[0] === 'place', 'the input in its place');
     assert.deepEqual(side.heard.at(-1), ['place', 25, 2]);
+    page.press(place, 0);
+    await until(() => side.heard.at(-1)[2] === 'empty', 'the place empty again');
+    // Both automixers follow the faders, and their side chain starts at 250 Hz as on a real desk.
+    const faders = '/config/automix/follow', cut = '/config/automix/hpf';
+    page.send({ get: [faders, cut] });
+    await until(() => page.v[faders] === 1 && Math.abs(page.v[cut] - Math.log10(250 / 20) / 3) < 0.001, 'the automixers as the desk has them');
+    page.press(faders, 0); page.press(cut, 0);
+    await until(() => side.heard.at(-1)[1] === 0x12, 'the filter at 20 Hz');
+    assert.deepEqual(side.heard.slice(-2), [['automix', 0x14, 0], ['automix', 0x12, 10710]]);
     // The compressor of input 7 becomes a ducker: only with the switch, and then its own dials are sent.
     await asks(false);
     const type = '/ch/07/dyn/det', depth = '/ch/07/dyn/duck/depth', said = side.heard.length;
     page.send({ get: [type, depth] });
     await until(() => page.v[type] === 1, 'the usual compressor');
     page.press(type, 5); page.press(depth, 1);
-    await sleep(300);
-    assert.equal(side.heard.length, said, 'unproven without the switch');
+    await until(() => side.heard.at(-1)[1] === 'compressor', 'the ducker without the switch');
+    assert.deepEqual(side.heard.slice(said), [[6, 'compressor', 5]], 'its dial is unproven');
+    page.press('/main/st/dyn/det', 9);
+    await until(() => side.heard.at(-1)[0] === 104, 'the bus compressor on the main mix');
     await asks(true);
-    page.press(type, 5); page.press(depth, 1);
-    await until(() => side.heard.at(-1)[1] === 'duck depth', 'the ducker and its depth');
-    assert.deepEqual(side.heard.slice(-2), [[6, 'compressor', 5], [6, 'duck depth', 0x8000]]);
+    page.press(depth, 1); page.press('/ch/07/dyn/tronik/reduction', 0.5); page.press('/ch/07/dyn/limiter/input', 0.75);
+    await until(() => side.heard.at(-1)[1] === 'limiter input', 'the dials of three types');
+    assert.deepEqual(side.heard.slice(-3), [[6, 'duck depth', 0x8000], [6, 'tronik reduction', 50], [6, 'limiter input', 0x8c00]]);
     page.press(type, 0);
     await until(() => side.heard.at(-1)[1] === 'compressor', 'the plain compressor again');
     assert.deepEqual(side.heard.at(-1), [6, 'compressor', 0]);

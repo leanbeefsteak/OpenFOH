@@ -1389,7 +1389,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             note: "",
         }),
         socket,
-        out: broadcast::channel(8192).0,
+        out: broadcast::channel(32_768).0, // shortcut: a desk's whole state must fit at once (the SQ has some 8,300 values), raise it if one ever has more
         next_id: AtomicU64::new(1), // 0 means the mixer itself
     });
     // Windows lets one program have a port for this computer and another the same port for the network, so the port being free says too little.

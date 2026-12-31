@@ -144,6 +144,8 @@ enum Kind {
     Delay(f32),
     /// One byte or number, from 0 to 25: 26 values of Q.
     Width,
+    /// One byte or number, from 0 to 100.
+    Percent,
 }
 
 /// Address, the sender that MixPad gives itself for this setting (0xff: what another remote app uses for all of them), the part of the desk, the setting's number there, and where it is in a strip's record.
@@ -203,9 +205,16 @@ const COMP: &[Setting] = &[
     ("dyn/duck/hold", 0xff, 0x13, 0x1c, 258, Kind::Ms(10., 5000.)),
     ("dyn/mighty/thr", 0xff, 0x13, 0x25, 248, Kind::Db(-36., 18.)),
     ("dyn/mighty/detector", 0xff, 0x13, 0x24, 266, Kind::Switch),
+    // The peak limiter's input and output: SQ MixPad 1.6.1 draws 0 dB at the dial's 24, and 12 dB less at its 36. Its attack goes from the dial's 1 to its 7, and those two ends are only close.
+    ("dyn/limiter/input", 0xff, 0x13, 0x21, 252, Kind::Db(-24., 24.)),
+    ("dyn/limiter/output", 0xff, 0x13, 0x22, 254, Kind::Db(-24., 24.)),
+    ("dyn/limiter/attack", 0xff, 0x13, 0x1e, 262, Kind::Raw(43_497, 50_066)),
+    // OptTronik's two dials are the numbers on them, kept in one byte each. The gain has the make-up gain's message, so what the desk says about it is taken as that.
+    ("dyn/tronik/gain", 0xff, 0x13, 0x10, 244, Kind::Percent),
+    ("dyn/tronik/reduction", 0xff, 0x13, 0x29, 246, Kind::Percent),
 ];
-/// The factory library's entry for each type of compressor, in the order of `Kind::Detector`. SQ MixPad 1.6.1 was seen loading Opto, 16T and Mighty: the others are where its list has them.
-const TYPES: [u8; 9] = [0x20, 0x21, 0x23, 0x24, 0x25, 0x22, 0x26, 0x27, 0x28];
+/// The factory library's entry for each type of compressor, in the order of `Kind::Detector`. SQ MixPad 1.6.1 was seen loading every one of them for the main mix. Once it was thought that the others are where its list has them.
+const TYPES: [u8; 10] = [0x20, 0x21, 0x23, 0x24, 0x25, 0x22, 0x26, 0x27, 0x28, 0x29];
 /// The automixers: a bit for each of 48 places, 24 for each automixer, and further on the input in that place. SQ MixPad 1.6.1 drew a real desk's state with two of them filled in just so.
 const AUTOMIX: (usize, usize, [u8; 4]) = (89_904, 90_020, [0x0e, 0xa5, 0xa5, 0xa5]);
 /// The desk's numbers for the ratios: 0 is 1:1 and 40 is no more than the threshold.
@@ -260,6 +269,10 @@ const PARTS: [(usize, usize, usize, [u8; 4]); 3] = [(SENDS.0, PREAMPS_END.0, PRE
 
 /// Settings of the whole desk: like the others, but with their place in the state, and most have the value where the others have the strip.
 const DESK: &[Setting] = &[
+    // Both automixers share these. SQ MixPad 1.6.1 shows a real desk's state as on, 250 Hz and 5 kHz from these places.
+    ("/config/automix/follow", 0xff, 0x16, 0x14, 90_071, Kind::Switch),
+    ("/config/automix/hpf", 0xff, 0x16, 0x12, 90_016, FREQ),
+    ("/config/automix/lpf", 0xff, 0x16, 0x13, 90_018, FREQ),
     ("/config/pafl/level", 0x42, 0x15, 0x18, 83_080, Kind::Fader),
     ("/config/pafl/trim", 0x42, 0x15, 0x19, 83_082, Kind::Db(-24., 0.)),
     ("/config/pafl/delay", 0x42, 0x14, 0x0e, 83_086, Kind::Delay(682.)),
@@ -664,7 +677,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
 });
 /// The other way round: part of the desk, number there, strip and fifth byte.
 static BY_NUMBER: LazyLock<HashMap<[u8; 4], (&'static str, Kind)>> =
-    LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Set(p) = what { Some(([p.part, p.number, p.strip, p.sub], (a.as_str(), p.kind))) } else { None }).collect());
+    LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Set(p) = what { Some(([p.part, p.number, p.strip, p.sub], (a.as_str(), p.kind))) } else { None }).filter(|(_, (a, _))| !a.ends_with("/dyn/tronik/gain")).collect());
 static DESKWIDE: LazyLock<HashMap<[u8; 2], (&'static str, Kind)>> =
     LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Desk(p) = what { Some(([p.part, p.number], (a.as_str(), p.kind))) } else { None }).collect());
 static NAMES: LazyLock<HashMap<u8, &'static str>> = LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Name(strip) = what { Some((*strip, a.as_str())) } else { None }).collect());
@@ -683,19 +696,18 @@ pub fn fixed(addr: &str) -> bool {
 /// A guess: never seen at work, and it has one source only or the page can't show what the desk has. Outputs 13 to 16 and AES, because no state with them was read.
 /// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a real desk's state has where we read it. The direct outs, the jacks A and B (rows 16 and 17), the outputs on SLink, USB, the I/O Port and for personal mixers, the automixers' switches and where an aux takes its sound.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..=15 | 18..=19))) || addr.contains("/preamp/tube/") || ["/dyn/out", "/dyn/opto/", "/dyn/duck/", "/dyn/mighty/"].iter().any(|a| addr.contains(a))
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Patch(_) | What::Output(CHANGEABLE_OUTPUTS..=15 | 18..=19))) || addr.contains("/preamp/tube/") || ["/dyn/out", "/dyn/opto/", "/dyn/duck/", "/dyn/mighty/", "/dyn/limiter/", "/dyn/tronik/"].iter().any(|a| addr.contains(a))
 }
 /// The same for one value of a control that is proven otherwise: setting an output to nothing.
 pub fn unproven_value(addr: &str, v: &Val) -> bool {
-    // Another type of compressor is loaded from the library, which replaces its settings.
-    matches!((ALL.get(addr), v), (Some(What::Output(_)), Val::Int(0))) || (addr.ends_with("/dyn/det") && matches!(v, Val::Int(2..)))
+    matches!((ALL.get(addr), v), (Some(What::Output(_)), Val::Int(0)))
 }
 /// As `write`, for what can only be said with the old value: taking away what feeds an output names it, as SQ MixPad 1.6.1 does.
 pub fn change(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
     match (ALL.get(addr), v) {
         (Some(What::Output(i)), Val::Int(0)) => feed_out(old).map_or(vec![], |[strip, _]| vec![vec![0xf7, 0x0b, PATCH.0, 0x0c, strip, 0, spot(*i).1, spot(*i).2]]),
-        // To or from another type of compressor: the library's entry is loaded, as SQ MixPad 1.6.1 does for an input. Between peak and RMS it stays the old message.
-        (Some(What::Set(p)), Val::Int(new @ 0..=8)) if matches!(p.kind, Kind::Detector) && p.strip < 48 && (*new >= 2 || matches!(old, Val::Int(2..))) => {
+        // To or from another type of compressor: the library's entry is loaded, as SQ MixPad 1.6.1 does for an input and for the main mix. Between peak and RMS it stays the old message.
+        (Some(What::Set(p)), Val::Int(new @ 0..=9)) if matches!(p.kind, Kind::Detector) && (*new >= 2 || matches!(old, Val::Int(2..))) => {
             vec![vec![0xf7, 0xff, 0x04, 0x0c, p.strip, 1, TYPES[*new as usize], 0]]
         }
         _ => write(addr, v),
@@ -746,6 +758,8 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
         // All 8 every time, because only the page knows which one was pressed. The others are told what they are already.
         (Some(What::Groups(strip, number, _)), Val::Int(bits)) => (0..8).map(|i| vec![0xf7, 0x3a, 0x07, *number, *strip, i, (bits >> i & 1) as u8, 0]).collect(),
         (Some(What::Solo(strip)), Val::Int(on)) => vec![vec![0xf7, 0x08, 0x15, 0x0c, *strip, 0, (*on != 0).into(), 0]],
+        // Taking an input out, as SQ MixPad 1.6.1 does for each place when an automixer is cleared.
+        (Some(What::Member(place)), Val::Int(0)) => vec![vec![0xf7, 0xff, 0x16, 0x0e, *place, 0, 0, 0]],
         (Some(What::Member(place)), Val::Int(input @ 1..=48)) => vec![vec![0xf7, 0xff, 0x16, 0x0d, *place, 0, *input as u8 - 1, 0]],
         (Some(What::Desk(p)), v) => p.kind.out(v).map_or(vec![], |n| {
             let [low, high] = n.to_le_bytes();
@@ -999,7 +1013,7 @@ fn text(b: &[u8]) -> String {
 impl Kind {
     /// In the state these take one byte, and the byte after it is something else.
     fn is_byte(self) -> bool {
-        matches!(self, Kind::Switch | Kind::Not | Kind::High | Kind::Detector | Kind::Code(_) | Kind::Width)
+        matches!(self, Kind::Switch | Kind::Not | Kind::High | Kind::Detector | Kind::Code(_) | Kind::Width | Kind::Percent)
     }
     /// None: a value we don't know, so the control stays empty and can't be moved.
     fn read(self, n: u16) -> Option<Val> {
@@ -1021,6 +1035,7 @@ impl Kind {
             Kind::Ms(a, b) => part((x - 17876.0) / 2587.0, a.ln(), b.ln()),
             Kind::Delay(max) => part(x / 96.0, 0.0, max),
             Kind::Width => part((n <= 25).then_some(x)?, 0.0, 25.0),
+            Kind::Percent => part(x, 0.0, 100.0),
         })
     }
     fn out(self, v: &Val) -> Option<u16> {
@@ -1045,6 +1060,7 @@ impl Kind {
             Kind::Ms(a, b) => 17876.0 + 2587.0 * between(a.ln(), b.ln()),
             Kind::Delay(max) => 96.0 * between(0.0, max),
             Kind::Width => between(0.0, 25.0),
+            Kind::Percent => between(0.0, 100.0),
             Kind::Switch | Kind::Not | Kind::High | Kind::Steps(_) | Kind::Bit(_) | Kind::Detector | Kind::Code(_) => return None,
         };
         Some(n.round() as u16)
@@ -1137,11 +1153,11 @@ mod tests {
             assert!([0x0c, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14].contains(&p.part) || p.part == 0x0d || [(0x07, 0x0f), (0x07, 0x19), (0x07, 0x12)].contains(&(p.part, p.number)), "{addr}");
             assert_eq!((p.part, p.number < 0x0f, p.sub == 1 || p.sub == 2) == (0x0c, true, true), addr.starts_with("/headamp/") || (p.part == 0x0c && p.number < 0x0f), "{addr}");
         }
-        assert_eq!(BY_NUMBER.len(), ALL.values().filter(|w| matches!(w, What::Set(_))).count()); // no two settings share a message
+        assert_eq!(BY_NUMBER.len() + 79, ALL.values().filter(|w| matches!(w, What::Set(_))).count()); // no two settings share a message, but OptTronik's gain on each of 79 strips
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 12 + 48, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 17 + 48 + 3, 91, 80 * 2));
         // What all direct outs follow, as SQ MixPad 1.6.1 sent it, and where a real SQ-5's state has it.
         let direct = |a: &str, v| write(&format!("/config/dirout/{a}"), &Val::Int(v)).concat();
         assert_eq!((direct("source", 4), direct("source", 6), direct("mute", 0), direct("fader", 1), direct("mutegroup", 1)), (hex("F7 3A 07 13 04 00 00 00"), hex("F7 3A 07 13 06 00 00 00"), hex("F7 3A 07 14 00 00 00 00"), hex("F7 3A 07 15 01 00 00 00"), hex("F7 3A 07 18 01 00 00 00")));
@@ -1319,16 +1335,19 @@ mod tests {
         assert_eq!(member(&p, "01"), None);
         p[89_900..89_904].copy_from_slice(&AUTOMIX.2);
         assert_eq!((member(&p, "01"), member(&p, "02"), member(&p, "26"), member(&p, "48")), (Some(Val::Int(11)), Some(Val::Int(0)), Some(Val::Int(12)), Some(Val::Int(0))));
-        assert_eq!((write("/config/automix/place/25", &Val::Int(2)).concat(), write("/config/automix/place/01", &Val::Int(0)).len()), (hex("F7 FF 16 0D 18 00 01 00"), 0));
+        assert_eq!((write("/config/automix/place/25", &Val::Int(2)).concat(), write("/config/automix/place/02", &Val::Int(0)).concat()), (hex("F7 FF 16 0D 18 00 01 00"), hex("F7 FF 16 0E 01 00 00 00")));
         assert_eq!(message(8, &hex("16 16 0D 01 00 02 00"), 12), Some(Said::Value("/config/automix/place/02".into(), Val::Int(3))));
         // Another type of compressor is loaded from the library, also on the way back to peak. Between peak and RMS it is the old message, and a mix has no such message.
         let load = |a: &str, old: i32, new: i32| change(a, &Val::Int(old), &Val::Int(new)).concat();
         assert_eq!((load("/ch/02/dyn/det", 0, 7), load("/ch/01/dyn/det", 3, 0), load("/ch/01/dyn/det", 0, 1)), (hex("F7 FF 04 0C 01 01 27 00"), hex("F7 FF 04 0C 00 01 20 00"), hex("F7 38 13 0D 00 00 01 00")));
-        assert!(load("/bus/01/dyn/det", 0, 2).is_empty() && load("/ch/01/dyn/det", 0, 9).is_empty() && unproven_value("/ch/01/dyn/det", &Val::Int(2)) && !unproven_value("/ch/01/dyn/det", &Val::Int(1)));
+        assert_eq!((load("/main/st/dyn/det", 0, 9), load("/ch/01/dyn/det", 0, 10).len()), (hex("F7 FF 04 0C 68 01 29 00"), 0));
+        assert!(!unproven_value("/ch/01/dyn/det", &Val::Int(2)));
+        // Both automixers' filter and whether they follow the faders, as MixPad sent them.
+        assert_eq!((write("/config/automix/follow", &Val::Int(1)).concat(), ALL.get("/config/automix/hpf").map(|w| if let What::Desk(p) = w { p.kind.read(30_009) } else { None })), (hex("F7 FF 16 14 01 00 00 00"), Some(Kind::Hz(20., 20000.).read(30_009))));
         // The other types' dials, as MixPad sent them: a ducker's attack of 13.5 ms and its depth of 0 dB, a 16T's output of 1 dB.
         let dial = |a: &str, v: f32| { let Some(What::Set(p)) = ALL.get(a) else { panic!("{a}") }; (p.number, p.kind.out(&Val::Float(p.kind.read(v as u16).and_then(|v| if let Val::Float(f) = v { Some(f) } else { None }).unwrap())).unwrap()) };
         assert_eq!((dial("/ch/04/dyn/duck/attack", 24617.), dial("/ch/04/dyn/duck/depth", 32768.), dial("/ch/02/dyn/out", 35080.)), ((0x18, 24617), (0x1b, 32768), (0x23, 35080)));
-        assert!(unproven("/ch/04/dyn/duck/hold") && unproven("/main/dyn/out") && unproven("/ch/01/dyn/opto/burn") && !unproven("/ch/01/dyn/thr") && !unproven("/config/automix/place/01"));
+        assert!(unproven("/ch/04/dyn/duck/hold") && unproven("/main/dyn/out") && unproven("/ch/01/dyn/opto/burn") && unproven("/ch/05/dyn/limiter/input") && unproven("/ch/07/dyn/tronik/gain") && !unproven("/ch/01/dyn/thr") && !unproven("/config/automix/place/01"));
         p[81_292 + 4 * 0x21..][..4].copy_from_slice(&hex("68 00 10 FE"));
         assert_eq!((at(&p, "14"), at(&p, "15"), at(&p, "17"), at(&p, "18")), (Some(Val::Int(0)), None, Some(Val::Int(0)), Some(Val::Int(2))));
         // A USB output is at place 236 of the table, and the first one for personal mixers at 64.

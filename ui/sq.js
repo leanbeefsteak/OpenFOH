@@ -67,18 +67,19 @@ const GATE = [
 ];
 /** For the dry and wet sound of parallel compression: 0 is off. */
 const BLEND = { ...lin(-60, 0, 'dB'), step: 1 / 60, to: (v) => (v <= 0 ? -Infinity : 60 * v - 60) };
+const unsure = (what) => `Not tried on a real desk: ${what} It may do nothing, or something else than it says.`;
 const COMP = [
-  ['dyn/on', 'Compressor', toggle()], ['dyn/det', 'Type', pick('Peak', 'RMS', 'Opto', '16T', '16 VU', 'Ducker', 'Peak limiter', 'Mighty', 'Opt Tronik', 'Bus', 'Other'), { confirmOn: 'Change the compressor’s type? Another type than peak or RMS is loaded from the desk’s library, which replaces the compressor’s settings. That is unproven and needs “Show unproven controls” on the Connect page, and only works on an input.' }], ['dyn/thr', 'Threshold', lin(-46, 18, 'dB')], ['dyn/ratio', 'Ratio', pick(RATIOS.map((r) => `${r === Infinity ? '∞' : r}:1`))], ['dyn/mgain', 'Make-up gain', lin(0, 18, 'dB')],
+  ['dyn/on', 'Compressor', toggle()], ['dyn/det', 'Type', pick('Peak', 'RMS', 'Opto', '16T', '16 VU', 'Ducker', 'Peak limiter', 'Mighty', 'Opt Tronik', 'Bus', 'Other'), { confirmOn: unsure('change the compressor’s type? Another type than peak or RMS is loaded from the desk’s library, which replaces the compressor’s settings.'), confirmOff: unsure('change the compressor’s type? It is loaded from the desk’s library, which replaces the compressor’s settings.') }], ['dyn/thr', 'Threshold', lin(-46, 18, 'dB')], ['dyn/ratio', 'Ratio', pick(RATIOS.map((r) => `${r === Infinity ? '∞' : r}:1`))], ['dyn/mgain', 'Make-up gain', lin(0, 18, 'dB')],
   ['dyn/knee', 'Knee', toggle('Soft', 'Hard')], ['dyn/attack', 'Attack', log(0.03, 300, 'ms')], ['dyn/release', 'Release', log(50, 2000, 'ms')], ['dyn/filter/on', 'Key filter', toggle()], ['dyn/filter/type', 'Filter type', pick('High pass', 'Band pass', 'Low pass')], ['dyn/filter/f', 'Key frequency', EQ.f],
   ['dyn/parallel', 'Parallel', toggle()], ['dyn/dry', 'Dry', BLEND], ['dyn/wet', 'Wet', BLEND],
 ];
-/** The compressor's other types have dials of their own. Unproven: the numbers are what SQ MixPad 1.6.1 sent, and the peak limiter and OptTronik have none here. */
+/** The compressor's other types have dials of their own. Unproven: the numbers are what SQ MixPad 1.6.1 sent. Not all of them are here. */
 const SPEED = pick('Fast', 'Medium', 'Slow'), DIAL = Object.fromEntries(COMP.map(([a, ...rest]) => [a.slice(4), [a, ...rest]])), OUT = ['dyn/out', 'Output gain', lin(-18, 18, 'dB')];
 const TYPES = {
   2: [DIAL.thr, DIAL.ratio, OUT, ['dyn/opto/attack', 'Attack', SPEED], ['dyn/opto/recovery', 'Recovery', SPEED], ['dyn/opto/burn', 'Burn', toggle()], ['dyn/opto/transient', 'Transient', toggle()]],
   3: [DIAL.thr, DIAL.ratio, DIAL.knee, OUT], 4: [DIAL.thr, DIAL.ratio, OUT],
   5: [['dyn/duck/thr', 'Threshold', lin(-46, 18, 'dB')], ['dyn/duck/depth', 'Depth', BLEND], ['dyn/duck/attack', 'Attack', log(0.03, 300, 'ms')], ['dyn/duck/hold', 'Hold', log(10, 5000, 'ms')], ['dyn/duck/release', 'Release', log(20, 2000, 'ms')]],
-  6: [], 7: [['dyn/mighty/thr', 'Threshold', lin(-36, 18, 'dB')], OUT, ['dyn/mighty/detector', 'Detector', toggle('Average', 'Peak')]], 8: [], 9: [],
+  6: [['dyn/limiter/input', 'Input', lin(-24, 24, 'dB')], ['dyn/limiter/output', 'Output', lin(-24, 24, 'dB')], ['dyn/limiter/attack', 'Attack', { ...lin(1, 7, ''), step: 1 / 60 }]], 7: [['dyn/mighty/thr', 'Threshold', lin(-36, 18, 'dB')], OUT, ['dyn/mighty/detector', 'Detector', toggle('Average', 'Peak')]], 8: [['dyn/tronik/gain', 'Gain', { ...lin(0, 100, ''), step: 0.01 }], ['dyn/tronik/reduction', 'Peak reduction', { ...lin(0, 100, ''), step: 0.01 }]], 9: [],
 };
 const KEYED = [...COMP, ['dyn/keysrc', 'Listens to', pick('Itself', range(48, (i) => `Ch ${i}`), 'Other')]];
 const KEY = ['Key filter', ['filter/on', 'filter/f']];
@@ -149,7 +150,6 @@ const sides = (list) => list.flatMap((s) => [`${s.short} L`, `${s.short} R`]);
 const FEED = pick('Nothing', 'Main L', 'Main R', sides(BUS), sides(GRP), sides(MTX), sides(FXR), CH.map((s) => `${s.short} direct`), 'Solo L', 'Solo R', 'Listen L', 'Listen R', 'Listen mono', 'Talkback', 'Other (set it at the desk)');
 /** The rows of the outputs page, in the order of `spot` in src/desk/sqside.rs. */
 const SOCKETS = [...range(16, (i) => `Output ${i}`), 'Jack A', 'Jack B', 'AES L', 'AES R'];
-const unsure = (what) => `Not tried on a real desk: ${what} It may do nothing, or something else than it says.`;
 /** Where an input's insert goes, in the order of `What::Patch` in src/desk/sqside.rs. */
 const INSERT_IN = [...INSERT, ['insert/patch', 'Sends to, returns from', pick('Not shown', 'Nowhere', range(12, (o) => range(16, (i) => `Output ${o}, socket ${i}`)).flat()), { blind: true, confirmOn: unsure('change where this insert goes?') }]];
 const PAGES = [
@@ -157,9 +157,9 @@ const PAGES = [
   ...[['SLink outputs', 'slink', 128], ['Personal mixers', 'me', 40], ['USB outputs', 'usb', 32], ['I/O Port outputs', 'io', 128]].map(([title, word, many]) => ({ title,
     rows: range(many, (i) => [`/outputs/${word}/${String(i).padStart(many > 99 ? 3 : 2, '0')}/src`, `Output ${i}`, FEED, { confirmOn: unsure(`change what feeds this output?`), confirmOff: unsure(`take away what feeds this output?`) }]),
     note: 'Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk.' })),
-  { title: 'Automix', rows: [1, 2].map((i) => [`/config/automix/${i}/on`, `Automixer ${i}`, toggle(), { confirmOn: unsure(`turn automixer ${i} on?`), confirmOff: unsure(`turn automixer ${i} off?`) }]), note: 'Which channels are in an automixer is set on the desk. Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk.' },
-  ...[1, 2].map((m) => ({ title: `Automixer ${m} inputs`, rows: range(24, (i) => [`/config/automix/place/${nn(24 * (m - 1) + i)}`, `Place ${i}`, pick('Empty', range(48, (c) => `Ch ${c}`)), { confirmOn: unsure('put this input into the automixer?') }]),
-    note: 'Taking an input out again is done on the desk. Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk.' })),
+  { title: 'Automix', rows: [1, 2].map((i) => [`/config/automix/${i}/on`, `Automixer ${i}`, toggle(), { confirmOn: unsure(`turn automixer ${i} on?`), confirmOff: unsure(`turn automixer ${i} off?`) }]).concat([['/config/automix/follow', 'Follow the faders', toggle()], ['/config/automix/hpf', 'Side chain high pass', log(20, 20000, 'Hz')], ['/config/automix/lpf', 'Side chain low pass', log(20, 20000, 'Hz')]]), note: 'The last three are for both automixers. Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk.' },
+  ...[1, 2].map((m) => ({ title: `Automixer ${m} inputs`, rows: range(24, (i) => [`/config/automix/place/${nn(24 * (m - 1) + i)}`, `Place ${i}`, pick('Empty', range(48, (c) => `Ch ${c}`)), { confirmOn: unsure('put this input into the automixer?'), confirmOff: unsure('take this input out of the automixer?') }]),
+    note: 'Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk.' })),
   { title: 'Aux sources', rows: range(12, (i) => [`/bus/${nn(i)}/config/tap`, `Aux ${i} takes its sound`, pick('After the preamp', 'After the EQ', 'After the compressor', 'After the delay'), { confirmOn: unsure(`change where aux ${i} takes its sound?`), confirmOff: unsure(`change where aux ${i} takes its sound?`) }]), note: 'Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk.' },
   { title: 'Direct outs', rows: [['source', 'Taken', pick('After the preamp', 'After the low cut', 'After the gate', 'After the insert', 'After the EQ', 'After the compressor', 'After the delay')], ['fader', 'Follow faders', toggle()], ['mute', 'Follow mutes', toggle()], ['dcafader', 'Follow DCA faders', toggle()], ['dcamute', 'Follow DCA mutes', toggle()], ['mutegroup', 'Follow mute groups', toggle()]]
     .map(([a, label, spec]) => [`/config/dirout/${a}`, label, spec, { confirmOn: unsure(`set “${label}” for all direct outs of the desk?`), confirmOff: unsure(`set “${label}” for all direct outs of the desk?`) }]), note: 'For all direct outs at once. Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk.' },
@@ -174,9 +174,9 @@ export const MIX = desk(3);
 const PLUS = desk(6), SQ = {
   ...MIX, ...AUDIO, ROUTING: [...MIX.ROUTING, ...PAGES], SNAPSHOTS: { ...MIX.SNAPSHOTS, names: 300, edit: 256, note: 'Not tried on a real desk yet, so back up your show before you save, rename or delete here. Each of these also moves the desk’s own scene list to that scene, and its Go key then loads that one. Scenes 257 to 300 can only be loaded.' },
   hasName: () => true, hasColour: () => true, labelFixed: (s) => s.type === 'dca', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Light blue', 'White'],
-  RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, loadOf: (n) => [`/fx/${n}/load`, LIBRARY, shelfOf, '/fx/library'], unproven: (a) => /^\/outputs\/local\/(1[3-6]|19|20)\/|\/insert\/patch$|\/preamp\/tube\/|\/dyn\/(out|(opto|duck|mighty)\/\w+)$/.test(a),
+  RACKS: 8, EFFECTS, effectsFor: () => CODES, parOf: fxPar, presetOf: (n) => `/fx/${n}/name`, loadOf: (n) => [`/fx/${n}/load`, LIBRARY, shelfOf, '/fx/library'], unproven: (a) => /^\/outputs\/local\/(1[3-6]|19|20)\/|\/insert\/patch$|\/preamp\/tube\/|\/dyn\/(out|(opto|duck|mighty|limiter|tronik)\/\w+)$/.test(a),
     pluginOf: (s, part) => (part === 'dyn' && (input(s) || output(s)) ? { at: `${s.base}/dyn/det`, label: 'Type', spec: DIAL.det[2], opt: DIAL.det[3], controls: (v) => TYPES[v]?.map(([a, ...rest]) => [`${s.base}/${a}`, ...rest]) } : undefined),
-    checked: (a) => /^\/(outputs\/(local\/1[78]|slink|me|usb|io)|config\/(dirout|automix))\/|\/(dirout\/level|config\/tap)$/.test(a), muteNameAt: (i) => `/config/mutename/${i}`, TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? { source: SOURCE, pre: [...INPUT.pre, ['dirout/level', 'Direct out level', level], ['preamp/tube/on', 'Tube stage', toggle()], ['preamp/tube/level', 'Tube level', lin(-24, 12, 'dB')], ['preamp/tube/mode', 'Tube mode', pick('Pentode', 'Triode', 'Warm pentode', 'Dual pentode', 'Pentode triode', 'High drive')]] } : undefined),
+    checked: (a) => /^\/(outputs\/(local\/1[78]|slink|me|usb|io)|config\/(dirout|automix))\/|\/(dirout\/level|config\/tap|dyn\/det)$/.test(a), muteNameAt: (i) => `/config/mutename/${i}`, TEMPO: ['/fx/tempo', 'Tempo', { ...lin(50, 2000, 'ms'), step: 1 / 1950 }], inputOf: (s) => (input(s) ? { source: SOURCE, pre: [...INPUT.pre, ['dirout/level', 'Direct out level', level], ['preamp/tube/on', 'Tube stage', toggle()], ['preamp/tube/level', 'Tube level', lin(-24, 12, 'dB')], ['preamp/tube/mode', 'Tube mode', pick('Pentode', 'Triode', 'Warm pentode', 'Dual pentode', 'Pentode triode', 'High drive')]] } : undefined),
     doubtOf: (s) => (input(s) ? 'The tube stage of an SQ’s inputs is unproven: nobody has seen it work on a real desk. It may do nothing, or set something else than it says.' : undefined), ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []),
   ampOf: (s, [n]) => (hasAmp(n) ? n : -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => ['Mic gain', lin(0, 60, 'dB')], hasPhantom: hasAmp, hasPad: hasAmp, trimOf: () => TRIM,
   insertFor: (s) => (input(s) ? INSERT_IN : output(s) ? INSERT : []), INSERTNOTE: 'What it goes to is chosen on the desk. Until then the desk keeps it off.', geqFor: (s) => (output(s) ? GEQ : []),
@@ -200,7 +200,7 @@ const PLUS = desk(6), SQ = {
     if (/^\/(headamp|-stat)\/|\/pre$/.test(a) || part === 'grp' || part === 'insert' || x === 'invert') return 0;
     if (x === 'trim' || part === 'geq') return x === 'on' ? 1 : 0.5;
     if (!['preamp', 'gate', 'dyn', 'delay'].includes(part)) return MIX.start(a);
-    if (/\/dyn\/(out|(opto|duck|mighty)\/\w+)$/.test(a)) return a.endsWith('/out') ? 0.5 : 0;
+    if (/\/dyn\/(out|(opto|duck|mighty|limiter|tronik)\/\w+)$/.test(a)) return /\/(out|input|output)$/.test(a) ? 0.5 : 0;
     if (part === 'dyn' && ['ratio', 'wet', 'det'].includes(x)) return x === 'ratio' ? RATIOS.indexOf(3) : 1;
     const at = START[part]?.[last ?? x], spec = [...FILTER, ...GATE, ...COMP].find(([p]) => `/${p}` === a.slice(a.indexOf(`/${part}/`)))?.[2];
     return at && spec.from ? spec.from(at) : 0;
