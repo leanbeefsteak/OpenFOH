@@ -364,13 +364,17 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     side.list[6] = null;
   });
   await t.test('meters show the right strip, and what a gate or compressor takes away only while it is on', async () => {
-    Object.assign(side.levels, { 0: 18, 47: -12, 88: [8, -2], 104: [-2, 18], 117: [-128, 8], 110: [-2, 8], 64: [15, 10] });
+    Object.assign(side.levels, { 0: 18, 47: -12, 88: [8, -2], 104: [-2, 18], 117: [-128, 8], 110: [-2, 8], 64: [15, 10], 120: [6, -4] });
+    Object.assign(side.bands, { 0: 18, 1: 8, 60: -2 });
     side.taken[1] = [-20, -6]; side.taken[2] = [-20, -6];
     side.change(1, 'gate on', 1); side.change(1, 'comp on', 1); side.change(2, 'gate on', 0); side.change(2, 'comp on', 0);
     const db = (at, i = 1) => Math.round(20 * Math.log10(page.meters[at[0]]?.[at[i]])), strips = [S.CH[0], S.CH[47], S.BUS[0], S.MAIN, S.MTX[2], S.FXS[3], S.FXR[0]];
     await until(() => db(S.meterOf(S.CH[0])) === 0 && db(S.compMeterOf(S.CH[1])) === -6 && db(S.compMeterOf(S.CH[2])) === 0, () => `levels ${strips.map((s) => db(S.meterOf(s)))}, taken ${[1, 2].map((i) => db(S.compMeterOf(S.CH[i])))}`);
     assert.deepEqual(strips.map((s) => [db(S.meterOf(s)), S.meterOf(s)[2] && db(S.meterOf(s), 2)]), [[0, undefined], [-30, undefined], [-10, -20], [-20, 0], [-128, -10], [-20, -20], [-3, -8]]); // an FX send has one level, and an FX return two
     assert.deepEqual([1, 2].map((i) => [db(S.gateMeterOf(S.CH[i])), db(S.compMeterOf(S.CH[i]))]), [[-20, -6], [0, 0]]);
+    // Matrix 6, and the spectrum's first, second and last band as the page spreads them over 100 points.
+    assert.deepEqual([db(S.meterOf(S.MTX[5])), db(S.meterOf(S.MTX[5]), 2)], [-12, -22]);
+    assert.deepEqual([0, 2, 99].map((i) => page.meters[S.SPECTRUM][i]), [0, -10, -20]);
     side.change(1, 'comp on', 0);
   });
   await t.test('solo works both ways, and is not trusted without the meters that tell it', async () => {
@@ -517,12 +521,12 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     assert.deepEqual(side.heard.slice(-2), [['automix', 0x14, 0], ['automix', 0x12, 10710]]);
     // The compressor of input 7 becomes a ducker: only with the switch, and then its own dials are sent.
     await asks(false);
-    const type = '/ch/07/dyn/det', depth = '/ch/07/dyn/duck/depth', said = side.heard.length;
-    page.send({ get: [type, depth] });
-    await until(() => page.v[type] === 1, 'the usual compressor');
-    page.press(type, 5); page.press(depth, 1);
+    const type = '/ch/07/dyn/det', depth = '/ch/07/dyn/duck/depth', recovery = '/ch/07/dyn/opto/recovery', said = side.heard.length;
+    page.send({ get: [type, depth, recovery] });
+    await until(() => page.v[type] === 1 && page.v[recovery] !== undefined, 'the usual compressor');
+    page.press(recovery, 1); page.press(type, 5);
     await until(() => side.heard.at(-1)[1] === 'compressor', 'the ducker without the switch');
-    assert.deepEqual(side.heard.slice(said), [[6, 'compressor', 5]], 'its dial is unproven');
+    assert.deepEqual(side.heard.slice(said), [[6, 'compressor', 5]], 'the Opto’s recovery is unproven');
     page.press('/main/st/dyn/det', 9);
     await until(() => side.heard.at(-1)[0] === 104, 'the bus compressor on the main mix');
     await asks(true);
@@ -565,11 +569,32 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
 
   await t.test('nothing that isn’t offered can be sent', async () => {
     const before = side.heard.length;
-    for (const a of ['/ch/01/config/linked', '/headamp/000/gain', '/headamp/000/phantom', '/headamp/033/phantom', '/headamp/177/phantom', '/grp/01/preamp/trim', '/bus/01/mix/17/pre', '/ch/01/mix/17/pre', '/-stat/solosw/92', '/main/st/grp/dca', '/ch/01/dyn/type', '/dca/1/config/name', '/fxrtn/01/dyn/on', '/grp/01/config/source', '/dca/1/config/color', '/fx/1/type', '/-snap/01/name', '/config/talk/phantom', '/fx/1/par/SMR/25']) page.press(a, 1);
+    for (const a of ['/-stat/rta/source', '/headamp/000/gain', '/headamp/000/phantom', '/headamp/033/phantom', '/headamp/177/phantom', '/grp/01/preamp/trim', '/bus/01/mix/17/pre', '/ch/01/mix/17/pre', '/-stat/solosw/92', '/main/st/grp/dca', '/ch/01/dyn/type', '/dca/1/config/name', '/fxrtn/01/dyn/on', '/grp/01/config/source', '/dca/1/config/color', '/fx/1/type', '/-snap/01/name', '/config/talk/phantom', '/fx/1/par/SMR/25']) page.press(a, 1);
     page.press(GATE, 'x'); page.press(NAME, 5); page.press(TYPE, 7);
     page.send({ set: [[GATE, 0]], t: page.stamp - 1500 });
     await sleep(600);
     assert.deepEqual([side.heard.length, side.wrong, desk.heard], [before, [], []]);
+  });
+  await t.test('a gang and the stereo pairs are told whole, and taking an input out of a gang needs the switch', async () => {
+    const asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    const link = (n) => `/ch/0${n}/config/linked`, all = [link(1), link(2), link(4), '/config/gang/1/mute', '/config/stereo/in/05', '/-stat/rta/source'];
+    page.send({ get: all });
+    await until(() => page.v[link(1)] === 1 && page.v[link(4)] === 0 && page.v['/config/gang/1/mute'] === 0 && page.v['/config/stereo/in/05'] === 0, () => `inputs 1 and 2 in gang 1: ${all.map((a) => page.v[a])}`);
+    page.press(link(4), 1);
+    await until(() => side.gangs.length === 1, 'the gang');
+    page.press('/config/gang/1/mute', 1);
+    await until(() => side.gangs.length === 2, 'what it shares');
+    assert.deepEqual(side.gangs, [[0, 0, [0, 1, 3]], [0, 0x100, [0, 1, 3]]]);
+    page.press('/config/stereo/in/05', 1);
+    await until(() => side.heard.some((h) => `${h}` === 'stereo,16'), 'inputs 9 and 10 as a pair');
+    page.press(link(4), 0); // a guess, and the switch is off
+    await until(() => page.v[link(4)] === 1, 'the page is put right');
+    await asks(true);
+    page.press(link(4), 2);
+    await until(() => side.gangs.length === 4, 'out of gang 1 and into gang 2');
+    assert.deepEqual([side.gangs.slice(2), side.wrong], [[[0, 0x100, [0, 1]], [1, 0, [3]]], []]);
+    await asks(false);
+    side.link(0xff, 3);
   });
   await t.test('if only the second connection goes silent, the mix goes on and its own settings can’t be moved', async () => {
     const before = side.heard.length, resets = page.resets;

@@ -763,7 +763,9 @@ function configPage(s) {
       return el;
     }),
     S.automixFor(s).length ? panel('Automix', S.automixMeterOf(s) ? levelNow('Gain now', S.automixMeterOf(s), 12) : null, ...tiles('', S.automixFor(s))) : null,
-    S.linkedAt(s) ? panel(s.type === 'bus' ? 'Linked outputs' : 'Linked inputs', linkedWith(s)) : null,
+    S.linkedAt(s) ? panel(s.type === 'bus' ? 'Linked outputs' : 'Linked inputs', S.gangPick ? tile(S.linkedAt(s), 'Gang', S.gangPick) : null, linkedWith(s),
+      S.gangPick ? h('p', { class: 'dim' }, 'Taking an input out of a gang, or moving it to another, is a guess: it is only sent with unproven controls switched on. A gang holds 12 inputs at most.') : null) : null,
+    ...S.gangsFor(s).map(([n, list]) => { const el = panel(`Gang ${n} shares`, ...tiles('', list)); el.hidden = true; bind(S.linkedAt(s), (v) => { el.hidden = v !== n; }); return el; }),
     S.linkOf(s) ? panel('Stereo link', linkTile(s), offline ? h('p', { class: 'dim' }, 'Offline, linked strips don’t follow each other.') : null,
       ...(S.LINKPARTS.length ? [h('p', { class: 'dim' }, 'What linked pairs share, for the whole mixer'), ...tiles('', S.LINKPARTS)] : [])) : null,
     groups.mute ? panel('Mute groups', bitButtons(`${b}/grp/mute`, upTo(groups.mute))) : null, groups.dca ? panel('DCA', bitButtons(`${b}/grp/dca`, upTo(groups.dca))) : null);
@@ -786,7 +788,7 @@ function linkedWith(s) {
     const group = vals.get(S.linkedAt(s));
     if (group === undefined) return;
     const others = rest.filter((x) => group && vals.get(S.linkedAt(x)) === group).map((x) => x.short);
-    el.textContent = others.length ? `Linked with ${others.join(', ')}. This can only be changed at the desk.` : group ? 'Linked with something else.' : 'Not linked. If that changes at the desk, it can take a while to show here.';
+    el.textContent = others.length ? `Linked with ${others.join(', ')}.${S.gangPick ? '' : ' This can only be changed at the desk.'}` : group ? 'Linked with something else.' : 'Not linked. If that changes at the desk, it can take a while to show here.';
   };
   for (const x of [s, ...rest]) bind(S.linkedAt(x), draw);
   return el;

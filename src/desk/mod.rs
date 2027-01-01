@@ -144,7 +144,7 @@ pub trait Desk: Send {
         false
     }
     /// The same for one value of a control that is proven otherwise.
-    fn unproven_value(&self, _addr: &str, _v: &Val) -> bool {
+    fn unproven_value(&self, _addr: &str, _old: &Val, _new: &Val) -> bool {
         false
     }
     /// Does this setting go over that second connection? Then `read` gives None for it, and `write` gives messages for that connection only.
@@ -155,8 +155,8 @@ pub trait Desk: Send {
     fn told_by(&self, _addr: &str) -> Option<String> {
         None
     }
-    /// As `write`, for a desk where it matters what the setting was before.
-    fn change(&self, addr: &str, _old: &Val, new: &Val) -> Vec<Vec<u8>> {
+    /// As `write`, for a desk where it matters what the setting was before. `look` gives any other setting as it is now.
+    fn change(&self, addr: &str, _old: &Val, new: &Val, _look: &dyn Fn(&str) -> Option<Val>) -> Vec<Vec<u8>> {
         self.write(addr, new)
     }
 

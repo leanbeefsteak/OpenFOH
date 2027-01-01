@@ -65,6 +65,8 @@ export let RTATAPS;
 
 /** The switch that links this strip with its neighbour as a stereo pair. */
 export let linkOf;
+/** gangPick: the choices of linkedAt where it can be set here. gangsFor: for a strip, each gang's number with the tiles of what that gang shares. */
+export let gangPick, gangsFor;
 /** What a strip's input has: { source: settings, pre: settings }. */
 export let inputOf;
 /** The addresses that decide which preamp feeds a strip (none if it is always the same one), and the preamp's number worked out from their values, or below 0 without one.
@@ -139,7 +141,7 @@ const NOTHING = {
   COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White'],
   meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, MONITORMETER: undefined, CUEB: 0, muteNameAt: none, LINKPARTS: [], rtaAt: empty, RTATAPS: ['Before EQ', 'After EQ'], rtaName: () => 'another source', linkOf: none,
   inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, hasPad: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
-  filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, EQBYPASS: false, EQSWITCH: true,
+  filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, gangPick: undefined, gangsFor: empty, EQBYPASS: false, EQSWITCH: true,
   TARGETS: [], targetsOf: none, sendOf: none, mainsOf: none, groupsOf: () => ({ mute: 0, dca: 0 }), silentAt: none, HARDMUTE: undefined,
   pluginOf: none, automixFor: empty, automixMeterOf: none, RECORDERS: [], PANELS: [], ROUTING: [], MONITOR: [], SOLO: [], TALKBACK: [], TALK: [], TALKDEST: [], SHOWFILE: false, SAFES: [], SNIPPET: [], SNAPSHOTS: undefined, PRESETS: [], EFFECTS: {}, KINDS: {}, effectsFor: empty, rackIn: none, FXSOURCE: undefined,
   parOf: (n, code, i) => `/fx/${n}/par/${nn(i + 1)}`, presetOf: none, loadOf: none, unproven: no, checked: no, doubtOf: none, TEMPO: undefined,
@@ -154,7 +156,7 @@ export function use(family, model = '') {
   ({
     CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed, fixedAt,
     meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, MONITORMETER, CUEB, muteNameAt, LINKPARTS, rtaAt, RTATAPS, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
-    filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
+    filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, gangPick, gangsFor, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
     pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, loadOf, unproven, checked, doubtOf, TEMPO, start,
   } = { ...NOTHING, ...tables });
   return true;

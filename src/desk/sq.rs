@@ -193,10 +193,13 @@ impl Desk for Sq {
     fn told_by(&self, addr: &str) -> Option<String> {
         if self.model == Model::Cq { cqside::told_by(addr) } else { None }
     }
-    fn change(&self, addr: &str, old: &Val, new: &Val) -> Vec<Vec<u8>> {
+    fn unproven_value(&self, addr: &str, old: &Val, _new: &Val) -> bool {
+        self.model == Model::Sq && sqside::unproven_value(addr, old)
+    }
+    fn change(&self, addr: &str, old: &Val, new: &Val, look: &dyn Fn(&str) -> Option<Val>) -> Vec<Vec<u8>> {
         match self.model {
             Model::Cq if self.on_side(addr) => cqside::write(addr, old, new),
-            Model::Sq if self.on_side(addr) => sqside::change(addr, old, new),
+            Model::Sq if self.on_side(addr) => sqside::change(addr, old, new, look),
             _ => self.write(addr, new),
         }
     }

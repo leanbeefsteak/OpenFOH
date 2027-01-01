@@ -572,8 +572,14 @@ enum What {
     Groups(u8, u8, usize),
     /// The state doesn't have it: it comes with the meters.
     Solo(u8),
-    /// Which group of linked inputs an input is in, counted from 1, or 0 for none. Nobody has seen how an app changes it, so it can only be looked at.
+    /// Which gang of linked inputs an input is in, counted from 1, or 0 for none. Changing it sends the whole gang, so it needs the other inputs' values.
     Linked(u8),
+    /// If a gang shares this: the gang from 0, and the bit in its 4 bytes.
+    Shares(u8, u8),
+    /// If two inputs are a stereo pair: the pair from 0. The desk is told all 24 at once.
+    Pair(u8),
+    /// What the spectrum analyser listens to. Only there so the page can say it is the desk's choice: what the number means isn't known.
+    Listens,
     /// What the compressor of an input listens to: 0 is itself, then the inputs, then anything else.
     Key(u8),
     /// The strip and where it is. A DCA has no strip: it can only be looked at.
@@ -655,6 +661,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
             all.insert(format!("/config/automix/place/{:02}/on", place + 1), set(0x10, AUTOMIX.0 + 8 + usize::from(place / 8), Kind::Bit(place % 8)));
             all.insert(format!("/config/automix/place/{:02}/level", place + 1), set(0x11, AUTOMIX.0 + 16 + 2 * usize::from(place), Kind::Db(-15., 15.)));
         }
+        all.extend(SHARED.iter().map(|(name, bit)| (format!("/config/gang/{}/{name}", i + 1), What::Shares(i as u8, *bit))));
         let slot = EFFECTS.0 + i * EFFECTS.1;
         all.insert(format!("/fx/{}/type", i + 1), What::EffectKind(slot + 1));
         all.insert(format!("/fx/{}/name", i + 1), What::EffectName(slot + 2));
@@ -673,6 +680,8 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
     all.extend(ODD.iter().map(|(strip, sub, s)| desk(s, *strip, *sub)).map(|(a, p)| (a, What::Set(p))));
     all.extend((0..ALL_OUTPUTS).map(|i| (output(i), What::Output(i))));
     all.extend((1..=SCENE_COUNT).map(|i| (scene(i), What::Scene)));
+    all.extend((0..24u8).map(|i| (pair(i), What::Pair(i))));
+    all.insert("/-stat/rta/source".into(), What::Listens);
     // Numbered like the sources, so what feeds an input is also the number of its preamp.
     for (i, [socket, kind]) in sources().enumerate() {
         let Some(entry) = preamp(socket, kind) else { continue };
@@ -696,17 +705,50 @@ pub fn has(addr: &str) -> bool {
 
 /// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Linked(_) | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Library))
+    matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Listens | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Library))
 }
 
 /// A guess: never seen at work, and it has one source only or the page can't show what the desk has. Outputs 13 to 16 and AES, because no state with them was read.
 /// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a real desk's state has where we read it. The direct outs, the jacks A and B (rows 16 and 17), the outputs on SLink, USB, the I/O Port and for personal mixers, the automixers' switches and where an aux takes its sound.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask)) || addr.contains("/preamp/tube/") || !addr.ends_with("/limiter/ratio") && ["/dyn/out", "/dyn/opto/", "/dyn/duck/", "/dyn/mighty/", "/dyn/limiter/", "/dyn/tronik/"].iter().any(|a| addr.contains(a))
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask)) || addr.contains("/preamp/tube/") || addr.ends_with("/dyn/opto/recovery")
+}
+/// Taking an input out of a gang, or moving it to another: SQ MixPad 1.6.1 was only seen adding inputs, so the shorter list is a guess.
+pub fn unproven_value(addr: &str, old: &Val) -> bool {
+    matches!(ALL.get(addr), Some(What::Linked(_))) && !matches!(old, Val::Int(0))
+}
+/// What a gang can share, with the bit of each in the gang's 4 bytes. Nobody knows what bit 4 is: it is kept as the desk has it.
+const SHARED: [(&str, u8); 12] = [("trim", 0), ("hpf", 1), ("gate", 2), ("eq", 3), ("other", 4), ("dyn", 5), ("delay", 6), ("fader", 7), ("mute", 8), ("pan", 9), ("routing", 10), ("dirout", 11)];
+/// Where the state has that for the 8 gangs, and the 24 bits of the inputs' stereo pairs. SQ MixPad 1.6.1 drew a real desk's state that way.
+const GANGS: usize = 90_084;
+const STEREO: usize = 72;
+fn pair(i: u8) -> String {
+    format!("/config/stereo/in/{:02}", i + 1)
 }
 /// As `write`, for what can only be said with the old value: taking away what feeds an output names it, as SQ MixPad 1.6.1 does.
-pub fn change(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
+/// `look` gives the other settings as they are now, this one already changed: a gang and the stereo pairs are told whole.
+pub fn change(addr: &str, old: &Val, v: &Val, look: &dyn Fn(&str) -> Option<Val>) -> Vec<Vec<u8>> {
+    let is = |a: String, n: i32| look(&a) == Some(Val::Int(n));
+    // A gang as SQ MixPad 1.6.1 sends it on Apply: the gang, what it shares, how many inputs and which. A stereo pair is its left input only.
+    // shortcut: more than 12 inputs in a gang sends nothing, the message has room for 12.
+    let gang = |g: u8| {
+        let members: Vec<u8> = (0..48u8).filter(|ch| is(format!("/ch/{:02}/config/linked", ch + 1), i32::from(g) + 1) && !(ch % 2 == 1 && is(pair(ch / 2), 1))).collect();
+        let shared = SHARED.iter().filter(|(name, _)| is(format!("/config/gang/{}/{name}", g + 1), 1)).fold(0u32, |all, (_, bit)| all | 1 << bit);
+        let mut p = [&[0x2f, 0x2f, 0x0c, g, 0, 0, 0][..], &shared.to_le_bytes(), &[members.len() as u8], &members].concat();
+        p.resize(27, 0);
+        Some(frame(8, &p)).filter(|_| members.len() <= 12)
+    };
     match (ALL.get(addr), v) {
+        (Some(What::Linked(_)), Val::Int(new @ 0..=8)) => {
+            let left = if let Val::Int(o @ 1..=8) = old { Some(*o).filter(|o| o != new) } else { None };
+            [left, Some(*new).filter(|n| *n > 0)].into_iter().flatten().map(|g| gang(g as u8 - 1)).collect::<Option<Vec<_>>>().unwrap_or_default()
+        }
+        (Some(What::Shares(g, _)), Val::Int(0 | 1)) => gang(*g).into_iter().collect(),
+        // All 24 pairs in one message, as SQ MixPad 1.6.1 sent them. Nothing while any of them isn't known.
+        (Some(What::Pair(_)), Val::Int(0 | 1)) => (0..24u8).map(|i| match look(&pair(i)) { Some(Val::Int(on @ (0 | 1))) => Some((on as u32) << i), _ => None }).sum::<Option<u32>>().map_or(vec![], |map| {
+            let [a, b, c, _] = map.to_le_bytes();
+            vec![vec![0xf7, 0x01, 0x01, 0x0d, a, b, c, 0]]
+        }),
         (Some(What::Output(i)), Val::Int(0)) => feed_out(old).map_or(vec![], |[strip, _]| vec![vec![0xf7, 0x0b, PATCH.0, 0x0c, strip, 0, spot(*i).1, spot(*i).2]]),
         // To or from another type of compressor: the library's entry is loaded, as SQ MixPad 1.6.1 does for an input and for the main mix. Between peak and RMS it stays the old message.
         (Some(What::Set(p)), Val::Int(new @ 0..=9)) if matches!(p.kind, Kind::Detector) && (*new >= 2 || matches!(old, Val::Int(2..))) => {
@@ -838,13 +880,14 @@ pub fn frame(kind: u8, p: &[u8]) -> Vec<u8> {
     [&[0x7f, kind][..], &(p.len() as u32).to_le_bytes(), p].concat()
 }
 
-/// Sets of levels for the page: the inputs, how much their gate and compressor take away, and left and right of 12 auxes, the main mix and 3 matrices, of the 4 FX sends, the 12 groups and the 8 FX returns.
+/// Sets of levels for the page: the inputs, how much their gate and compressor take away, and left and right of 12 auxes, the main mix and 6 matrices, of the 4 FX sends, the 12 groups and the 8 FX returns, and the spectrum.
 const LEVELS: u8 = 1;
 const REDUCTIONS: u8 = 2;
 const OUTPUTS: u8 = 3;
 const FX_SENDS: u8 = 4;
 const GROUP_LEVELS: u8 = 5;
 const FX_RETURNS: u8 = 6;
+const SPECTRUM: u8 = 7;
 /// Where the mixes' meters have the effects, in numbers: 18 for each, with the send's level at 2 and the return's left and right at 3 and 4.
 /// That, and that the groups come before the auxes, is how another remote app reads them: it was sent made-up meters.
 const FX_METERS: usize = 468;
@@ -865,9 +908,10 @@ fn meters(d: &[u8], on: impl Fn(&str) -> bool, groups: usize, fx_in_mixes: &mut 
         }
         0x07 if p.len() >= 32 * 18 => {
             // A mix has 9 numbers for each side, and the 7th is its level. Of the 12, the groups come first and then the auxes.
-            let mix = |bus: Option<usize>| [0, 1].map(|side| bus.map_or(i16::MIN, |b| level((2 * b + side) * 9 + 6)));
+            // Matrices 4 to 6 come after the first three: SQ MixPad 1.6.1 drew them so for a desk with six mono matrices. Two that are a stereo pair are both in the first one's place.
+            let mix = |bus: Option<usize>| [0, 1].map(|side| bus.filter(|b| p.len() >= (2 * b + 2) * 18).map_or(i16::MIN, |b| level((2 * b + side) * 9 + 6)));
             let mut sets = vec![
-                set(OUTPUTS, (0..12).map(|a| Some(groups + a).filter(|b| *b < 12)).chain((12..16).map(Some)).flat_map(mix).collect()),
+                set(OUTPUTS, (0..12).map(|a| Some(groups + a).filter(|b| *b < 12)).chain((12..19).map(Some)).flat_map(mix).collect()),
                 set(GROUP_LEVELS, (0..12).map(|g| Some(g).filter(|g| *g < groups)).flat_map(mix).collect()),
             ];
             if p.len() >= 2 * (FX_METERS + 8 * 18) {
@@ -879,6 +923,9 @@ fn meters(d: &[u8], on: impl Fn(&str) -> bool, groups: usize, fx_in_mixes: &mut 
         }
         // 40 buses, the last 4 are the FX sends. Each has left and right twice, from two places. From 0xf000 on it isn't a level.
         0x18 if p.len() >= 40 * 12 && !*fx_in_mixes => vec![set(FX_SENDS, (36..40).flat_map(|bus| [0, 1].map(|side| [0, 3].map(|tap| bus * 6 + tap + side).into_iter().filter(|i| word(*i) < 0x7000).map(level).max().unwrap_or(i16::MIN))).collect())],
+        // The analyser's 61 bands, a sixth of an octave each from 20 Hz: the even ones from word 320 on, the odd ones from word 353, as SQ MixPad 1.6.1 drew made-up packets.
+        // How long a real desk's packet is, and what comes before those words, isn't known.
+        0x16 if p.len() >= 2 * 383 => vec![set(SPECTRUM, (0..100).map(|i| (i * 60 + 49) / 99).map(|band| level(if band % 2 == 0 { 320 } else { 353 } + band / 2)).collect())],
         // One bit per strip, from the 33rd on
         0x09 => SOLOS.iter().filter_map(|(strip, a)| Some(Said::Value(a.to_string(), Val::Int((p.get(4 + usize::from(strip / 8))? >> (strip % 8) & 1).into())))).collect(),
         _ => vec![],
@@ -983,6 +1030,10 @@ fn state(p: &[u8], outputs: u8) -> Option<Vec<(String, Val)>> {
                 }
                 Val::Int(if p[AUTOMIX.0 + place / 8] >> (place % 8) & 1 == 1 { i32::from(p[AUTOMIX.1 + place]) + 1 } else { 0 })
             }
+            What::Pair(i) => Val::Int((p[STEREO + usize::from(i / 8)] >> (i % 8) & 1).into()),
+            What::Shares(gang, bit) if there(GANGS + 32) => Val::Int((p[GANGS + 4 * usize::from(*gang) + usize::from(bit / 8)] >> (bit % 8) & 1).into()),
+            What::Listens if there(90_682) => Val::Int(p[90_682].into()),
+            What::Shares(..) | What::Listens => return None,
             What::Linked(strip) => match record(strip)[308] {
                 0xff => Val::Int(0),
                 group @ 0..48 => Val::Int(i32::from(group) + 1),
@@ -1084,6 +1135,10 @@ impl Kind {
 mod tests {
     use super::{super::Side as _, *};
 
+    fn change(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
+        super::change(addr, old, v, &|_| None)
+    }
+
     fn hex(text: &str) -> Vec<u8> {
         text.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
     }
@@ -1170,7 +1225,7 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3 + 8 * 12 + 24 + 1, 91, 80 * 2));
         // An automixer's place, as SQ MixPad 1.6.1 sent it: on, and 3 dB. The main mix's insert to outputs 1 and 2, back from socket 1.
         assert_eq!((write("/config/automix/place/02/on", &Val::Int(1)).concat(), write("/config/automix/place/02/level", &Val::Float(0.6)).concat()), (hex("F7 FF 16 10 01 00 01 00"), hex("F7 FF 16 11 01 00 00 83")));
         assert_eq!(write("/main/st/insert/patch", &Val::Int(2)).concat(), hex("7F 08 17 00 00 00 10 10 0D 68 00 00 00 00 00 1A 00 01 00 1A 00 00 00 01 00 00 00 00 00"));
@@ -1205,7 +1260,7 @@ mod tests {
         }
         assert_eq!(message(8, &list, 12), Some(Said::Values(vec![("/fx/library".into(), Val::Text("Empty Rack\nHall 480\n\nEighteen letters o".into()))])));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
-        assert_eq!(looked.len(), 16 + 16 + 48 + 300 + 1 + 8);
+        assert_eq!(looked.len(), 16 + 16 + 300 + 1 + 8 + 1);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
     }
 
@@ -1263,6 +1318,54 @@ mod tests {
     }
 
     #[test]
+    fn gangs_and_stereo_pairs_are_told_whole() {
+        use std::collections::HashMap;
+        let mut now: HashMap<String, Val> = (0..24u8).map(|i| (pair(i), Val::Int(0))).collect();
+        let sent = |now: &HashMap<String, Val>, a: &str, old: i32, new: i32| super::change(a, &Val::Int(old), &Val::Int(new), &|x| now.get(x).cloned()).concat();
+        // As SQ MixPad 1.6.1 sent them: gang 1 with fader, mute and pan for inputs 1, 5 and 11, and gang 5 with pan only, where inputs 7 and 8 are a stereo pair.
+        for (a, v) in [("/ch/01/config/linked", 1), ("/ch/05/config/linked", 1), ("/ch/11/config/linked", 1), ("/config/gang/1/fader", 1), ("/config/gang/1/mute", 1), ("/config/gang/1/pan", 1)] {
+            now.insert(a.into(), Val::Int(v));
+        }
+        assert_eq!(sent(&now, "/ch/11/config/linked", 0, 1), frame(8, &hex("2F 2F 0C 00 00 00 00 80 03 00 00 03 00 04 0A 00 00 00 00 00 00 00 00 00 00 00 00")));
+        for (a, v) in [("/ch/15/config/linked", 5), ("/ch/07/config/linked", 5), ("/ch/08/config/linked", 5), ("/ch/16/config/linked", 5), ("/config/gang/5/pan", 1), ("/config/stereo/in/04", 1)] {
+            now.insert(a.into(), Val::Int(v));
+        }
+        assert_eq!(sent(&now, "/config/gang/5/pan", 0, 1)[6..19], hex("2F 2F 0C 04 00 00 00 00 02 00 00 03 06")[..]);
+        assert_eq!(sent(&now, "/config/gang/5/pan", 0, 1)[19..22], hex("0E 0F 00")[..]);
+        // Out of a gang, or over to another: the old gang is told its shorter list first. A guess, so only with the switch.
+        now.insert("/ch/11/config/linked".into(), Val::Int(5));
+        let both = sent(&now, "/ch/11/config/linked", 1, 5);
+        assert_eq!((both.len(), &both[6..21], both[33 + 9], both[33 + 17]), (66, &hex("2F 2F 0C 00 00 00 00 80 03 00 00 02 00 04 00")[..], 4, 4));
+        assert!(unproven_value("/ch/11/config/linked", &Val::Int(1)) && !unproven_value("/ch/11/config/linked", &Val::Int(0)) && !unproven_value("/config/gang/5/pan", &Val::Int(1)) && !fixed("/ch/11/config/linked"));
+        // More than 12 don't fit, and a gang above 8 isn't one.
+        for ch in 20..32 {
+            now.insert(format!("/ch/{ch}/config/linked"), Val::Int(2));
+        }
+        assert!(!sent(&now, "/ch/31/config/linked", 0, 2).is_empty());
+        now.insert("/ch/40/config/linked".into(), Val::Int(2));
+        assert!(sent(&now, "/ch/40/config/linked", 0, 2).is_empty() && sent(&now, "/ch/40/config/linked", 0, 9).is_empty());
+        // The stereo pairs: all 24 bits, as MixPad sent them for inputs 1 and 2 with 41 to 48 already paired. Nothing while one isn't known.
+        for i in [0, 20, 21, 22, 23] {
+            now.insert(pair(i), Val::Int(1));
+        }
+        now.insert(pair(3), Val::Int(0));
+        assert_eq!(sent(&now, "/config/stereo/in/01", 0, 1), hex("F7 01 01 0D 01 00 F0 00"));
+        now.remove(&pair(9));
+        assert!(sent(&now, "/config/stereo/in/01", 0, 1).is_empty() && !unproven("/config/stereo/in/01") && fixed("/-stat/rta/source"));
+        // Read from a state: the pairs at its start, and what each gang shares further on.
+        let mut p = vec![0u8; 97_376];
+        for (at, mark) in MARKS {
+            p[at..at + 4].copy_from_slice(&mark);
+        }
+        p[87_400..87_404].copy_from_slice(&PARTS[2].3);
+        (p[STEREO], p[GANGS + 28], p[GANGS + 29], p[RECORDS + 308]) = (0x18, 0xa8, 0x09, 7);
+        let all: HashMap<_, _> = state(&p, 12).unwrap().into_iter().collect();
+        let read = |a: &str| all[a].clone();
+        assert_eq!([read("/config/stereo/in/04"), read("/config/stereo/in/05"), read("/config/stereo/in/03"), read("/config/gang/8/eq"), read("/config/gang/8/dirout"), read("/config/gang/8/pan"), read("/config/gang/1/fader"), read("/ch/01/config/linked")],
+            [1, 1, 0, 1, 1, 0, 0, 8].map(Val::Int));
+    }
+
+    #[test]
     fn meters_are_read_and_rubbish_is_not() {
         let packet = |kind, words: Vec<u16>| frame(kind, &words.into_iter().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
         let sets = |said: Vec<Said>| said.into_iter().map(|s| if let Said::Meters(b) = s { (b[0], b[4..].chunks(2).map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 256.0).collect::<Vec<_>>()) } else { panic!() }).collect::<Vec<_>>();
@@ -1276,7 +1379,7 @@ mod tests {
         let mut outputs = vec![0u16; 32 * 9];
         outputs[25 * 9 + 6] = 0x8000; // the right of LR
         let got = sets(meters(&packet(7, outputs.clone()), |_| true, 0, &mut fx));
-        assert_eq!((got.len(), got[0].0, got[0].1.len(), got[0].1[25], got[0].1[24], fx), (2, 3, 32, -18.0, -128.0, false));
+        assert_eq!((got.len(), got[0].0, got[0].1.len(), got[0].1[25], got[0].1[24], got[0].1[32], fx), (2, 3, 38, -18.0, -128.0, -128.0, false));
         // With 2 groups those are the first two mixes, and aux 1 is the third. A longer packet also has the effects.
         outputs.resize(FX_METERS + 8 * 18, 0);
         (outputs[9 + 6], outputs[4 * 9 + 6], outputs[FX_METERS + 18 + 2], outputs[FX_METERS + 7 * 18 + 4]) = (0x8000 - 256, 0x8000 - 512, 0x8000 - 768, 0x8000 - 1024);
@@ -1289,11 +1392,20 @@ mod tests {
         let got = sets(meters(&packet(0x18, buses.clone()), |_| true, 0, &mut fx));
         assert!(meters(&packet(0x18, buses), |_| true, 0, &mut true).is_empty()); // not once the mixes' meters had the effects
         assert_eq!(got, [(4, vec![-128.0, -128.0, -26.0, -18.0, -128.0, -128.0, -128.0, -128.0])]);
+        // Matrices 4 to 6 in a longer packet, and the spectrum: band 0 from word 320, band 1 from word 353, the last (60) from word 350.
+        let mut six = vec![0u16; 19 * 18];
+        (six[16 * 18 + 6], six[18 * 18 + 15]) = (0x8000 - 256, 0x8000 - 512);
+        let got = sets(meters(&packet(7, six), |_| true, 0, &mut fx));
+        assert_eq!((got[0].1.len(), got[0].1[32], got[0].1[37], got[0].1[33]), (38, -19.0, -20.0, -128.0));
+        let mut bands = vec![0u16; 400];
+        (bands[320], bands[353], bands[350], bands[382]) = (0x8000 + 18 * 256, 0x8000, 0x8000 - 256, 0x8000 - 512);
+        let got = sets(meters(&packet(0x16, bands), |_| true, 0, &mut fx));
+        assert_eq!((got[0].0, got[0].1.len(), got[0].1[0], got[0].1[2], got[0].1[99], got[0].1[97]), (SPECTRUM, 100, 0.0, -18.0, -19.0, -20.0));
         let mut keys = [0u8; 24];
         keys[4 + 3] = 1 << 3; // input 0x1b
         let lit: Vec<_> = meters(&frame(9, &keys), |_| true, 0, &mut fx).into_iter().filter_map(|s| if let Said::Value(a, Val::Int(1)) = s { Some(a) } else { None }).collect();
         assert_eq!(lit, ["/-stat/solosw/28"]);
-        for bad in [&[][..], &[0x7f], &frame(6, &[0; 20]), &frame(7, &[0; 575]), &frame(9, &[]), &frame(0x18, &[0; 479]), &frame(0x16, &[0; 900]), &frame(6, &[0; 1056])[..1000]] {
+        for bad in [&[][..], &[0x7f], &frame(6, &[0; 20]), &frame(7, &[0; 575]), &frame(9, &[]), &frame(0x18, &[0; 479]), &frame(0x16, &[0; 764]), &frame(6, &[0; 1056])[..1000]] {
             assert!(meters(bad, |_| true, 0, &mut fx).is_empty());
         }
     }
@@ -1380,7 +1492,8 @@ mod tests {
         // The other types' dials, as MixPad sent them: a ducker's attack of 13.5 ms and its depth of 0 dB, a 16T's output of 1 dB.
         let dial = |a: &str, v: f32| { let Some(What::Set(p)) = ALL.get(a) else { panic!("{a}") }; (p.number, p.kind.out(&Val::Float(p.kind.read(v as u16).and_then(|v| if let Val::Float(f) = v { Some(f) } else { None }).unwrap())).unwrap()) };
         assert_eq!((dial("/ch/04/dyn/duck/attack", 24617.), dial("/ch/04/dyn/duck/depth", 32768.), dial("/ch/02/dyn/out", 35080.)), ((0x18, 24617), (0x1b, 32768), (0x23, 35080)));
-        assert!(unproven("/ch/04/dyn/duck/hold") && unproven("/main/dyn/out") && unproven("/ch/01/dyn/opto/burn") && unproven("/ch/05/dyn/limiter/input") && unproven("/ch/07/dyn/tronik/gain") && !unproven("/ch/01/dyn/thr") && !unproven("/config/automix/place/01"));
+        // The other types' dials are checked: SQ MixPad 1.6.1 drew a changed state with each of them where we read it. Not the Opto's recovery, which it wasn't seen sending.
+        assert!(!unproven("/ch/04/dyn/duck/hold") && !unproven("/main/dyn/out") && !unproven("/ch/01/dyn/opto/burn") && !unproven("/ch/05/dyn/limiter/input") && !unproven("/ch/07/dyn/tronik/gain") && unproven("/ch/01/dyn/opto/recovery") && !unproven("/config/automix/place/01"));
         p[81_292 + 4 * 0x21..][..4].copy_from_slice(&hex("68 00 10 FE"));
         assert_eq!((at(&p, "14"), at(&p, "15"), at(&p, "17"), at(&p, "18")), (Some(Val::Int(0)), None, Some(Val::Int(0)), Some(Val::Int(2))));
         // A USB output is at place 236 of the table, and the first one for personal mixers at 64.

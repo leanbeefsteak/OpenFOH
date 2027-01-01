@@ -75,6 +75,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
   const me = {
     /** Meters in dB by strip, as the desk counts them: 0 is normal and 18 is the most. taken: the gate and compressor of an input. */
     levels: {}, taken: {}, soloed, meters: true,
+    /** The analyser's 61 bands in dB, and what apps did to the gangs: [gang from 0, what it shares as a number, the inputs]. */
+    bands: [], gangs: [],
     /** The first byte of its version: 1 is an SQ-5, 2 an SQ-6 and 3 an SQ-7. */
     model: 1,
     /** How many of the 12 mixes are groups and auxes. Until this is called the state doesn't say. */
@@ -167,6 +169,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
       state[STRIP(strip) + 301] = type;
       return me.heard.push([strip, 'compressor', type]);
     }
+    // Which inputs are stereo pairs: all 24 at once, kept at the start of the state.
+    if (block === 1 && part === 1 && number === 0x0d && !high) { state.set([strip, modifier, low], 72); return me.heard.push(['stereo', strip + 256 * modifier + 65536 * low]); }
     // An input into a place of an automixer: 24 places each, a bit for each place that is taken.
     if (part === 0x16 && number === 0x0d && strip < 48 && !modifier && low < 48 && !high) {
       state[89904 + (strip >> 3)] |= 1 << (strip & 7);
@@ -288,7 +292,14 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
           if (me.strange) now.fill(0, 880, 884);
           setTimeout(() => c.say([...frame(4, now), 0]), me.slow); // with one of those stray zeros
         } else if (kind === 5) me.alive++;
-        else if (kind === 8 && len === 23 && p[1] === 0x10 && p[2] === 0x0d) { me.inserts.push([p[3], p[7], p[9], p[15], p[17], p[20]]); state.set([p[15], 0, p[17], 0xfe], STRIP(p[3]) + 28); state.set([p[7], 0, p[9] ? 1 : 0, 0xfe], STRIP(p[3]) + 40); } // an insert's send and return, kept where SQ MixPad 1.6.1 draws them from
+        else if (kind === 8 && len === 27 && p[0] === 0x2f && p[1] === 0x2f && p[2] === 0x0c && p[3] < 8 && p[11] <= 12) {
+          // A whole gang, as SQ MixPad 1.6.1 sends it: what it shares, and its inputs. That an input left out is no longer in it is a guess.
+          const members = p.slice(12, 12 + p[11]);
+          for (let i = 0; i < 48; i++) if (state[STRIP(i) + 308] === p[3]) state[STRIP(i) + 308] = 0xff;
+          for (const i of members) state[STRIP(i) + 308] = p[3];
+          state.set(p.slice(7, 11), 90084 + 4 * p[3]);
+          me.gangs.push([p[3], state.readUInt32LE(90084 + 4 * p[3]), [...members]]);
+        } else if (kind === 8 && len === 23 && p[1] === 0x10 && p[2] === 0x0d) { me.inserts.push([p[3], p[7], p[9], p[15], p[17], p[20]]); state.set([p[15], 0, p[17], 0xfe], STRIP(p[3]) + 28); state.set([p[7], 0, p[9] ? 1 : 0, 0xfe], STRIP(p[3]) + 40); } // an insert's send and return, kept where SQ MixPad 1.6.1 draws them from
         else if (kind === 8 && len === 14 && p[0] === 0x18 && p[1] === 0x18) {
           if (p[2] === 0x0c && !p[3]) continue; // goes with a name
           if (p[2] !== 7 || p[3]) { me.wrong.push(['a label of', p[2], p[3]]); continue; }
@@ -312,15 +323,18 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     if (!me.meters || me.silent) return;
     const db = (v) => Math.max(0, Math.min(65535, Math.round(0x8000 + 256 * (v ?? -128)))), words = (kind, list) => frame(kind, list.flatMap((v) => [v & 255, v >> 8]));
     const inputs = Array.from({ length: 48 }, (_, i) => { const w = new Array(11).fill(0x8000); w[0] = db(me.levels[i]); [w[8], w[9]] = (me.taken[i] ?? [0, 0]).map(db); return w; }).flat();
-    // The 12 mixes are the groups first and then the auxes, then LR and 3 matrices. From number 468 on, 18 numbers for each effect: 2 is the send's level, 3 and 4 the return's sides.
+    // The 12 mixes are the groups first and then the auxes, then LR and 6 matrices. From number 468 on, 18 numbers for each effect: 2 is the send's level, 3 and 4 the return's sides.
     const groups = state[61], mixes = Array.from({ length: 12 }, (_, i) => (i < groups ? 72 + i : 88 + i - groups));
-    const outputs = [...mixes, 104, 115, 116, 117].flatMap((strip) => [0, 1].flatMap((side) => { const w = new Array(9).fill(0x8000); w[6] = db([me.levels[strip]].flat()[side]); return w; }));
+    const outputs = [...mixes, 104, 115, 116, 117, 118, 119, 120].flatMap((strip) => [0, 1].flatMap((side) => { const w = new Array(9).fill(0x8000); w[6] = db([me.levels[strip]].flat()[side]); return w; }));
     outputs.push(...new Array(468 - outputs.length).fill(0x8000), ...Array.from({ length: 8 }, (_, e) => { const w = new Array(18).fill(0x8000), [l, r] = [me.levels[64 + e]].flat(); w[2] = db(e < 4 ? [me.levels[107 + e]].flat()[0] : undefined); [w[3], w[4]] = [db(l), db(r ?? l)]; return w; }).flat());
     // ipavlex: 40 buses of 6 numbers. 23 is LR, 24 to 35 the mixes, 36 to 39 the FX sends. Left and right come twice, from two places, and the last number is never a level.
     const buses = Array.from({ length: 40 }, (_, bus) => { const [l, r] = [me.levels[bus === 23 ? 104 : bus > 35 ? 107 + bus - 36 : bus > 23 ? 88 + bus - 24 : -1]].flat(); return [db(l - 3), db(r - 3), 0, db(l), db(r), 0xffff]; }).flat();
+    // The analyser: the even bands from number 320, the odd ones from 353, as SQ MixPad 1.6.1 draws them.
+    const spectrum = new Array(400).fill(0x8000);
+    for (let band = 0; band < 61; band++) spectrum[(band % 2 ? 353 : 320) + (band >> 1)] = db(me.bands[band]);
     const keys = new Array(24).fill(0);
     for (const strip of soloed) keys[(32 + strip) >> 3] |= 1 << (strip & 7);
-    for (const c of clients) if (c.meters) for (const m of [words(6, inputs), words(7, outputs), words(0x18, buses), frame(9, keys), frame(0x16, new Array(300).fill(0x80))]) udp.send(m, c.meters, c.remoteAddress);
+    for (const c of clients) if (c.meters) for (const m of [words(6, inputs), words(7, outputs), words(0x18, buses), frame(9, keys), words(0x16, spectrum)]) udp.send(m, c.meters, c.remoteAddress);
   }, 40);
   udp.on('error', () => {});
   udp.bind(0, host);
