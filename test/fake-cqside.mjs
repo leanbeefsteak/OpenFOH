@@ -9,20 +9,21 @@ const INPUTS = range(16), STEREO = [0x18, 0x1a, 0x1c, 0x1e], OUTPUTS = range(6, 
 const SOURCES = [...INPUTS, ...STEREO], ENDS = [...OUTPUTS, LR];
 /** What can be changed: [part, setting, sub-number, the strips that have it, place in the record, bytes, the most that is allowed]. */
 const PLACES = {
-  trim: [0x0a, 0x0f, 0, INPUTS, 272, 2], polarity: [0x0a, 0x10, 0, INPUTS, 278, 1, 1],
-  'low cut on': [0x0c, 0x0c, 0, INPUTS, 102, 1, 1], 'low cut freq': [0x0c, 0x0d, 0, INPUTS, 100, 2],
-  'gate on': [0x0d, 0x0c, 0, SOURCES, 132, 1, 1], 'gate threshold': [0x0d, 0x0e, 0, SOURCES, 110, 2], 'gate depth': [0x0d, 0x0f, 0, SOURCES, 112, 2],
+  trim: [0x0a, 0x0f, 0, INPUTS, 272, 2], polarity: [0x0a, 0x10, 0, INPUTS, 279, 1, 1],
+  'low cut on': [0x0c, 0x0c, 0, INPUTS, 103, 1, 1], 'low cut freq': [0x0c, 0x0d, 0, INPUTS, 100, 2],
+  'gate on': [0x0d, 0x0c, 0, SOURCES, 133, 1, 1], 'gate threshold': [0x0d, 0x0e, 0, SOURCES, 110, 2], 'gate depth': [0x0d, 0x0f, 0, SOURCES, 112, 2],
   'gate attack': [0x0d, 0x10, 0, SOURCES, 104, 2], 'gate release': [0x0d, 0x11, 0, SOURCES, 106, 2], 'gate hold': [0x0d, 0x12, 0, SOURCES, 108, 2],
-  'eq on': [0x0f, 0x10, 0, SOURCES, 184, 1, 1],
+  'eq on': [0x0f, 0x10, 0, SOURCES, 185, 1, 1], 'out eq on': [0x28, 0x16, 0, ENDS, 185, 1, 1],
+  'comp detector': [0x10, 0x0d, 0, STRIPS, 225, 1, 1], 'comp knee': [0x10, 0x13, 0, STRIPS, 197, 1, 1],
   'comp on': [0x10, 0x0c, 0, STRIPS, 226, 1, 1], 'comp threshold': [0x10, 0x0e, 0, STRIPS, 192, 2], 'comp ratio': [0x10, 0x0f, 0, STRIPS, 196, 1, 40], 'comp gain': [0x10, 0x10, 0, STRIPS, 194, 2],
   'comp attack': [0x10, 0x11, 0, STRIPS, 188, 2], 'comp release': [0x10, 0x12, 0, STRIPS, 190, 2],
-  'limiter on': [0x29, 0x0c, 0, [LR], 252, 1, 1], 'limiter threshold': [0x29, 0x0d, 0, [LR], 228, 2], 'limiter speed': [0x29, 0x0e, 0, [LR], 230, 1, 1],
+  'limiter on': [0x29, 0x0c, 0, [LR], 253, 1, 1], 'limiter threshold': [0x29, 0x0d, 0, [LR], 228, 2], 'limiter speed': [0x29, 0x0e, 0, [LR], 230, 1, 1],
   ...Object.fromEntries(range(4).flatMap((b) => [['gain', 0x0c, 0, 2], ['freq', 0x0d, 2, 2], ['width', 0x0e, 4, 1, 25]].flatMap(([what, setting, at, size, most]) => [
     [`band ${b + 1} ${what}`, [0x0f, setting, b, SOURCES, 136 + 6 * b + at, size, most]], [`out band ${b + 1} ${what}`, [0x28, setting, b, ENDS, 136 + 6 * b + at, size, most]]]))),
   'band 1 type': [0x0f, 0x0f, 0, SOURCES, 141, 1, 11], 'band 4 type': [0x0f, 0x0f, 3, SOURCES, 159, 1, 10],
 };
 /** Only told by the mixer, or only in its state. */
-const LOOKS = { 'comp detector': [0x10, 0x0d, 0, STRIPS, 224, 1], 'comp knee': [0x10, 0x13, 0, STRIPS, 197, 1], 'out eq on': [0x28, 0x17, 0, ENDS, 184, 1], source: [0, 0, 0, INPUTS, 26, 1] };
+const LOOKS = { source: [0, 0, 0, INPUTS, 26, 1] };
 const TYPES = { 'band 1 type': [0, 6, 11], 'band 4 type': [0, 7, 10] }, NAMED = [...INPUTS, 0x18, 0x1a, ...OUTPUTS], GROUPS = { 0x1b: ['mute group', 268], 0x1d: ['dca', 264] };
 const db = (v) => 0x8000 + Math.round(256 * v), hz = (v) => Math.round(4608 * Math.log2(v / 4)), ms = (v) => Math.round(1793.44 * Math.log2(v * 1000));
 
@@ -55,6 +56,7 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
     const v = low + high * 256, bad = () => me.wrong.push([part, again, setting, strip, sub, low, high].map((b) => b.toString(16).padStart(2, '0')).join(' '));
     if (part !== again) return bad();
     if (part === 0x0a && setting === 0x0c) { if (sub !== 1 || strip > 15) return bad(); state.writeUInt16LE(v, 31248 + 4 * strip); return me.heard.push([strip, 'gain', v]); }
+    if (part === 0x0a && setting === 0x0d) { if (sub !== 1 || strip > 15 || v > 1) return bad(); state[31250 + 4 * strip] = v; return me.heard.push([strip, 'phantom', v]); }
     if (part === 0x06 && setting === 0x20) return !strip && sub >= 8 && sub < 14 && v < 2 ? me.taps.push([sub, v]) : bad();
     if (part === 0x06) {
       const [what, at] = GROUPS[setting] ?? [];

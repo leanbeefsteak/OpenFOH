@@ -506,7 +506,7 @@ mod tests {
             assert!(other.side().is_none() && !other.writable("/ch/01/eq/on") && other.write("/ch/01/eq/on", &Val::Int(1)).is_empty());
         }
         let cq = Sq::cq();
-        assert!(cq.on_side("/ch/16/eq/on") && cq.writable("/ch/16/eq/on") && cq.readable("/bus/01/eq/on") && !cq.writable("/bus/01/eq/on") && !cq.on_side("/ch/17/eq/on") && !numbers(Model::Cq).0.keys().any(|a| cq.on_side(a)));
+        assert!(cq.on_side("/ch/16/eq/on") && cq.writable("/ch/16/eq/on") && cq.writable("/bus/01/eq/on") && cq.readable("/ch/01/config/linked") && !cq.writable("/ch/01/config/linked") && !cq.on_side("/ch/17/eq/on") && !numbers(Model::Cq).0.keys().any(|a| cq.on_side(a)));
     }
 
     #[test]

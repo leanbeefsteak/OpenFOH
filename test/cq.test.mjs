@@ -69,8 +69,8 @@ test('what only the second connection has: which strip has what, and scales as c
   assert.deepEqual([1, 6, 16, 25].map((n) => S.show(S.EQ.q, (n - 1) / 24)), ['1.50 oct', '1.00 oct', '0.50 oct', '0.11 oct']);
   assert.ok(Math.abs(S.EQ.q.to(5 / 24) - Math.SQRT2) < 0.001); // an octave wide is a Q of 1.41
   assert.deepEqual([S.RATIOS.length, S.RATIOS[20], S.RATIOS[40]], [41, 3, Infinity]);
-  for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/main/st/dyn/knee']) assert.ok(S.fixedAt(a), a);
-  for (const a of ['/headamp/001/gain', '/ch/01/eq/on', '/auxin/01/eq/on', '/ch/01/dyn/on', '/main/st/limiter/on']) assert.ok(!S.fixedAt(a), a);
+  for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/main/st/dyn/knee', '/ch/01/gate/on', '/ch/01/preamp/invert']) assert.ok(S.checked(a) && !S.fixedAt(a) && !S.unproven(a), a);
+  for (const a of ['/headamp/001/gain', '/ch/01/eq/1/g', '/bus/01/config/pre', '/ch/01/dyn/thr']) assert.ok(!S.checked(a) && !S.fixedAt(a) && !S.unproven(a), a);
   assert.deepEqual([S.ampOf(S.CH[3], [2]), S.ampOf(S.CH[3], [1]), S.ampPath(4)], [-2, 4, '/headamp/004']);
   assert.deepEqual([0, 1, 2, undefined].map((from) => [S.ampOf(S.CH[3], [from]), S.sourceName(S.CH[3], 0, () => from)]), [[-1, '–'], [4, 'Ip 4'], [-2, 'SD/USB'], [-1, '–']]);
 });

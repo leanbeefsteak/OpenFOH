@@ -87,6 +87,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
       '/ch/05/preamp/hpon': [1, 4, 'low cut on', 1], '/ch/05/preamp/hpf': [1, 4, 'low cut freq', hz(2000)], '/auxin/03/gate/range': [1, 0x1c, 'gate depth', db(60)], '/auxin/04/gate/attack': [0, 0x1e, 'gate attack', ms(0.05)], '/ch/05/gate/release': [0, 4, 'gate release', ms(10)],
       '/auxin/02/eq/4/type': [2, 0x1a, 'band 4 type', 10], '/ch/05/eq/1/type': [1, 4, 'band 1 type', 6], '/ch/05/eq/on': [0, 4, 'eq on', 0], '/bus/06/eq/4/f': [0, 0x35, 'out band 4 freq', hz(20)], '/main/st/eq/3/q': [1, LR, 'out band 3 width', 25],
       '/bus/02/dyn/on': [1, 0x31, 'comp on', 1], '/main/st/dyn/ratio': [40, LR, 'comp ratio', 40], '/ch/07/dyn/attack': [0, 6, 'comp attack', ms(0.3)], '/bus/03/dyn/release': [1, 0x32, 'comp release', ms(2000)], '/main/st/dyn/mgain': [1, LR, 'comp gain', db(18)], '/main/st/dyn/thr': [0, LR, 'comp threshold', db(-46)],
+      '/headamp/003/phantom': [1, 2, 'phantom', 1], '/bus/01/eq/on': [1, 0x30, 'out eq on', 1], '/main/st/eq/on': [1, LR, 'out eq on', 1], '/ch/06/dyn/det': [1, 5, 'comp detector', 1], '/bus/04/dyn/knee': [1, 0x33, 'comp knee', 1],
       '/main/st/limiter/on': [1, LR, 'limiter on', 1], '/main/st/limiter/thr': [0, LR, 'limiter threshold', db(-23.8)], '/main/st/limiter/speed': [1, LR, 'limiter speed', 1], '/auxin/01/config/name': ['Piano', 0x18, 'name', 'Piano'], '/bus/06/config/name': ['Wedge6', 0x35, 'name', 'Wedge6'] };
     const list = Object.entries(want);
     for (const [a, [v]] of list) page.press(a, v);
@@ -104,9 +105,9 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(700);
     assert.deepEqual([side.heard, page.v[DCAS], other.v[DCAS]], [[[0x30, 'dca 2', 1], [1, 'mute group 4', 1]], 7, 7]);
   });
-  await t.test('what is only a doubt can’t be changed, nor can links', async () => {
+  await t.test('links and sources can’t be changed', async () => {
     side.heard.length = 0;
-    for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/ch/01/dyn/knee', '/ch/01/config/linked', '/ch/01/config/source', '/bus/01/config/linked']) {
+    for (const a of ['/ch/01/config/linked', '/ch/01/config/source', '/bus/01/config/linked']) {
       assert.notEqual(page.v[a], undefined, a);
       page.press(a, +!page.v[a]);
     }
@@ -182,21 +183,17 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(500);
     assert.deepEqual([side.heard, side.wrong, other.v[RTA]], [[[2, 'analyser']], [], 2]);
   });
-  await t.test('an unproven control is only sent once the user asked for those', async () => {
-    const pre = '/bus/03/config/pre', asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+  await t.test('before or after the fader is sent without the unproven switch, as the maker’s app sends it', async () => {
+    const pre = '/bus/03/config/pre';
     page.send({ get: [pre] });
-    await until(() => page.v[pre] === 0 && page.status.unproven === false, 'the control, switched off');
-    page.press(pre, 2);
-    await sleep(600);
-    assert.deepEqual(side.taps, []);
-    await asks(true);
+    await until(() => page.v[pre] === 0 && page.status.unproven === false, 'the control');
     page.press(pre, 2);
     await until(() => side.taps.length === 1, 'the switch');
     page.press(pre, 0); page.press(pre, 3); // nothing, and past the end
-    await asks(false);
     page.press(pre, 1);
-    await sleep(600);
-    assert.deepEqual([side.taps, side.wrong], [[[10, 1]], []]);
+    await until(() => side.taps.length === 2, 'back');
+    await sleep(300);
+    assert.deepEqual([side.taps, side.wrong], [[[10, 1], [10, 0]], []]);
   });
   await t.test('after a scene, loaded at the mixer or here, everything is read again', async () => {
     side.put(0, 'band 2 gain', db(-15)); side.put(1, 'gate on', 0); // what the scene changes, and doesn't report

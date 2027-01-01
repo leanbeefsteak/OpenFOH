@@ -89,18 +89,18 @@ impl Kind {
 type Setting = (&'static str, u8, u8, usize, Kind);
 const INPUT: &[Setting] = &[
     ("preamp/trim", 0x0a, 0x0f, 272, Kind::Db(-24., 24.)),
-    ("preamp/invert", 0x0a, 0x10, 278, Kind::Bit),
-    ("preamp/hpon", 0x0c, 0x0c, 102, Kind::Switch),
+    ("preamp/invert", 0x0a, 0x10, 279, Kind::Bit),
+    ("preamp/hpon", 0x0c, 0x0c, 103, Kind::Switch),
     ("preamp/hpf", 0x0c, 0x0d, 100, Kind::Hz(20., 2000.)),
 ];
 const GATE: &[Setting] = &[
-    ("gate/on", 0x0d, 0x0c, 132, Kind::Switch),
+    ("gate/on", 0x0d, 0x0c, 133, Kind::Switch),
     ("gate/thr", 0x0d, 0x0e, 110, Kind::Db(-72., 18.)),
     ("gate/range", 0x0d, 0x0f, 112, Kind::Db(0., 60.)),
     ("gate/attack", 0x0d, 0x10, 104, Kind::Ms(0.05, 300.)),
     ("gate/release", 0x0d, 0x11, 106, Kind::Ms(10., 1000.)),
     ("gate/hold", 0x0d, 0x12, 108, Kind::Ms(10., 5000.)),
-    ("eq/on", IN_EQ, 0x10, 184, Kind::Switch),
+    ("eq/on", IN_EQ, 0x10, EQ_ON, Kind::Switch),
 ];
 const COMP: &[Setting] = &[
     ("dyn/on", 0x10, 0x0c, 226, Kind::Switch),
@@ -109,17 +109,19 @@ const COMP: &[Setting] = &[
     ("dyn/mgain", 0x10, 0x10, 194, Kind::Db(0., 18.)),
     ("dyn/attack", 0x10, 0x11, 188, Kind::Ms(0.3, 300.)),
     ("dyn/release", 0x10, 0x12, 190, Kind::Ms(50., 2000.)),
-    ("dyn/det", 0x10, 0x0d, 224, Kind::Switch),
+    ("dyn/det", 0x10, 0x0d, 225, Kind::Switch),
     ("dyn/knee", 0x10, 0x13, 197, Kind::Switch),
 ];
 const LIMITER: &[Setting] = &[
-    ("limiter/on", 0x29, 0x0c, 252, Kind::Switch),
+    ("limiter/on", 0x29, 0x0c, 253, Kind::Switch),
     ("limiter/thr", 0x29, 0x0d, 228, Kind::Db(-23.8, 17.8)),
     ("limiter/speed", 0x29, 0x0e, 230, Kind::Switch),
 ];
 /// The EQ of an input, and that of an output or LR. The band is the message's fifth byte.
 const IN_EQ: u8 = 0x0f;
 const OUT_EQ: u8 = 0x28;
+/// Where a strip's record has its EQ switch. CQ-MixPad draws it from here, for inputs and outputs.
+const EQ_ON: usize = 185;
 const BAND: [Setting; 3] = [("g", 0, 0x0c, 136, Kind::Db(-15., 15.)), ("f", 0, 0x0d, 138, Kind::Hz(20., 20000.)), ("q", 0, 0x0e, 140, Kind::Width)];
 const TYPES: [(u8, Kind); 2] = [(0, Kind::Code(&[0, 6, 11])), (3, Kind::Code(&[0, 7, 10]))];
 /// Our name, how many, the desk's number of the first one, how far they are apart, and what they have besides the EQ and the compressor.
@@ -141,8 +143,6 @@ struct Place {
 }
 enum What {
     Set(Place),
-    /// The same, but nobody has shown its message, or what its values mean, on a real desk. So it can only be looked at.
-    Look(Place),
     Name(u8),
     /// Which of 4 mute groups or DCAs a strip is in: the strip, the setting, and where the bits are.
     Groups(u8, u8, usize),
@@ -150,7 +150,7 @@ enum What {
     Source(usize),
     /// The pair that a strip is linked in, or 0: the byte, its bit, and our number of the pair. Changing it copies one strip over the other, so it can only be looked at.
     Linked(usize, u8, i32),
-    /// Whether every send to an output is taken before the fader: the output's number for the desk. Only read in the firmware, so it is unproven, and where the state has it isn't known.
+    /// Whether every send to an output is taken before the fader: the output's number for the desk. CQ-MixPad sends this message. It draws no state for it, so where the state has it isn't known.
     Taps(u8),
     Analyser,
 }
@@ -162,8 +162,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
             let record = RECORDS + usize::from(strip) * RECORD;
             let place = |&(_, part, number, at, kind): &Setting, sub| Place { part, number, strip, sub, at: record + at, kind };
             for s in has.iter().copied().flatten().chain(COMP) {
-                let doubt = ["dyn/det", "dyn/knee"].contains(&s.0);
-                all.insert(format!("{base}/{}", s.0), if doubt { What::Look(place(s, 0)) } else { What::Set(place(s, 0)) });
+                all.insert(format!("{base}/{}", s.0), What::Set(place(s, 0)));
             }
             let output = ["bus", "main"].contains(&name);
             let eq = if output { OUT_EQ } else { IN_EQ };
@@ -172,7 +171,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
                 all.extend(BAND.iter().map(|&(p, _, number, first, kind)| (format!("{base}/eq/{}/{p}", band + 1), What::Set(place(&("", eq, number, first + at, kind), band)))));
             }
             if output {
-                all.insert(format!("{base}/eq/on"), What::Look(place(&("", OUT_EQ, 0x17, 184, Kind::Switch), 0)));
+                all.insert(format!("{base}/eq/on"), What::Set(place(&("", OUT_EQ, 0x16, EQ_ON, Kind::Switch), 0)));
             } else {
                 all.extend(TYPES.iter().map(|&(band, kind)| (format!("{base}/eq/{}/type", band + 1), What::Set(place(&("", eq, 0x0f, 141 + 6 * usize::from(band), kind), band)))));
             }
@@ -193,7 +192,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
                     all.insert(format!("{base}/config/source"), What::Source(record + 26));
                     let amp = |number, at, kind| Place { part: 0x0a, number, strip, sub: 1, at: PREAMPS + 4 * usize::from(i) + at, kind };
                     all.insert(format!("/headamp/{:03}/gain", i + 1), What::Set(amp(0x0c, 0, Kind::Db(0., 60.))));
-                    all.insert(format!("/headamp/{:03}/phantom", i + 1), What::Look(amp(0x0d, 2, Kind::Switch)));
+                    all.insert(format!("/headamp/{:03}/phantom", i + 1), What::Set(amp(0x0d, 2, Kind::Switch)));
                 }
                 "bus" => {
                     all.insert(format!("{base}/config/linked"), What::Linked(76, 4 + i / 2, 9 + i32::from(i / 2)));
@@ -206,20 +205,20 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
 });
 /// The other way round: part of the desk, number there, strip and fifth byte.
 static BY_NUMBER: LazyLock<HashMap<[u8; 4], (&'static str, Kind)>> =
-    LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Set(p) | What::Look(p) = what { Some(([p.part, p.number, p.strip, p.sub], (a.as_str(), p.kind))) } else { None }).collect());
+    LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Set(p) = what { Some(([p.part, p.number, p.strip, p.sub], (a.as_str(), p.kind))) } else { None }).collect());
 static NAMES: LazyLock<HashMap<u8, &'static str>> = LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Name(strip) = what { Some((*strip, a.as_str())) } else { None }).collect());
 static GROUPS: LazyLock<HashMap<[u8; 2], &'static str>> = LazyLock::new(|| ALL.iter().filter_map(|(a, what)| if let What::Groups(strip, number, _) = what { Some(([*number, *strip], a.as_str())) } else { None }).collect());
 
 pub fn has(addr: &str) -> bool {
     ALL.contains_key(addr)
 }
-/// Can only be changed at the desk.
-/// Read in the firmware of a CQ-12T and never seen at work.
-pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Taps(_)))
+/// Nothing here is a guess any more: CQ-MixPad was seen sending every message that this file sends.
+pub fn unproven(_addr: &str) -> bool {
+    false
 }
+/// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Look(_) | What::Linked(..) | What::Source(_)))
+    matches!(ALL.get(addr), Some(What::Linked(..) | What::Source(_)))
 }
 /// The state has every strip of the biggest model. Only what MIDI has answered for is there.
 pub fn told_by(addr: &str) -> Option<String> {
@@ -369,7 +368,7 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
     let value = |(addr, what): (&String, &What)| {
         let val = match what {
             What::Set(Place { at, kind: Kind::Bit, .. }) => Val::Int((p[*at] & 1).into()),
-            What::Set(Place { at, kind, .. }) | What::Look(Place { at, kind, .. }) => kind.read(if kind.is_byte() { p[*at].into() } else { u16::from_le_bytes([p[*at], p[*at + 1]]) })?,
+            What::Set(Place { at, kind, .. }) => kind.read(if kind.is_byte() { p[*at].into() } else { u16::from_le_bytes([p[*at], p[*at + 1]]) })?,
             What::Name(strip) => Val::Text(text(&p[RECORDS + usize::from(*strip) * RECORD..][..NAME])),
             What::Groups(.., at) => Val::Int((p[*at] & 15).into()),
             What::Source(at) => Val::Int(if p[*at] <= 2 { p[*at].into() } else { 0 }),
@@ -423,7 +422,7 @@ mod tests {
 
     #[test]
     fn what_isnt_proven_is_never_sent() {
-        for a in ["/headamp/001/phantom", "/bus/01/eq/on", "/main/st/eq/on", "/ch/01/dyn/det", "/ch/01/dyn/knee", "/ch/01/config/linked", "/bus/01/config/linked", "/ch/01/config/source"] {
+        for a in ["/ch/01/config/linked", "/bus/01/config/linked", "/ch/01/config/source"] {
             assert!(fixed(a) && send(a, Val::Int(1)).is_empty(), "{a}");
         }
         for a in ["/ch/17/gate/on", "/headamp/017/gain", "/auxin/03/config/name", "/auxin/01/preamp/trim", "/bus/01/gate/on", "/bus/01/eq/1/type", "/bus/01/limiter/thr", "/main/st/grp/dca", "/ch/01/config/color", "/ch/01/mix/fader", "/ch/01/mix/on"] {
@@ -438,7 +437,7 @@ mod tests {
             assert!(send(ANALYSER, v).is_empty());
         }
         assert_eq!((send("/bus/01/config/pre", Val::Int(2)), send("/bus/06/config/pre", Val::Int(1))), (hex("F7 06 06 20 00 08 01 00"), hex("F7 06 06 20 00 0D 00 00")));
-        assert!(unproven("/bus/01/config/pre") && !unproven("/bus/01/config/name") && !has("/main/st/config/pre") && send("/bus/01/config/pre", Val::Int(0)).is_empty() && send("/bus/01/config/pre", Val::Int(3)).is_empty());
+        assert!(!unproven("/bus/01/config/pre") && !has("/main/st/config/pre") && send("/bus/01/config/pre", Val::Int(0)).is_empty() && send("/bus/01/config/pre", Val::Int(3)).is_empty());
         assert!(send("/ch/01/dyn/ratio", Val::Int(41)).is_empty() && send("/ch/01/eq/1/type", Val::Int(3)).is_empty());
     }
 
@@ -447,7 +446,7 @@ mod tests {
         assert_eq!((Kind::Db(-24., 24.).read(0), Kind::Db(-24., 24.).read(0xffff), Kind::Hz(20., 2000.).read(0)), (None, None, None));
         assert_eq!((Kind::Width.read(0), Kind::Width.read(26), Kind::Ratio.read(41), Kind::Switch.read(2), Kind::Code(&[0, 6, 11]).read(7)), (None, None, None, None, None));
         for what in ALL.values() {
-            let (What::Set(p) | What::Look(p)) = what else { continue };
+            let What::Set(p) = what else { continue };
             // Both ends come back as they went out.
             let there = |v: Val| p.kind.read(p.kind.out(&v).unwrap());
             for end in [0u8, 1] {
@@ -480,7 +479,7 @@ mod tests {
         p[31_252..31_255].copy_from_slice(&[0, 0x9e, 1]); // preamp 2
         p[16_292..16_294].copy_from_slice(&[0, 0x7d]); // LR's limiter at -3 dB
         p[384 + 280 * 0x30 + 264] = 0b0101;
-        (p[68], p[76], p[384 + 26], p[384 + 278]) = (0b10, 0b100_0000, 2, 0xf9);
+        (p[68], p[76], p[384 + 26], p[384 + 279]) = (0b10, 0b100_0000, 2, 0xf9);
         let all = state(&p).unwrap();
         let at = |a| find(&all, a);
         assert_eq!((at("/ch/02/config/name"), at("/ch/01/preamp/trim"), at("/headamp/002/gain"), at("/headamp/002/phantom")), (Some(Val::Text("Kick".into())), Some(Val::Float(0.5)), Some(Val::Float(0.5)), Some(Val::Int(1))));
@@ -495,6 +494,27 @@ mod tests {
         }
         assert_eq!((state(&p[..31_311]), state(&[])), (None, None));
         assert!(state(&p[..31_312]).is_some());
+    }
+
+    /// Seen on 1 January 2027: CQ-MixPad 1.2.2 sent these, and drew each switch from a state that had only that byte changed.
+    #[test]
+    fn switches_are_sent_and_read_as_the_makers_app_does() {
+        assert_eq!(send("/headamp/001/phantom", Val::Int(1)), hex("F7 0A 0A 0D 00 01 01 00"));
+        assert_eq!(send("/bus/01/eq/on", Val::Int(1)), hex("F7 28 28 16 30 00 01 00"));
+        assert_eq!(send("/bus/01/dyn/det", Val::Int(1)), hex("F7 10 10 0D 30 00 01 00"));
+        assert_eq!(send("/bus/01/dyn/knee", Val::Int(1)), hex("F7 10 10 13 30 00 01 00"));
+        assert_eq!(send("/ch/01/gate/on", Val::Int(1)), hex("F7 0D 0D 0C 00 00 01 00"));
+        let places = [("/ch/02/preamp/hpon", 103), ("/ch/02/gate/on", 133), ("/ch/02/eq/on", 185), ("/ch/02/dyn/knee", 197), ("/ch/02/dyn/det", 225), ("/ch/02/dyn/on", 226), ("/ch/02/preamp/invert", 279)];
+        let outs = [("/bus/02/eq/on", 0x31, 185), ("/main/st/limiter/speed", 0x38, 230), ("/main/st/limiter/on", 0x38, 253)];
+        for (addr, strip, at) in places.iter().map(|(a, at)| (*a, 1, *at)).chain(outs) {
+            let mut p = pretend();
+            assert_eq!(find(&state(&p).unwrap(), addr), Some(Val::Int(0)), "{addr}");
+            p[384 + 280 * strip + at] = 1;
+            assert_eq!(find(&state(&p).unwrap(), addr), Some(Val::Int(1)), "{addr}");
+            // The byte before it is not the switch.
+            (p[384 + 280 * strip + at], p[384 + 280 * strip + at - 1]) = (0, 1);
+            assert_eq!(find(&state(&p).unwrap(), addr), Some(Val::Int(0)), "{addr}");
+        }
     }
 
     #[test]

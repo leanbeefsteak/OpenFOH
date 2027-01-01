@@ -1,6 +1,6 @@
 # Allen & Heath CQ (CQ-12T, CQ-18T, CQ-20B)
 
-What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document, and added to on 2026-12-30: the mix goes by the maker's MIDI document, and everything else by what others measured on two real CQs. **Nobody has tried OpenFOH on a real CQ.**
+What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document, and added to on 2026-12-30 and 2027-01-01: the mix goes by the maker's MIDI document, and everything else by what others measured on two real CQs. **Nobody has tried OpenFOH on a real CQ.**
 
 Each fact is **confirmed** (in the maker's document) or a **guess** (ours). The CQ speaks like the SQ, so [sq.md](sq.md) explains the parts that are the same, and what people reported about real SQs. Whether those reports are true for a CQ is always a guess. The second connection has sources and grades of its own, in [its section](#the-connection-of-cq-mixpad).
 
@@ -90,8 +90,9 @@ Sources, and how each fact is graded:
 | **P3** | [markoboskoauroville/CQ_MIXPAD_MANTRA](https://github.com/markoboskoauroville/CQ_MIXPAD_MANTRA): an app by the author of P1 for the same CQ-12T. Only facts were taken from it | None |
 | **2** | Watching what another remote app sends to a pretend desk, and what it shows for it. Not checked on a real CQ | – |
 | **FW** | As above. It agrees with P1 about the numbers of strips and parts, and has the same ones for all three models | – |
+| **M** | CQ-MixPad 1.2.2 itself, on 2027-01-01, connected to a pretend desk: which message it sends when a control is pressed, and what it draws for a state in which one byte was changed. No real CQ was involved, and the pretend desk's state is made up | – |
 
-P1, P2 and P3 are proven on the desk of their author. OpenFOH only sends messages that are in P1 or P2. A place in the state that only **2** gives is read, but it is a doubt.
+P1, P2 and P3 are proven on the desk of their author. OpenFOH only sends messages that are in P1 or P2, or that **M** saw CQ-MixPad send. Where **M** and **2** disagree about a place in the state, **M** counts: it is the maker's own app. **Checked** below means both halves of **M**: the message, and the place.
 
 ### One app at a time
 
@@ -107,7 +108,7 @@ Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the c
 | We send | The mixer answers |
 |---|---|
 | `7F 00`, 2 bytes: our UDP port, low byte first | `7F 00` with its own UDP port. 51324 was seen |
-| `7F 01`, empty | `7F 02`: its version. Bytes 1 to 3 are the version and the next two the build (P2). What byte 0 is, is unknown |
+| `7F 01`, empty | `7F 02`: its version. Bytes 1 to 3 are the version and the next two the build (P2). Byte 0 is the model: CQ-MixPad refuses 1, 2 and 3 as an “Unknown unit ID” and shows a CQ-12T for 4 (M) |
 | `7F 0C`, `02 00` | `7F 0D`, 2 bytes. P2 always got 1. That 0 means "no room", as on the SQ, is a **guess**: then we hang up |
 | `7F 03`, empty | `7F 04`: the whole state, 42824 bytes on a CQ-12T |
 
@@ -126,16 +127,16 @@ Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the c
 | What | Part, setting | Sub-number, value | Known | OpenFOH |
 |---|---|---|---|---|
 | Preamp gain | 0A 0C | 01, dB | P1 | Inputs |
-| 48 V | 0A 0D | 01, 0/1 | 2 | **Not sent.** Only shown |
+| 48 V | 0A 0D | 01, 0/1 | 2, M (the button must be held) | Inputs. **Checked** |
 | Trim, polarity | 0A 0F, 0A 10 | dB. 0/1 | P1 | Inputs |
 | Low cut: on, frequency | 0C 0C, 0C 0D | 0/1. Hz | P1 | Inputs |
 | Gate: on, threshold, depth, attack, release, hold | 0D 0C, 0E, 0F, 10, 11, 12 | 0/1, dB, dB, time, time, time | P1 | Inputs and stereo inputs |
 | EQ of an input: gain, frequency, width, type | 0F 0C, 0D, 0E, 0F | Band 0–3 | P1 | Inputs and stereo inputs |
 | … on | 0F 10 | 0/1 | P1 | The same |
 | EQ of an output or LR: gain, frequency, width | 28 0C, 0D, 0E | Band 0–3 | P1 | Outputs and LR |
-| … on | 28 17 | 0/1 | 2 | **Not sent.** Only shown |
+| … on | 28 16 | 0/1 | M. **2** had 28 17, which CQ-MixPad doesn't send | Outputs and LR. **Checked** |
 | Compressor: on, threshold, ratio, gain, attack, release | 10 0C, 0E, 0F, 10, 11, 12 | 0/1, dB, list, dB, time, time | P1 | All of these strips |
-| … detector, knee | 10 0D, 10 13 | 0 peak and 1 RMS, 0 hard and 1 soft | The settings P1, what 0 and 1 mean 2 | **Not sent.** Only shown |
+| … detector, knee | 10 0D, 10 13 | 0 peak and 1 RMS, 0 hard and 1 soft | The settings P1, what 0 and 1 mean 2 and M | All of these strips. **Checked** |
 | Limiter: on, threshold, speed | 29 0C, 0D, 0E | 0/1, dB, 0 fast and 1 slow | P1 | LR |
 | In mute group 1–4 | 06 1B | Group from 0, 0/1 | P1 | Inputs, stereo inputs, outputs |
 | In DCA 1–4 | 06 1D | DCA from 0, 0/1 | P1 | The same |
@@ -166,27 +167,29 @@ Places count from the start of the content of `7F 04`. Numbers have 2 bytes, low
 | 68 | Linked inputs: bit 0 is 1 and 2, bit 1 is 3 and 4… | P2 |
 | 76 | Linked outputs: bit 4 is 1 and 2, bit 5 is 3 and 4, bit 6 is 5 and 6 | P2 |
 | 384 + 280 × strip | The record of a strip | P1, P2 |
-| 31248 + 4 × input | Preamp: gain, and at +2 its 48 V, one byte | Gain P1, 48 V **2** |
+| 31248 + 4 × input | Preamp: gain, and at +2 its 48 V, one byte | Gain P1, 48 V **2** and M. M only saw the first entry: the made-up state points every input at it |
+| 19428 + 24 × DCA | A DCA master: its level at +8 and its name at +11. Not used: MIDI has the level, and no message for the name was seen | M |
 
 In a strip's record:
 
 | Place | What | Known |
 |---|---|---|
 | 0 | Name, 6 characters and a zero | P1, P2 |
-| 16 | Colour, 4 bytes: 0 none, 6 purple. 1 is red in P1's message. The others are unknown, so colours aren't shown | P3 |
+| 16 | Colour, 4 bytes: 0 none, 1 red, 2 orange, 3 yellow, 4 green, 5 blue, 6 purple. It only counts if the 4 bytes at 20 aren't 0. Not shown yet | P3, M (5 by its place in the row) |
 | 26 | Where an input comes from, one byte: 1 its preamp, 2 SD card or USB | 2 |
-| 100, 102 | Low cut: frequency, on (one byte) | P1 |
+| 100, 103 | Low cut: frequency, on (one byte). P1 and **2** had the switch at 102, but CQ-MixPad lights “HPF” for a 1 at 103 and not for one at 102 | Frequency P1, switch M |
 | 104, 106, 108, 110, 112 | Gate: attack, release, hold, threshold, depth | P1 |
-| 132 | Gate on, one byte | 2 |
+| 133 | Gate on, one byte. **2** had 132, which CQ-MixPad doesn't draw | M |
 | 136 + 6 × band | EQ: gain, frequency, then the width in one byte and the type in the next | P1. That the last byte is the type is **our conclusion**: P1 saw 1808 and 2840 there, which are the types 07 and 0B that he sent |
-| 184 | EQ on, one byte | 2 |
+| 185 | EQ on, one byte, for inputs and outputs. **2** had 184 | M |
 | 188, 190, 192, 194, 196 | Compressor: attack, release, threshold, gain, ratio (one byte) | P1 |
-| 197, 224, 226 | Its knee, detector and on, one byte each | 2 |
+| 197, 225, 226 | Its knee, detector and on, one byte each. **2** had the detector at 224 | M |
 | 228 | Limiter threshold | P1 for LR |
-| 230, 252 | Its speed and on, one byte each | 2 |
-| 264, 268 | The DCAs and the mute groups it is in: bit 0 is the first | 2 |
+| 230, 253 | Its speed and on, one byte each. **2** had on at 252 | M, on an output's limiter |
+| 258 | Output delay: 96 steps are 1 ms. Not used yet | M |
+| 264, 268 | The DCAs and the mute groups it is in: bit 0 is the first | 2, M |
 | 272 | Trim | P1 |
-| 278 | Polarity, bit 0 | 2 |
+| 279 | Bit 0 polarity, bit 1 mute, bit 3 “Auto Gain”. **2** had polarity at 278. Only polarity is used | M |
 
 ### Which one counts
 
@@ -208,13 +211,15 @@ By UDP from the mixer, about 25 times a second (P1, P2).
 
 ### Left out
 
-- **48 V, EQ on for outputs, detector and knee** can only be looked at: see above.
-- **Linking** inputs or outputs: it copies one over the other for good (P1). Only shown.
+- **Linking** inputs or outputs: it copies one over the other for good (P1). Only shown. CQ-MixPad sends the whole map each time, with the bits of bytes 68 and 76: `F7 01 01 0D` and the map for inputs, `F7 01 01 0E` and the map for outputs (M). FW also has 54 0C for linking two outputs, which CQ-MixPad wasn't seen to send.
 - Input and output patching: P1 and **2** don't agree which byte is the strip, and the wrong one would repatch another input.
 - Saving, naming or deleting scenes, sample rate, network, resets: they can cost a show.
-- Colours (three numbers known), output delay (its scale is only in **2**), graphic EQ, the EQ or graphic switch, automix, gain assistant, recorder.
-- **Before or after the fader** is **read** (FW, CQ-12T 1.2.3) and **unproven**: OpenFOH only sends it once **Show unproven controls** is on (Connect page), and asks each time. The desk's own screen has one button per output, with “Pre Fader” and “Post Fader” drawn on it, that sets every send to that output at once: part 06, setting 20, strip byte 00, then the output's strip number less 28 (30 gives 08), then 1 for before the fader and 0 for after. OpenFOH sends `F7 06 06 20 00 output value 00`. That the desk takes this from an app and not only from its own screen is a **guess**, and so is the strip byte. Where the state has it isn't known, so the page shows “–” until someone chooses. **2** has one switch per send instead, which FW doesn't have.
-- Also only **read** in FW, on the same screen of an output, and not used: 06 12 chooses “Post EQ” (0) or “Post Comp” (1), 06 21 is “Follow Main Pan” (0 off, 1 on, 2 on and inverted), 04 0C chooses “GEQ” (0) or “PEQ & FBA” (1), and 54 0C links two outputs (1). No switch for an output's polarity was found there.
+- Colours: CQ-MixPad sends a long message of type 07 with `23 23 0D 00`, the strip, `00 00`, the colour in 4 bytes and then `01 00 00 00` (M). Not built yet.
+- Output delay: `F7 1E 1E 0D`, the strip, `00` and the time, 96 steps for 1 ms (M: 6999 was 72.9 ms). Not built yet, and the longest time isn't known.
+- An output's limiter: the same part 29 as LR's, with the output's strip (M). OpenFOH only has LR's.
+- Graphic EQ, the EQ or graphic switch, automix, gain assistant, recorder.
+- **Before or after the fader**: one button per output, with “Pre Fader” and “Post Fader” on it, sets every send to that output at once (FW, CQ-12T 1.2.3, and M). CQ-MixPad sends `F7 06 06 20 00 output value 00`: the output's strip number less 28 (30 gives 08), then 1 for before the fader and 0 for after. OpenFOH sends the same and asks first. CQ-MixPad draws nothing for it, so where the state has it isn't known, and the page shows “–” until someone chooses. **2** has one switch per send instead, which neither FW nor CQ-MixPad has.
+- Also on the same screen of an output, and not used: 06 12 chooses “Post EQ” (0) or “Post Comp” (1) (FW, M), 06 21 is “Follow Main Pan” (0 off, 1 on, 2 on and inverted) (FW), and 04 0C chooses “GEQ” (0) or “PEQ & FBA” (1) (FW, M). No switch for an output's polarity was found there.
 - **Effects**: P1 has a few controls of FX1 and FX2, but neither their scales nor which effect is loaded. So the page can't say what it would turn.
 
 ## To try first on a real mixer
@@ -224,7 +229,7 @@ With the PA muted, a scene saved first, and MIDI Control and CQ-MixPad closed:
 1. Does it connect, and are the balances of FX 4 and Bluetooth still where they were?
 2. Do names, gains, EQ and meters appear? If not, what does the page say, and which model and firmware is it?
 3. **CQ-MixPad**: open it while OpenFOH is connected. Is it refused, or does OpenFOH lose its names and EQ? Then the other way round. Do both work as before once the other is closed?
-4. Compare one input with the mixer's own screen: gain, 48 V, trim, polarity, low cut, gate, EQ, compressor with detector and knee, DCAs and mute groups. These places are doubts: 48 V, polarity, every switch from the gate on, detector, knee, the groups, and preamp or USB.
+4. Compare one input with the mixer's own screen: gain, 48 V, trim, polarity, low cut, gate, EQ, compressor with detector and knee, DCAs and mute groups. No real desk has shown these places: 48 V, polarity, every switch from the gate on, detector, knee, the groups, and preamp or USB. CQ-MixPad draws them from there, except preamp or USB.
 5. On an input without speakers, move each of those here and look at the mixer. Then change them there and look here.
 6. Put a strip into DCA 2 here. Do its other DCAs stay?
 7. Do a fader and a mute follow in both directions, with the same dB?

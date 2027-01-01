@@ -318,7 +318,7 @@ function control(a, label, spec, { confirmOn, confirmOff, danger, blind } = {}) 
     return el.isConnected;
   };
   if (spec.kind === 'num') return hslider(a, spec, label);
-  const fixed = !!(spec.look || S.fixedAt(a) || !proven(a)), title = !fixed ? (S.checked(a) ? 'Checked against the maker’s app and a real desk’s saved state, but not tried on a real desk' : undefined) : proven(a) ? 'This can only be changed at the desk' : 'Unproven: turn on “Show unproven controls” on the Connect page first';
+  const fixed = !!(spec.look || S.fixedAt(a) || !proven(a)), title = !fixed ? (S.checked(a) ? 'Checked against the maker’s app, but not tried on a real desk' : undefined) : proven(a) ? 'This can only be changed at the desk' : 'Unproven: turn on “Show unproven controls” on the Connect page first';
   if (spec.kind === 'toggle') {
     const el = h('button', { class: danger ? 'tog danger' : 'tog', disabled: true, title, 'aria-label': label, onclick: async () => {
       const v = vals.get(a) ? 0 : 1;

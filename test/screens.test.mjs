@@ -231,8 +231,8 @@ test('a CL shows the socket of an input, and only the DM3 and TF let a send chan
   // On the CL it is unproven: hidden until the server says the user asked for such controls.
   const guesses = (on) => { connected('yamaha', 'CL5', () => ({ page: 'Mix', strip: S.CH[0], stage: 'Sends' })); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'CL5', family: 'yamaha', found: [], unproven: on } }); page.go({ ...HOME, page: 'Mix', strip: S.CH[0], stage: 'Sends' }); page.draw(); page.tell({ v: { '/ch/01/mix/01/pre': 1 } }); return page.main.querySelectorAll('button').filter((b) => b.textContent === 'Before?').length; };
   assert.deepEqual([guesses(false), guesses(true) > 0], [0, true]);
-  const outputs = (on) => { connected('cq', 'CQ', () => ({ page: 'Mix', strip: S.BUS[0], stage: 'Config' })); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'CQ', family: 'cq', found: [], unproven: on } }); page.go({ ...HOME, page: 'Mix', strip: S.BUS[0], stage: 'Config' }); page.draw(); return page.main.textContent.includes('Sends, unproven'); };
-  assert.deepEqual([outputs(false), outputs(true)], [false, true]);
+  const outputs = (on) => { connected('cq', 'CQ', () => ({ page: 'Mix', strip: S.BUS[0], stage: 'Config' })); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'CQ', family: 'cq', found: [], unproven: on } }); page.go({ ...HOME, page: 'Mix', strip: S.BUS[0], stage: 'Config' }); page.draw(); return page.main.textContent.includes('Every send to this output'); };
+  assert.deepEqual([outputs(false), outputs(true)], [true, true]); // the maker's app sends it, so it isn't hidden
   // The same for the low cut and EQ of a DM3's inputs, which say so at the top of the page.
   const inputs = (on) => { connected('yamaha', 'DM3', () => ({ page: 'Mix', strip: S.CH[0], stage: 'EQ' })); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'DM3', family: 'yamaha', found: [], unproven: on } }); page.go({ ...HOME, page: 'Mix', strip: S.CH[0], stage: 'EQ' }); page.draw(); return [page.main.textContent.includes('are unproven'), page.main.querySelectorAll('button').some((b) => b.textContent.includes('EQ'))]; };
   assert.deepEqual([inputs(false), inputs(true)], [[false, false], [true, true]]);
@@ -346,13 +346,11 @@ for (const [family, model] of [['sq', 'SQ-5'], ['yamaha', 'DM7'], ['yamaha', 'DM
   else assert.deepEqual([panel().querySelectorAll('button').length, shares(3)], [0, undefined]);
 });
 
-test('CQ: what only the desk can change is shown, and stays off', () => {
+test('CQ: the knee, once only shown, can be changed', () => {
   connected('cq', 'CQ', () => ({ page: 'Mix', strip: S.CH[0], stage: 'Compressor' }));
   const [knee, on] = ['Knee', 'Compressor'].map((label) => page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === label));
   page.tell({ v: { '/ch/01/dyn/knee': 1, '/ch/01/dyn/on': 1 } });
-  assert.deepEqual([knee.textContent, knee.disabled, on.disabled], ['Soft', true, false]);
-  knee.onclick?.();
-  assert.equal(page.socket().sent.filter((m) => `${m}`.includes('"set"')).length, 0);
+  assert.deepEqual([knee.textContent, !!knee.disabled, !!on.disabled, knee.attrs.title], ['Soft', false, false, 'Checked against the maker’s app, but not tried on a real desk']);
 });
 
 test('a scene is copied to a number that was read, and replacing one asks first', async () => {
@@ -759,7 +757,7 @@ test('a paste arrives whole, says so if it didn’t, and can be undone', async (
   } finally { clearInterval(mixer); }
 });
 
-test('a paste leaves out what can only be changed on the mixer, and says so', async () => {
+test('a paste on a CQ also carries the detector, which was once only shown', async () => {
   page.goOffline('');
   page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'CQ', family: 'cq', found: [] } });
   const [from, to] = S.CH, det = `${to.base}/dyn/det`, desk = new Map([[det, 0], [`${from.base}/dyn/thr`, 0.9]]), read = (a) => desk.get(a) ?? S.start(a, read), sets = [];
@@ -778,8 +776,8 @@ test('a paste leaves out what can only be changed on the mixer, and says so', as
     page.ids.sure.returnValue = 'yes'; page.ids.sure.close();
     await done;
     await until(() => /has every setting|differ/.test(page.ids.said.textContent), () => page.ids.said.textContent);
-    assert.match(page.ids.said.textContent, /^Pasted, without 1 that can only be changed on the mixer\. The mixer has every setting/);
-    assert.deepEqual([sets.includes(det), read(det), read(`${to.base}/dyn/thr`)], [false, 0, 0.9]);
+    assert.match(page.ids.said.textContent, /^Pasted\. The mixer has every setting/);
+    assert.deepEqual([sets.includes(det), read(det), read(`${to.base}/dyn/thr`)], [true, 1, 0.9]);
   } finally { clearInterval(mixer); }
 });
 

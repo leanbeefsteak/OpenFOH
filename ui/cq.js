@@ -36,16 +36,15 @@ const CQ = {
   ROUTING: [], // nothing can be assigned
 
   hasName: (s) => input(s) || s.type === 'bus' || (s.type === 'auxin' && s.n < 3), linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
-  /** Only to look at: how to change them, or what their values mean, was never seen on a real CQ. */
-  fixedAt: (a) => /^\/headamp\/\d+\/phantom$|^\/(bus\/\d+|main\/st)\/eq\/on$|\/dyn\/(det|knee)$/.test(a),
+  /** The maker's app sends the same message, and draws the switch from the place that OpenFOH reads. */
+  checked: (a) => /^\/headamp\/\d+\/phantom$|\/(eq\/on|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon))$/.test(a),
   inputOf: (s) => (input(s) ? { source: [], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')]] } : undefined),
   ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => ([-1, s.n, -2][from] ?? -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
   sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (['–', `Ip ${s.n}`, 'SD/USB'][get('config/source')] ?? '–'),
   filterFor: (s) => (input(s) ? FILTER : []), gateFor: (s) => (source(s) ? GATE : []), compFor: (s) => (processed(s) ? COMP : []), DYN_GROUPS: FULL.DYN_GROUPS, RATIOS,
-  // Read in the firmware of a CQ-12T and never seen at work, so it asks first and only shows with the unproven controls. Where the desk keeps it isn't known: “–” until someone chooses.
-  unproven: (a) => a.endsWith('/config/pre'),
-  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER]] : s.type === 'bus' ? [['Sends, unproven', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
-    { confirmOn: `Unproven: set every send to ${s.short} before or after the fader? Nobody has seen this work on a CQ. It may do nothing, or something else. Check on the desk.` }]]]] : []),
+  // The maker's app sends this message too. Where the desk keeps it isn't known: “–” until someone chooses.
+  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER]] : s.type === 'bus' ? [['Sends', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
+    { confirmOn: `Set every send to ${s.short} before or after the fader? It changes all of them at once.` }]]]] : []),
   EQ: { ...FULL.EQ, q: Q }, eqBands: (s) => (processed(s) ? 4 : 0), eqTypes: (s, i) => (source(s) ? FULL.eqTypes(s, i) : undefined), eqShape: FULL.eqShape,
   groupsOf: (s) => (source(s) || s.type === 'bus' ? { mute: 4, dca: 4 } : { mute: 0, dca: 0 }),
   LEVELS: [['Inputs', CH], ['Outputs', BUS], ['Main', [MAIN]]], meterOf: (s) => (input(s) ? [1, s.n - 1] : s.type === 'bus' ? [3, s.n - 1] : s === MAIN ? [3, 6, 7] : undefined),

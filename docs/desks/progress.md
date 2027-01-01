@@ -45,14 +45,14 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Names and colours | ● | ● | ● | ◐ | ○ | ○ | ◐ |
 | Pan | ● | ● | ○ | ● | ● | ● | ● |
 | Sends: level, on and off | ● | ● | ◐ | ◐ | ● | ● | ◐ |
-| Sends: before or after the fader | ● | ● | ○ | ○ | ○ | ○ | ○ (◐) |
+| Sends: before or after the fader | ● | ● | ○ | ○ | ○ | ○ | ◐ |
 | DCA and mute group masters | ● | ● | ● | ◐ | ● | ● | ● |
 | Which strips are in a DCA or mute group | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Solo | ● | ○ | ○ | ● | ○ | ○ | ○ |
 | Which input a channel uses | ○ | ○ | ○ | ○ | ○ | ○ | ◐ |
-| Mic gain and 48 V | ● | ○ | ● | ○ | ○ | ○ | ◐ |
+| Mic gain and 48 V | ● | ○ | ● | ○ | ○ | ○ | ● |
 | Low cut, polarity, delay | ○ (◐) | ○ | ◐ | ○ | ○ | ○ | ◐ |
-| EQ | ◐ (●) | ○ | ◐ | ○ | ○ | ○ | ◐ |
+| EQ | ◐ (●) | ○ | ◐ | ○ | ○ | ○ | ● |
 | Gate | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Compressor | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Inserts | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -66,7 +66,7 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Linking strips | ◐ | ○ | ○ | ○ | ○ | ○ | ◐ |
 | Automix | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Recorder | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **45%** (50%) | **30%** | **25%** | **20%** | **20%** | **20%** | **45%** (50%) |
+| **Total** | **45%** (50%) | **30%** | **25%** | **20%** | **20%** | **20%** | **50%** |
 
 What the halves mean:
 
@@ -76,7 +76,7 @@ What the halves mean:
 - **Yamaha**: on the CL and QL, a send's switch between before and after the fader is an unproven control, so it only counts in the brackets. Mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. Linked strips are shown, but can't be changed. The DM3 has an EQ on its mixes and matrices. The low cut and EQ of its inputs are unproven controls, so they only count in the brackets. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices. The CL and QL show which socket an input plays, but it can't be changed from here.
 - **dLive**: most sends have a level but no switch. The UFX sends and returns have a fader, mute, name and colour, but no sends. Low cut without polarity and delay. The EQ can't be switched on or off.
 - **DiGiCo**: no colours, sends only from inputs and groups and only to auxes, no mute groups.
-- **CQ**: sends have a level but no switch. Setting all sends to an output before or after the fader at once is an unproven control, so it only counts in the brackets. No colours, effects, patching or output delay. 48 V, links, the source of an input and the switch of an output's EQ are only shown. No gain reduction, and the spectrum only appears if the mixer says what its analyser listens to. All but the mix takes the one place for CQ-MixPad.
+- **CQ**: sends have a level but no switch. All sends to an output can be set before or after the fader at once, as the maker's app does it, but the page can't show which it is. No colours, effects, patching or output delay. Links and the source of an input are only shown. 48 V, the switch of an output's EQ, and the compressor's detector and knee are checked against the maker's app, not on a real desk. No gain reduction, and the spectrum only appears if the mixer says what its analyser listens to. All but the mix takes the one place for CQ-MixPad.
 - **X32**: scenes can be copied, snippets can't, because the desk has no command for it.
 - **X Air**: only the XR12, XR16 and MR12 have a recorder. The mixer itself has no on and off for sends, so nothing is taken off for that.
 
