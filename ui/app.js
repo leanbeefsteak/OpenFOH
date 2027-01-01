@@ -724,6 +724,8 @@ function copyPage(s) {
 const linkTile = (s) => {
   if (!S.linkOf(s)) return null;
   const [a, b] = S.ALL.filter((x) => S.linkOf(x) === S.linkOf(s)).map((x) => x.short);
+  // A mix that is stereo by itself has nobody to be linked with.
+  if (!b) return tile(S.linkOf(s), a, S.toggle('Stereo', 'Mono'), { confirmOn: `Make ${a} stereo? The mixer changes how its mixes are laid out at once.`, confirmOff: `Make ${a} mono? The mixer changes how its mixes are laid out at once.` });
   return tile(S.linkOf(s), `${a} + ${b}`, S.toggle('Linked', 'Separate'), { confirmOn: `Link ${a} and ${b} as a stereo pair? The mixer can copy one side’s settings over the other.` });
 };
 /** Mic gain and phantom power of whichever preamp feeds this strip. */

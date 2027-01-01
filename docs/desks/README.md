@@ -10,7 +10,7 @@ Every file lists its sources and says how sure each fact is: **confirmed** (the 
 |---|---|---|---|---|---|
 | Behringer X32, Midas M32 | [x32.md](x32.md), next to [Maillot's document](https://sites.google.com/site/patrickmaillot/x32) | OSC | **100%** | None of ours, use an emulator from the list below | |
 | Behringer X Air, Midas M Air | [xair.md](xair.md) | OSC | **100%** | [fake-xair](../../test/fake-xair.mjs) | 60% |
-| Allen & Heath SQ, SQ+ | [sq.md](sq.md) | MIDI over TCP, and the undocumented connection of SQ-MixPad | **SQ 85%, SQ+ 20%** | [fake-sq](../../test/fake-sq.mjs), [fake-sqside](../../test/fake-sqside.mjs) | 35% |
+| Allen & Heath SQ, SQ+ | [sq.md](sq.md) | MIDI over TCP, and the undocumented connection of SQ-MixPad | **SQ 85% (90%), SQ+ 20%** | [fake-sq](../../test/fake-sq.mjs), [fake-sqside](../../test/fake-sqside.mjs) | 35% |
 | Allen & Heath Qu-5, 6, 7 | [qu.md](qu.md) | MIDI over TCP | **20%** | [fake-qu](../../test/fake-qu.mjs) | 20% |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP, and the undocumented connection of Qu-Pad | **80%** | [fake-quold](../../test/fake-quold.mjs), [fake-quoldside](../../test/fake-quoldside.mjs) | 40% |
 | Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP, and the undocumented connection of CQ-MixPad | **45%** (50%) | [fake-cq](../../test/fake-cq.mjs), [fake-cqside](../../test/fake-cqside.mjs) | 30% |

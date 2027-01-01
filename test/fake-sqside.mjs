@@ -171,6 +171,13 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     }
     // Which inputs are stereo pairs: all 24 at once, kept at the start of the state.
     if (block === 1 && part === 1 && number === 0x0d && !high) { state.set([strip, modifier, low], 72); return me.heard.push(['stereo', strip + 256 * modifier + 65536 * low]); }
+    // Which mixes are stereo: the groups the desk has, then its auxes, and the pairs of matrices from bit 12. Kept as SQ MixPad 1.6.1 draws it: groups from byte 88, auxes from 90, matrices in byte 93.
+    if (block === 1 && part === 1 && number === 0x0e && !low && !high) {
+      const map = strip + 256 * modifier, put = (at, bit, on) => { state[at + (bit >> 3)] = (state[at + (bit >> 3)] & ~(1 << (bit & 7))) | (on << (bit & 7)); };
+      for (let i = 0; i < 12; i++) i < state[61] ? put(88, i, (map >> i) & 1) : put(90, i - state[61], (map >> i) & 1);
+      for (let i = 0; i < 3; i++) put(93, 3 + i, (map >> (12 + i)) & 1);
+      return me.heard.push(['stereo mixes', map]);
+    }
     // An input into a place of an automixer: 24 places each, a bit for each place that is taken.
     if (part === 0x16 && number === 0x0d && strip < 48 && !modifier && low < 48 && !high) {
       state[89904 + (strip >> 3)] |= 1 << (strip & 7);

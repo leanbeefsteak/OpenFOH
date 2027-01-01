@@ -578,6 +578,8 @@ enum What {
     Shares(u8, u8),
     /// If two inputs are a stereo pair: the pair from 0. The desk is told all 24 at once.
     Pair(u8),
+    /// If a group or an aux is stereo, or two matrices are a pair: the byte of the state and the bit in it. The desk is told all of them at once.
+    Wide(usize, u8),
     /// What the spectrum analyser listens to. Only there so the page can say it is the desk's choice: what the number means isn't known.
     Listens,
     /// What the compressor of an input listens to: 0 is itself, then the inputs, then anything else.
@@ -630,6 +632,13 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
             }
             if ["ch", "bus", "grp", "main", "mtx"].contains(&name) {
                 all.insert(format!("{base}/insert/patch"), What::Patch(strip));
+            }
+            // Stereo mixes, as SQ MixPad 1.6.1 draws a changed state: a bit for each group from byte 88, for each aux from byte 90, and bits 3 to 5 of byte 93 for matrices 1 and 4, 2 and 5, 3 and 6.
+            match name {
+                "grp" => drop(all.insert(format!("{base}/config/stereo"), What::Wide(88 + usize::from(i / 8), i % 8))),
+                "bus" => drop(all.insert(format!("{base}/config/stereo"), What::Wide(90 + usize::from(i / 8), i % 8))),
+                "mtx" if i < 3 => drop(all.insert(format!("{base}/config/stereo"), What::Wide(93, 3 + i))),
+                _ => {}
             }
             if name == "bus" {
                 all.extend(EXTERNAL.iter().map(|s| (format!("{base}/{}", s.0), set(s, 0))));
@@ -744,6 +753,17 @@ pub fn change(addr: &str, old: &Val, v: &Val, look: &dyn Fn(&str) -> Option<Val>
             [left, Some(*new).filter(|n| *n > 0)].into_iter().flatten().map(|g| gang(g as u8 - 1)).collect::<Option<Vec<_>>>().unwrap_or_default()
         }
         (Some(What::Shares(g, _)), Val::Int(0 | 1)) => gang(*g).into_iter().collect(),
+        // All mixes in one message, as SQ MixPad 1.6.1 sent them: the groups the desk has, then its auxes, 12 together, and the three pairs of matrices from bit 12.
+        // Those it doesn't have aren't known here. Nothing unless exactly 12 are.
+        (Some(What::Wide(..)), Val::Int(0 | 1)) => {
+            let on = |kind: &str, n: u8| match look(&format!("/{kind}/{n:02}/config/stereo")) { Some(Val::Int(on @ (0 | 1))) => Some(on as u16), _ => None };
+            let mixes: Vec<u16> = (1..=12).filter_map(|n| on("grp", n)).chain((1..=12).filter_map(|n| on("bus", n))).collect();
+            let pairs: Option<Vec<u16>> = (1..=3).map(|n| on("mtx", n)).collect();
+            pairs.filter(|_| mixes.len() == 12).map_or(vec![], |pairs| {
+                let [a, b] = mixes.iter().chain(&pairs).zip(0..).fold(0u16, |map, (on, bit)| map | on << bit).to_le_bytes();
+                vec![vec![0xf7, 0x01, 0x01, 0x0e, a, b, 0, 0]]
+            })
+        }
         // All 24 pairs in one message, as SQ MixPad 1.6.1 sent them. Nothing while any of them isn't known.
         (Some(What::Pair(_)), Val::Int(0 | 1)) => (0..24u8).map(|i| match look(&pair(i)) { Some(Val::Int(on @ (0 | 1))) => Some((on as u32) << i), _ => None }).sum::<Option<u32>>().map_or(vec![], |map| {
             let [a, b, c, _] = map.to_le_bytes();
@@ -1030,6 +1050,7 @@ fn state(p: &[u8], outputs: u8) -> Option<Vec<(String, Val)>> {
                 }
                 Val::Int(if p[AUTOMIX.0 + place / 8] >> (place % 8) & 1 == 1 { i32::from(p[AUTOMIX.1 + place]) + 1 } else { 0 })
             }
+            What::Wide(at, bit) => Val::Int((p[*at] >> bit & 1).into()),
             What::Pair(i) => Val::Int((p[STEREO + usize::from(i / 8)] >> (i % 8) & 1).into()),
             What::Shares(gang, bit) if there(GANGS + 32) => Val::Int((p[GANGS + 4 * usize::from(*gang) + usize::from(bit / 8)] >> (bit % 8) & 1).into()),
             What::Listens if there(90_682) => Val::Int(p[90_682].into()),
@@ -1225,7 +1246,7 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3 + 8 * 12 + 24 + 1, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3 + 8 * 12 + 24 + 1 + 27, 91, 80 * 2));
         // An automixer's place, as SQ MixPad 1.6.1 sent it: on, and 3 dB. The main mix's insert to outputs 1 and 2, back from socket 1.
         assert_eq!((write("/config/automix/place/02/on", &Val::Int(1)).concat(), write("/config/automix/place/02/level", &Val::Float(0.6)).concat()), (hex("F7 FF 16 10 01 00 01 00"), hex("F7 FF 16 11 01 00 00 83")));
         assert_eq!(write("/main/st/insert/patch", &Val::Int(2)).concat(), hex("7F 08 17 00 00 00 10 10 0D 68 00 00 00 00 00 1A 00 01 00 1A 00 00 00 01 00 00 00 00 00"));
@@ -1352,6 +1373,21 @@ mod tests {
         assert_eq!(sent(&now, "/config/stereo/in/01", 0, 1), hex("F7 01 01 0D 01 00 F0 00"));
         now.remove(&pair(9));
         assert!(sent(&now, "/config/stereo/in/01", 0, 1).is_empty() && !unproven("/config/stereo/in/01") && fixed("/-stat/rta/source"));
+        // Stereo mixes, as MixPad sent them for a desk with 2 groups: group 1, auxes 1 to 3 and all matrices. Groups and auxes the desk doesn't have aren't known, and then exactly 12 are.
+        for n in 1..=12u8 {
+            now.insert(format!("/grp/{n:02}/config/stereo"), Val::Int((n == 1).into()));
+            now.insert(format!("/bus/{n:02}/config/stereo"), Val::Int((n <= 3).into()));
+        }
+        for n in 1..=3 {
+            now.insert(format!("/mtx/0{n}/config/stereo"), Val::Int(1));
+        }
+        assert!(sent(&now, "/bus/02/config/stereo", 0, 1).is_empty()); // 24 mixes: the state didn't say which ones there are
+        for a in (3..=12).map(|n| format!("/grp/{n:02}/config/stereo")).chain((11..=12).map(|n| format!("/bus/{n}/config/stereo"))) {
+            now.remove(&a);
+        }
+        assert_eq!(sent(&now, "/bus/02/config/stereo", 0, 1), hex("F7 01 01 0E 1D 70 00 00"));
+        now.remove("/mtx/02/config/stereo");
+        assert!(sent(&now, "/bus/02/config/stereo", 0, 1).is_empty() && !unproven("/bus/02/config/stereo") && !has("/mtx/04/config/stereo") && !has("/main/st/config/stereo"));
         // Read from a state: the pairs at its start, and what each gang shares further on.
         let mut p = vec![0u8; 97_376];
         for (at, mark) in MARKS {
@@ -1359,10 +1395,13 @@ mod tests {
         }
         p[87_400..87_404].copy_from_slice(&PARTS[2].3);
         (p[STEREO], p[GANGS + 28], p[GANGS + 29], p[RECORDS + 308]) = (0x18, 0xa8, 0x09, 7);
+        (p[88], p[90], p[91], p[93]) = (0xfd, 0x05, 0x02, 0x28);
         let all: HashMap<_, _> = state(&p, 12).unwrap().into_iter().collect();
         let read = |a: &str| all[a].clone();
         assert_eq!([read("/config/stereo/in/04"), read("/config/stereo/in/05"), read("/config/stereo/in/03"), read("/config/gang/8/eq"), read("/config/gang/8/dirout"), read("/config/gang/8/pan"), read("/config/gang/1/fader"), read("/ch/01/config/linked")],
             [1, 1, 0, 1, 1, 0, 0, 8].map(Val::Int));
+        assert_eq!(["/grp/01/config/stereo", "/grp/02/config/stereo", "/bus/01/config/stereo", "/bus/02/config/stereo", "/bus/03/config/stereo", "/bus/10/config/stereo", "/mtx/01/config/stereo", "/mtx/02/config/stereo", "/mtx/03/config/stereo"].map(read),
+            [1, 0, 1, 0, 1, 1, 1, 0, 1].map(Val::Int));
     }
 
     #[test]

@@ -299,6 +299,12 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     page.press('/bus/11/eq/on', 0);
     await sleep(300);
     assert.equal(side.heard.length, before);
+    // An aux as a stereo mix: all 12 mixes go in one message, and with 2 groups aux 2 is the fourth.
+    const wide = '/bus/02/config/stereo';
+    page.send({ get: [wide] });
+    await until(() => page.v[wide] === 0, () => `a mono aux: ${page.v[wide]}`);
+    page.press(wide, 1);
+    await until(() => side.heard.some((h) => `${h}` === 'stereo mixes,8'), 'aux 2 as a stereo mix');
     side.mixes(0, 0);
     await restart(() => page.send({ resync: true }));
     await read(gone);
