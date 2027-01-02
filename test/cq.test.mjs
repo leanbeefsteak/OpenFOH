@@ -71,6 +71,7 @@ test('what only the second connection has: which strip has what, and scales as c
   assert.deepEqual([S.RATIOS.length, S.RATIOS[20], S.RATIOS[40]], [41, 3, Infinity]);
   for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/main/st/dyn/knee', '/ch/01/gate/on', '/ch/01/preamp/invert']) assert.ok(S.checked(a) && !S.fixedAt(a) && !S.unproven(a), a);
   for (const a of ['/ch/01/automix/on', '/ch/01/automix/weight', '/config/automix/follow', '/ch/01/preamp/autogain', '/ch/01/config/color', '/bus/01/delay/time', '/bus/01/limiter/on', '/fx/1/par/PHS/02', '/config/automix/on', '/bus/01/fba/on', '/ch/01/config/source', '/bus/01/config/point', '/config/chlink/1-2', '/config/buslink/5-6', '/bus/01/eq/mode', '/main/st/geq/on', '/bus/01/geq/20', '/config/phones/a']) assert.ok(S.checked(a), a);
+  assert.deepEqual(S.PANELS[0][1].map(([a, , spec]) => [a, spec.kind]), [1, 2, 3, 4].map((i) => [`/config/mutename/${i}`, 'text']));
   assert.deepEqual([S.MONITOR.map(([a]) => a), S.MONITOR[1][2].names.length, S.start('/config/phones/b')], [['/config/phones/a', '/config/phones/b'], 9, 7]);
   assert.deepEqual([S.start('/config/automix/on'), S.start('/main/st/fba/on'), S.extrasFor(S.MAIN).length], [1, 0, 3]);
   // What run 16 added: an input's source, links, an output's kind of EQ with 20 graphic bands, where its socket is taken, and how far gates and compressors turn down

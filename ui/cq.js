@@ -2,7 +2,7 @@
 // limiters, delays, an output's graphic EQ, colours, the automixer, the effects' controls, the scenes, groups, links, sources, meters and the analyser come over a second connection that isn't documented. Not yet tried on a real mixer.
 // Sources and what is still a guess: docs/desks/cq.md. The other half is src/desk/cq.rs and cqside.rs.
 // The mixer doesn't say which model it is. So everything is here, and stays grey if the mixer doesn't answer for it.
-import { lin, log, nn, pick, toggle } from './specs.js';
+import { lin, log, nn, pick, text, toggle } from './specs.js';
 import { parse } from './effects.js';
 import { MIX as SQ, strips, tables as sqTables } from './sq.js';
 import { panOf } from './qu.js';
@@ -69,6 +69,7 @@ const CQ = {
   linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
   /** The maker's app sends the same message, and draws the switch from the place that OpenFOH reads. */
   checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/(follow|on)$|^\/config\/(ch|bus)link\/|\/(eq\/(on|mode)|geq\/\w+|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/(color|source|point)|delay\/time|fba\/on)$|^\/config\/phones\//.test(a),
+  PANELS: [['Mute group names', [1, 2, 3, 4].map((i) => [`/config/mutename/${i}`, `Group ${i}`, text])]],
   MONITOR: ['a', 'b'].map((x) => [`/config/phones/${x}`, `Headphones ${x.toUpperCase()}`, pick('–', 'Out 1', 'Out 2', 'Out 3', 'Out 4', 'Out 5', 'Out 6', 'LR', 'Listen')]),
   inputOf: (s) => (input(s) ? { source: [['config/source', 'Source', pick('–', 'Preamp', 'SD card or USB')]], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')], ['preamp/autogain', 'Auto gain', toggle()]] } : undefined),
   ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => ([-1, s.n, -2][from] ?? -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
