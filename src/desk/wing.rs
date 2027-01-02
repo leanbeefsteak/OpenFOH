@@ -113,6 +113,9 @@ const WANTED: &str = "/-snap/wanted";
 const ACTIVE: &str = "/$ctl/lib/$active";
 /// Which strip the desk's one analyser listens to, and where in it. Only read: how the strips after channel 40 are counted isn't certain.
 const ANALYSER: [&str; 2] = ["/cfg/rta/$src", "/cfg/rta/$tap"];
+/// Where the analyser is told which strip to listen to. Unproven: nobody has checked on a desk which strip a number gives.
+const POINT: &str = "/cfg/rta/rtasrc";
+const POINTED: &str = "/-stat/rta/source";
 const TAPS: [&str; 15] = ["IN", "POST", "FILT", "PREEQ", "POSTEQ", "PREFDR", "GATEK", "DYNK", "DYNXO", "PRETAP", "SOLO", "MON.PH", "MON.SPK", "FXIN", "FXOUT"];
 /// The desk's limit for the tags of a strip, in bytes.
 const TAGS_LONGEST: usize = 80;
@@ -247,6 +250,7 @@ fn table() -> Table {
                     at(&format!("mix/{s:02}/on"), &format!("send/{s}/on"), Switch);
                     at(&format!("mix/{s:02}/type"), &format!("send/{s}/mode"), list(&["PRE", "POST", "GRP"]));
                     at(&format!("mix/{s:02}/pan"), &format!("send/{s}/pan"), lin(-100.0, 100.0));
+                    at(&format!("mix/{s:02}/panlink"), &format!("send/{s}/plink"), Switch);
                 }
             }
             for s in (1..=16).filter(|s| theirs == "bus" && *s != n) {
@@ -260,6 +264,7 @@ fn table() -> Table {
                 if input {
                     at(&format!("mtx/{s:02}/type"), &format!("send/MX{s}/mode"), list(&["PRE", "POST", "GRP"]));
                     at(&format!("mtx/{s:02}/pan"), &format!("send/MX{s}/pan"), lin(-100.0, 100.0));
+                    at(&format!("mtx/{s:02}/panlink"), &format!("send/MX{s}/plink"), Switch);
                 } else {
                     at(&format!("mtx/{s:02}/pre"), &format!("send/MX{s}/pre"), Switch);
                 }
@@ -476,7 +481,7 @@ fn table() -> Table {
     }
     put("/config/alt".into(), "/io/altsw".into(), Switch, None, true);
     put(WANTED.into(), NEXT_SCENE.into(), Number, None, true);
-    put("/-stat/rta/source".into(), ANALYSER[0].into(), Number, None, true);
+    put(POINTED.into(), ANALYSER[0].into(), Number, None, false); // written at another address, see `write`
     put("/-stat/rta/pos".into(), ANALYSER[1].into(), list(&TAPS), None, true);
     t
 }
@@ -803,6 +808,11 @@ impl Desk for Wing {
     }
     /// Nothing, if it can't be done now. The value is read back either way, so then the control springs back.
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
+        if addr == POINTED {
+            // 0 isn't explained anywhere, so it is never sent. What the analyser then listens to is asked at once.
+            let Val::Int(n @ 1..=76) = v else { return vec![] };
+            return vec![osc::message(POINT, vec![OscType::Int(*n)]), osc::message(ANALYSER[0], vec![])];
+        }
         let Some(Hit { desk, kind, .. }) = self.find(addr).filter(|h| self.fits(h.model)) else { return vec![] };
         let one = |a: &str, arg: OscType| {
             if a.ends_with("/mdl") {
@@ -898,6 +908,9 @@ impl Desk for Wing {
     }
     fn readable(&self, a: &str) -> bool {
         self.writable(a) || TABLE.page.contains_key(a)
+    }
+    fn unproven(&self, addr: &str) -> bool {
+        addr == POINTED
     }
     fn longest_name(&self) -> usize {
         16
@@ -1222,14 +1235,29 @@ mod tests {
     }
 
     #[test]
-    fn the_analyser_is_only_looked_at() {
+    fn the_analyser_is_looked_at_and_only_pointed_as_an_unproven_control() {
         let mut w = Wing::default();
         // A whole number comes with its lowest value taken off, so the text counts.
         assert_eq!(hear(&mut w, "/cfg/rta/$src", vec![osc::text("2"), OscType::Float(0.0133), OscType::Int(1)]), value("/-stat/rta/source", Val::Int(2)));
         assert_eq!(hear(&mut w, "/cfg/rta/$tap", vec![osc::text("POSTEQ")]), value("/-stat/rta/pos", Val::Int(4)));
-        for a in ["/-stat/rta/source", "/-stat/rta/pos"] {
-            assert!(w.readable(a) && !w.writable(a));
+        assert!(w.readable("/-stat/rta/pos") && !w.writable("/-stat/rta/pos") && !w.unproven("/-stat/rta/pos"));
+        // The strip goes to another address than the one it is read at, and only with the unproven controls on.
+        assert!(w.writable(POINTED) && w.unproven(POINTED) && !w.unproven("/ch/01/mix/fader"));
+        assert_eq!(sent(&w, POINTED, Val::Int(49)), [msg("/cfg/rta/rtasrc", OscType::Int(49))]);
+        assert_eq!(w.write(POINTED, &Val::Int(49)).len(), 2); // and asks what it listens to now
+        for bad in [Val::Int(0), Val::Int(77), Val::Int(-1), Val::Float(0.5)] {
+            assert!(w.write(POINTED, &bad).is_empty(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_sends_pan_can_follow_the_strip() {
+        let mut w = Wing::default();
+        assert_eq!(hear(&mut w, "/ch/3/send/12/plink", vec![osc::text("1"), OscType::Float(1.0), OscType::Int(1)]), value("/ch/03/mix/12/panlink", Val::Int(1)));
+        assert_eq!(sent(&w, "/ch/03/mix/12/panlink", Val::Int(0)), [msg("/ch/3/send/12/plink", OscType::Int(0))]);
+        assert_eq!(sent(&w, "/auxin/08/mtx/02/panlink", Val::Int(1)), [msg("/aux/8/send/MX2/plink", OscType::Int(1))]);
+        // Buses and mains have no pan on their sends.
+        assert!(!w.readable("/bus/01/mix/02/panlink") && !w.readable("/main/1/mtx/01/panlink") && !w.unproven("/ch/03/mix/12/panlink"));
     }
 
     #[test]
@@ -1353,6 +1381,8 @@ mod tests {
         assert_eq!(sent(&w, "/fx/1/par/02", Val::Float(0.5)), [msg("/fx/1/pdel", osc::text("100"))]);
         assert_eq!(sent(&w, "/fx/1/type", Val::Int(0)), [msg("/fx/1/mdl", osc::text("NONE"))]);
         assert!(sent(&w, "/fx/2/par/02", Val::Float(0.5)).is_empty());
+        // Its limits are from the maker's app, because the document's can't be right.
+        assert_eq!(sent(&w, "/fx/1/par/05", Val::Float(1.0)), [msg("/fx/1/mult", OscType::Float(2.0))]);
         for a in ["/fx/1/par/2", "/fx/01/par/02", "/fx/17/par/02", "/fx/1/par/42", "/fx/1/par/00", "/fx/1/mdl", "/fx/+1/par/02"] {
             assert!(!w.readable(a), "{a}");
         }

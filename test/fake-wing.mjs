@@ -40,7 +40,7 @@ const MODELS = {
   flt: { TILT: { tilt: linf(-6, 6, 49) }, MAX: { low: linf(0, 100, 101), proc: linf(0, 100, 101) }, AP1: { freq: logf(100, 10000, 100, 1000) }, AP2: { f: logf(100, 10000, 100, 1000), q: logf(0.442, 10, 181, 1) } },
   fx: {
     NONE: {},
-    HALL: { pdel: int(0, 200, 20), size: int(0, 100, 50), dcy: logf(0.2, 5, 101, 2), damp: logf(1000, 20000, 51, 5000), lc: logf(20, 400, 51, 80), hc: logf(200, 20000, 51, 8000), shp: linf(0, 50, 51, 20), sprd: int(0, 50, 30), diff: int(1, 30, 20), mspd: int(0, 100, 20) },
+    HALL: { pdel: int(0, 200, 20), size: int(0, 100, 50), dcy: logf(0.2, 5, 101, 2), mult: logf(0.5, 2, 51, 1), damp: logf(1000, 20000, 51, 5000), lc: logf(20, 400, 51, 80), hc: logf(200, 20000, 51, 8000), shp: linf(0, 50, 51, 20), sprd: int(0, 50, 30), diff: int(1, 30, 20), mspd: int(0, 100, 20) },
     CHAMBER: { pdel: int(0, 200), size: linf(4, 76, 145, 20), ell: fdr(-20), elr: fdr(-20) },
     'ST-DL': { time: linf(1, 3000, 3000, 500), mode: str('ST, X, M'), fact: str('1/4, 1/3, 1/2, 2/3, 3/4, 1, 3/8, 5/4, 4/3, 3/2, 2', '1'), offset: int(-50, 50, 0), feed: linf(0, 100, 101, 30) },
     GEQ: { type: str('STD, TRU'), ...Object.fromEntries(GEQ.map((k) => [k, linf(-15, 15, 121)])) },
@@ -290,6 +290,7 @@ export function fakeWing({ model = 'wing-compact', name = 'WING one', host = '12
     if (x === undefined) return bad(`${addr} = ${v}`);
     me.wrote.push([addr, x]);
     put(addr, x); // never told to the one who did it
+    if (addr === '/cfg/rta/rtasrc' && x > 0) desk['/cfg/rta/$src'].v = x; // as the notes guess: the same count as $src, and 0 isn't explained
     if (addr === '/rec/$action' || (addr === '/play/$action' && ['STOP', 'PLAY', 'PAUSE'].includes(x))) desk[addr.replace('action', 'actstate')].v = x;
     if (addr === '/play/$action' && ['NEXT', 'PREV'].includes(x)) { desk['/play/$actidx'].v = Math.max(1, desk['/play/$actidx'].v + (x === 'NEXT' ? 1 : -1)); desk['/play/$song'].v = `Song ${desk['/play/$actidx'].v}`; }
     const card = addr.match(/^(\/cards\/wlive\/\d)\/\$ctl\/(\w+)$/);
