@@ -82,6 +82,8 @@ test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline
   assert.ok(names.every((name, n) => (/^(Local|SLink)/.test(name) ? amps[n] === n && S.hasPhantom(n) : amps[n] === -1)));
   assert.deepEqual([S.MTX[0], S.FXS[0], S.DCA[0]].map((s) => [S.hasName(s), S.eqBands(s)]), [[true, 4], [true, 0], [true, 0]]);
   assert.deepEqual([S.labelFixed(S.DCA[0]), S.labelFixed(ch), S.COLOURNAMES.length], [true, false, 8]);
+  // Unproven: talk, which the desk never tells, so it is a list that starts at nothing. Scenes 257 to 300 can only be changed with the unproven controls on (`more`).
+  assert.deepEqual([S.SNAPSHOTS.edit, S.SNAPSHOTS.more, S.unproven('/config/talk/on'), S.unproven('/config/talk/latch'), S.start('/config/talk/on'), S.TALKBACK.at(-1)[0], S.TALKBACK.at(-1)[2].names.length], [256, 300, true, false, 0, '/config/talk/on', 3]);
   for (const [family, model] of [['sq', 'SQ+'], ['qu', '']]) {
     S.use(family, model);
     assert.ok(S.ALL.every((s) => !S.hasName(s) && !S.eqBands(s) && !S.gateFor(s).length && !S.compFor(s).length && !S.filterFor(s).length && !S.inputOf(s) && !S.geqFor(s).length && !S.insertFor(s).length && !S.groupsOf(s).dca && !S.meterOf(s) && !(S.targetsOf(s) ?? []).some((t) => S.sendOf(s, t).tap)) && !S.SOLOS && !S.RACKS && !S.MONITOR.length && !S.TALKBACK.length && !S.SNAPSHOTS?.names && S.ALL.every((s) => !S.hasColour(s)), family);

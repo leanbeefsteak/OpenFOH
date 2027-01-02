@@ -1227,7 +1227,8 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
         // Not waited for, or this browser's faders would stand still.
         let app = app.clone();
         tokio::spawn(async move {
-            let text = if late { NOT_READY.into() } else { edit_scene(&app, &edit).await };
+            let guess = edit.unproven() && !app.lock().unproven; // scenes that nobody has seen an app change
+            let text = if late { NOT_READY.into() } else if guess { sqside::SCENE_UNPROVEN.into() } else { edit_scene(&app, &edit).await };
             app.tell(Out::Only(id, json!({"say": text}).to_string()));
         });
     }

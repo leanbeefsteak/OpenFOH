@@ -75,8 +75,11 @@ pub enum Act {
     Rename(String),
     Delete,
 }
-/// Above this nobody has tried it, and a wrong guess at the message could hit scene 41 instead of 297.
-const EDITABLE: u64 = 256;
+/// The desk has 300. Above `SEEN` a change is a guess, see `Edit::unproven`.
+const EDITABLE: u64 = 300;
+const SEEN: usize = 256;
+/// What the page is told when it asks for such a change without the switch.
+pub const SCENE_UNPROVEN: &str = "Changing scenes 257 to 300 is unproven, so nothing was done. Turn on “Show unproven controls” on the Connect page first.";
 const SCENE_NAME: usize = 16;
 impl Edit {
     /// {"scene": ["save", 5, "old name", "new name"]}, the same with "rename", or ["delete", 5, "old name"].
@@ -93,25 +96,32 @@ impl Edit {
         };
         Some(Edit { scene, old, act })
     }
+    /// Scenes 257 to 300: SQ MixPad 1.6.1 moved the list to scene 273 with `10 01` and stored it with `10 21`, so the rest of the number is added to the byte with 20.
+    /// That naming has it in the byte with 40 and deleting in the one with 20 is only in the notes about a real SQ-5's own messages, and a save here also names the scene. So all of it is a guess.
+    pub fn unproven(&self) -> bool {
+        self.scene > SEEN
+    }
     /// Moves the cursor of the desk's scene list, and loads nothing. The desk answers with `Said::Cursor`.
     pub fn select(&self) -> Vec<u8> {
-        vec![0xf7, 0, 2, 0x1b, self.id(), 0, 0xff, 0xff]
+        let [low, high] = self.id();
+        vec![0xf7, 0, 2, 0x1b, low, high, 0xff, 0xff]
     }
     /// Only once the cursor is there: the desk may go by that and not by the number in here.
     pub fn message(&self) -> Vec<u8> {
+        let [low, high] = self.id();
         match &self.act {
-            Act::Save(_) => vec![0xf7, 0, 2, 0x0c, self.id(), 0x20, 0, 0],
-            Act::Delete => vec![0xf7, 0, 2, 0x17, self.id(), 0x20, 0, 0],
+            Act::Save(_) => vec![0xf7, 0, 2, 0x0c, low, 0x20 | high, 0, 0],
+            Act::Delete => vec![0xf7, 0, 2, 0x17, low, 0x20 | high, 0, 0],
             Act::Rename(name) => {
-                let mut p = [&[0, 2, 0x18, self.id(), 0x40, 0, 0][..], name.as_bytes()].concat();
+                let mut p = [&[0, 2, 0x18, low, 0x40 | high, 0, 0][..], name.as_bytes()].concat();
                 p.resize(7 + SCENE_NAME + 1, 0);
                 frame(8, &p)
             }
         }
     }
-    // shortcut: scenes 257 to 300 can't be changed. SQ MixPad 1.6.1 stored scene 273 as `10 21` (low byte, then 20 with the rest), but naming one wasn't seen; add them once it is.
-    fn id(&self) -> u8 {
-        (self.scene - 1) as u8 // EDITABLE keeps it in a byte
+    /// The scene from 0, low byte first. EDITABLE keeps the high one to 0 or 1.
+    fn id(&self) -> [u8; 2] {
+        ((self.scene - 1) as u16).to_le_bytes()
     }
 }
 
@@ -600,10 +610,13 @@ enum What {
     Member(u8),
     /// Loads an entry of the factory library into a slot: 0 is nothing, 1 the first entry. Unproven, and the desk never says which one is loaded.
     Load(u8),
-    /// The desk's own list of factory effects, one name a line, an empty line for a place that isn't used. Only there once it was asked for.
+    /// The desk's own list of effects, one name a line, an empty line for a place that isn't used: the factory's, then the user's own. Only there once it was asked for.
+    /// And how many of them are the factory's, so that `change` knows which library an entry is in.
     Library,
     /// Asks the desk for that list. Unproven: the question is only read in SQ+ MixPad 2.0.3.
     Ask,
+    /// Talk: 1 switches it on and 2 off. The desk never says whether it is on, so this reads 0 and is unproven.
+    Talk,
     /// Where an insert goes: 1 is nowhere, and from 2 on it sends to each of the first 12 outputs, with each of the first 16 sockets to return from. 0: something this list doesn't have.
     /// In the record the return is at 28 and the send at 40, each as socket, 0, kind (1 is local, 0 nothing): SQ MixPad 1.6.1 drew a changed state that way.
     Patch(u8),
@@ -678,6 +691,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
         all.insert(format!("/fx/{}/name", i + 1), What::EffectName(slot + 2));
         all.insert(format!("/fx/{}/load", i + 1), What::Load(i as u8));
         all.insert(LIBRARY_AT.into(), What::Library);
+        all.insert(FACTORY_AT.into(), What::Library);
         all.insert(format!("{LIBRARY_AT}/ask"), What::Ask);
         for (k, (_, code, controls)) in KINDS.iter().enumerate() {
             for (c, (number, kind)) in controls.iter().enumerate() {
@@ -693,6 +707,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
     all.extend((1..=SCENE_COUNT).map(|i| (scene(i), What::Scene)));
     all.extend((0..24u8).map(|i| (pair(i), What::Pair(i))));
     all.insert("/-stat/rta/source".into(), What::Listens);
+    all.insert("/config/talk/on".into(), What::Talk);
     // Numbered like the sources, so what feeds an input is also the number of its preamp.
     for (i, [socket, kind]) in sources().enumerate() {
         let Some(entry) = preamp(socket, kind) else { continue };
@@ -722,7 +737,7 @@ pub fn fixed(addr: &str) -> bool {
 /// A guess: never seen at work, and it has one source only or the page can't show what the desk has. Outputs 13 to 16 and AES, because no state with them was read.
 /// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a real desk's state has where we read it. The direct outs, the jacks A and B (rows 16 and 17), the outputs on SLink, USB, the I/O Port and for personal mixers, the automixers' switches and where an aux takes its sound.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask)) || addr.contains("/preamp/tube/") || addr.ends_with("/dyn/opto/recovery")
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Talk)) || addr.contains("/preamp/tube/") || addr.ends_with("/dyn/opto/recovery")
 }
 /// Taking an input out of a gang, or moving it to another: SQ MixPad 1.6.1 was only seen adding inputs, so the shorter list is a guess.
 pub fn unproven_value(addr: &str, old: &Val) -> bool {
@@ -776,6 +791,14 @@ pub fn change(addr: &str, old: &Val, v: &Val, look: &dyn Fn(&str) -> Option<Val>
         (Some(What::Set(p)), Val::Int(new @ 0..=9)) if matches!(p.kind, Kind::Detector) && (*new >= 2 || matches!(old, Val::Int(2..))) => {
             vec![vec![0xf7, 0xff, 0x04, 0x0c, p.strip, 1, TYPES[*new as usize], 0]]
         }
+        // An entry after the factory's is one of the user's own: SQ MixPad recalls those with the next op, counted from the user's first. Read from that app only, like the rest of loading.
+        (Some(What::Load(slot)), Val::Int(i)) => match look(FACTORY_AT) {
+            Some(Val::Int(factory)) if *i > factory => Some(*i - factory).filter(|own| *own <= LIBRARY).map_or(vec![], |own| {
+                let [low, high] = ((own - 1) as u16).to_le_bytes();
+                vec![vec![0xf7, 0x00, 0x04, 0x10, *slot, 0x01, low, high]]
+            }),
+            _ => write(addr, v),
+        },
         _ => write(addr, v),
     }
 }
@@ -783,9 +806,11 @@ pub fn change(addr: &str, old: &Val, v: &Val, look: &dyn Fn(&str) -> Option<Val>
 /// The most entries a library can have: the user's own has 512 places.
 const LIBRARY: i32 = 512;
 const LIBRARY_AT: &str = "/fx/library";
-/// The list of factory effects: 35 bytes each, first if the place is used, then two bytes we don't need, then 18 of name.
-fn library(p: &[u8]) -> String {
-    p.get(7..).unwrap_or(&[]).chunks_exact(35).map(|r| if r[0] == 0 { String::new() } else { text(&r[3..21]) }).collect::<Vec<_>>().join("\n")
+const FACTORY_AT: &str = "/fx/library/factory";
+/// A list of effects: 35 bytes each, first if the place is used, then the kind of library (8 is effects) and a byte we don't need, then 18 of name.
+/// The user's own list also has channel settings in it: those are left empty, so the effects keep their places.
+fn library(p: &[u8], own: bool) -> Vec<String> {
+    p.get(7..).unwrap_or(&[]).chunks_exact(35).take(LIBRARY as usize).map(|r| if r[0] == 0 || own && r[1] != 8 { String::new() } else { text(&r[3..21]) }).collect()
 }
 
 pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
@@ -795,7 +820,10 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
             let [low, high] = ((*i - 1) as u16).to_le_bytes();
             vec![vec![0xf7, 0x00, 0x04, 0x0f, *slot, 0x01, low, high]]
         }
-        (Some(What::Ask), Val::Int(1)) => vec![vec![0xf7, 0x04, 0x04, 0x29, 0, 0, 0, 0]],
+        // The factory's effects, and then the user's own library, as SQ+ MixPad 2.0.3 asks for them.
+        (Some(What::Ask), Val::Int(1)) => vec![vec![0xf7, 0x04, 0x04, 0x29, 0, 0, 0, 0], vec![0xf7, 0x04, 0x04, 0x25, 0, 0, 0, 0]],
+        // As a project that uses a real SQ-6 sends it. Nobody else has, and the desk doesn't say if talk is on.
+        (Some(What::Talk), Val::Int(v @ 1..=2)) => vec![vec![0xf7, 0x08, 0x0b, 0x10, 0, 0, (*v == 1).into(), 0]],
         // One message has both ends, as SQ MixPad 1.6.1 sent it for an input: the output and 1A, and the socket and 01. Or a 1 for nowhere.
         (Some(What::Patch(strip)), Val::Int(v @ 1..=193)) => {
             let mut p = [0u8; 23];
@@ -855,6 +883,9 @@ struct Side {
     /// How many of the 12 mixes are groups, from the state: in the meters the groups come first. And if the meters of the mixes also had the effects.
     groups: u8,
     fx_in_mixes: bool,
+    /// The desk's lists of effects, once it sent them: the factory's, and the user's own.
+    factory: Option<Vec<String>>,
+    own: Vec<String>,
 }
 impl super::Side for Side {
     fn open(&self) -> Vec<u8> {
@@ -890,7 +921,17 @@ impl super::Side for Side {
             if kind == 4 && p.len() > MIXES.1 {
                 self.groups = p[MIXES.0].min(12);
             }
-            said.extend(message(kind, p, outputs_of(self.model.as_ref())));
+            // The two lists of effects are one for the page: the factory's, then the user's own without the empty places at its end.
+            if let (8, [_, 4, list @ (0x26 | 0x2a), ..]) = (kind, p) {
+                if *list == 0x2a { self.factory = Some(library(p, false)) } else { self.own = library(p, true) }
+                if let Some(factory) = &self.factory {
+                    let last = self.own.iter().rposition(|name| !name.is_empty()).map_or(0, |i| i + 1);
+                    let names = [&factory[..], &self.own[..last]].concat().join("\n");
+                    said.push(Said::Values(vec![(LIBRARY_AT.into(), Val::Text(names)), (FACTORY_AT.into(), Val::Int(factory.len() as i32))]));
+                }
+            } else {
+                said.extend(message(kind, p, outputs_of(self.model.as_ref())));
+            }
             at += head + len;
         }
         self.rest.drain(..at);
@@ -964,7 +1005,6 @@ fn message(kind: u8, p: &[u8], outputs: u8) -> Option<Said> {
         (0x0c, _) => Said::Reply([frame(0x0a, &[0xff; 8192]), ASK.to_vec(), SCENES.to_vec()].concat()), // tell us about everything, and what is it now?
         (0x04, _) => Said::State(state(p, outputs)),
         (0x08, [2, 2, 0x21, ..]) => Said::Values(scenes(p)?),
-        (0x08, [_, 4, 0x2a, ..]) => Said::Values(vec![(LIBRARY_AT.into(), Val::Text(library(p)))]),
         (0x08, [_, 2, 0x1b, low, high, 0xff, 0xff]) => Said::Cursor(usize::from(u16::from_le_bytes([*low, *high])) + 1),
         // A scene was saved, given another name or deleted at the desk.
         (0x08, [_, 2, 0x18 | 0x19, _, _, 0, 0, _, ..] | [_, 2, 0x1a, _, _, 0, 0]) => Said::Reply(SCENES.to_vec()),
@@ -1074,6 +1114,8 @@ fn state(p: &[u8], outputs: u8) -> Option<Vec<(String, Val)>> {
             What::Load(_) | What::Library => return None,
             What::Ask if there(EFFECTS.0 + 1) => Val::Int(0),
             What::Ask => return None,
+            What::Talk if there(83_077) => Val::Int(0),
+            What::Talk => return None,
             What::Patch(strip) => match (record(strip)[40], record(strip)[42], record(strip)[28], record(strip)[30]) {
                 (_, 0, _, 0) => Val::Int(1),
                 (to @ 0..12, 1, from @ 0..16, 1) => Val::Int(2 + 16 * i32::from(to) + i32::from(from)),
@@ -1272,7 +1314,7 @@ mod tests {
         assert_eq!((write("/fx/3/load", &Val::Int(1)), write("/fx/8/load", &Val::Int(110))), (vec![hex("F7 00 04 0F 02 01 00 00")], vec![hex("F7 00 04 0F 07 01 6D 00")]));
         assert!(write("/fx/3/load", &Val::Int(0)).is_empty() && write("/fx/3/load", &Val::Int(513)).is_empty() && unproven("/fx/1/load") && !unproven("/fx/1/type") && !fixed("/fx/1/load"));
         // The desk's own list: asked for with one message, and read from records of 35 bytes.
-        assert_eq!((write("/fx/library/ask", &Val::Int(1)), write("/fx/8/load", &Val::Int(300))), (vec![hex("F7 04 04 29 00 00 00 00")], vec![hex("F7 00 04 0F 07 01 2B 01")]));
+        assert_eq!((write("/fx/library/ask", &Val::Int(1)), write("/fx/8/load", &Val::Int(300))), (vec![hex("F7 04 04 29 00 00 00 00"), hex("F7 04 04 25 00 00 00 00")], vec![hex("F7 00 04 0F 07 01 2B 01")]));
         assert!(write("/fx/library/ask", &Val::Int(0)).is_empty() && unproven("/fx/library/ask") && fixed("/fx/library") && !unproven("/fx/library"));
         let mut list = vec![4, 4, 0x2a, 0, 0, 0, 0];
         for (used, name) in [(1, "Empty Rack"), (1, "Hall 480"), (0, "gone"), (1, "Eighteen letters ok")] {
@@ -1281,9 +1323,28 @@ mod tests {
             r.resize(35, 0);
             list.extend(r);
         }
-        assert_eq!(message(8, &list, 12), Some(Said::Values(vec![("/fx/library".into(), Val::Text("Empty Rack\nHall 480\n\nEighteen letters o".into()))])));
+        let listed = |names: &str, factory| Some(vec![Said::Values(vec![("/fx/library".into(), Val::Text(names.into())), ("/fx/library/factory".into(), Val::Int(factory))])]);
+        let mut desk = Side::default();
+        // The user's own list comes after the factory's. Its channel settings (kind 1) and the empty places at its end are left out, and alone it says nothing.
+        let mut own = vec![4, 4, 0x26, 0, 0, 0, 0];
+        for (used, kind, name) in [(1, 1, "My gate"), (1, 8, "My Verb"), (0, 8, "gone"), (1, 8, "My Echo"), (0, 0, "")] {
+            let mut r = vec![used, kind, 0];
+            r.extend(name.bytes());
+            r.resize(35, 0);
+            own.extend(r);
+        }
+        assert_eq!(desk.decode(&frame(8, &own)), Some(vec![]));
+        assert_eq!(desk.decode(&frame(8, &list)), listed("Empty Rack\nHall 480\n\nEighteen letters o\n\nMy Verb\n\nMy Echo", 4));
+        assert_eq!(Side::default().decode(&frame(8, &list)), listed("Empty Rack\nHall 480\n\nEighteen letters o", 4));
+        // So with 4 factory entries, entry 6 is the user's second: the other op, from 0. Without the desk's list every entry is the factory's.
+        let load = |i, factory: Option<i32>| super::change("/fx/2/load", &Val::Int(0), &Val::Int(i), &|a| factory.filter(|_| a == "/fx/library/factory").map(Val::Int)).concat();
+        assert_eq!((load(6, Some(4)), load(4, Some(4)), load(6, None)), (hex("F7 00 04 10 01 01 01 00"), hex("F7 00 04 0F 01 01 03 00"), hex("F7 00 04 0F 01 01 05 00")));
+        assert!(load(4 + 513, Some(4)).is_empty() && load(0, Some(4)).is_empty());
+        // Talk, as it is sent to a real SQ-6: unproven, because the desk never says if it is on.
+        assert_eq!((write("/config/talk/on", &Val::Int(1)), write("/config/talk/on", &Val::Int(2))), (vec![hex("F7 08 0B 10 00 00 01 00")], vec![hex("F7 08 0B 10 00 00 00 00")]));
+        assert!(write("/config/talk/on", &Val::Int(0)).is_empty() && write("/config/talk/on", &Val::Int(3)).is_empty() && unproven("/config/talk/on") && !unproven("/config/talk/latch"));
         let looked: Vec<_> = ALL.keys().filter(|a| fixed(a)).collect();
-        assert_eq!(looked.len(), 16 + 16 + 300 + 1 + 8 + 1);
+        assert_eq!(looked.len(), 16 + 16 + 300 + 1 + 8 + 2);
         assert!(looked.iter().all(|a| write(a, &Val::Int(1)).is_empty() && write(a, &Val::Text("x".into())).is_empty()));
     }
 
@@ -1571,9 +1632,14 @@ mod tests {
         assert_eq!(sent(serde_json::json!(["save", 1, "", "Song"])), Some((hex("F7 00 02 1B 00 00 FF FF"), hex("F7 00 02 0C 00 20 00 00"))));
         assert_eq!(sent(serde_json::json!(["delete", 256, "Old"])), Some((hex("F7 00 02 1B FF 00 FF FF"), hex("F7 00 02 17 FF 20 00 00"))));
         assert_eq!(edit(serde_json::json!(["rename", 3, "Old", " Song "])).unwrap().message(), hex("7F 08 18 00 00 00 00 02 18 02 40 00 00 53 6F 6E 67 00 00 00 00 00 00 00 00 00 00 00 00 00"));
+        // Scenes 257 to 300 have the rest of their number in the byte with 20 or 40: scene 273 as SQ MixPad 1.6.1 stored it. Unproven, and 256 is not.
+        assert_eq!(sent(serde_json::json!(["save", 273, "", "Song"])), Some((hex("F7 00 02 1B 10 01 FF FF"), hex("F7 00 02 0C 10 21 00 00"))));
+        assert_eq!(sent(serde_json::json!(["delete", 300, "Old"])), Some((hex("F7 00 02 1B 2B 01 FF FF"), hex("F7 00 02 17 2B 21 00 00"))));
+        assert_eq!(edit(serde_json::json!(["rename", 257, "Old", "Song"])).unwrap().message()[..13].to_vec(), hex("7F 08 18 00 00 00 00 02 18 00 41 00 00"));
+        assert!(edit(serde_json::json!(["save", 257, "", "Song"])).unwrap().unproven() && !edit(serde_json::json!(["save", 256, "", "Song"])).unwrap().unproven());
         for bad in [
             serde_json::json!(["save", 0, "", "Song"]),
-            serde_json::json!(["save", 257, "", "Song"]),
+            serde_json::json!(["save", 301, "", "Song"]),
             serde_json::json!(["save", 1.5, "", "Song"]),
             serde_json::json!(["save", 1, null, "Song"]), // the page doesn't know yet what is there
             serde_json::json!(["save", 1, "", " "]),

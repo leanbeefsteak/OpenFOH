@@ -81,7 +81,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     model: 1,
     /** How many of the 12 mixes are groups and auxes. Until this is called the state doesn't say. */
     mixes(groups, auxes) { state[61] = groups; state[65] = auxes; },
-    full, strange, slow, deaf: 0, clients, heard: [], loads: [], direct: [], inserts: [], pulls: [], library: ['Empty Rack', 'Hall 480', 'My Verb', null, 'Echo Wall'], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
+    full, strange, slow, deaf: 0, clients, heard: [], loads: [], direct: [], inserts: [], pulls: [], library: ['Empty Rack', 'Hall 480', 'My Verb', null, 'Echo Wall'], own: [], wrong: [], opened: [], asked: 0, alive: 0, connections: 0, silent: false,
     get(strip, what) { const [, , at, size] = PLACES[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     /** Links inputs at the desk. No app is known to do that, nor what the desk says about it. */
     link(group, ...strips) { for (const s of strips) state[STRIP(s) + 308] = group; },
@@ -91,7 +91,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     /** Where its scene list stands, counted from 0, and what an app did to the scenes. mute: it doesn't tell where the list went. astray: the list ends up on another scene. stubborn: it saves nothing. */
     cursor: 0, edits: [], mute: false, astray: 0, stubborn: false, contents: {},
     store(n, name) { list[n - 1] = name; me.tell(frame(8, [2, 2, 0x19, (n - 1) & 255, (n - 1) >> 8, 0, 0, ...new Array(97376).fill(0)])); },
-    remove(n) { list[n - 1] = null; me.tell([0xf7, 2, 2, 0x1a, (n - 1) & 255, 0x20, 0, 0]); },
+    remove(n) { list[n - 1] = null; me.tell([0xf7, 2, 2, 0x1a, (n - 1) & 255, 0x20 | ((n - 1) >> 8), 0, 0]); },
     /** Someone at the desk loads an effect. Nobody has seen a message for it, so the desk says nothing. */
     load(unit, type, name, values) { state[FX(unit) + 1] = type; state.fill(0, FX(unit) + 2, FX(unit) + 22); state.write(name, FX(unit) + 2, 'latin1'); for (let i = 0; i < 66; i++) state.writeUInt16LE(0x8000, FX(unit) + 22 + 2 * i); for (const [i, v] of Object.entries(values)) state.writeUInt16LE(v, FX(unit) + 22 + 2 * i); },
     turn(unit, param, v) { state.writeUInt16LE(v, FX(unit) + 22 + 2 * param); me.tell([0xf7, 0x40, 0x17, 0x0c, unit, param, v & 255, v >> 8]); },
@@ -146,22 +146,28 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     const fed = low < 48 || (low >= 88 && low < 100), n0 = strip + 256 * modifier, output = strip >= 72 && strip < 121;
     if (block === 2 && part === 2 && number === 0x20 && [strip, modifier, low, high].every((x) => x === 255)) { me.listed++; return c.say(scenes()); }
     // The library lists, as SQ+ MixPad 2.0.3 asks for them: the user's 512 places, the factory's channel settings (none here) and its effects. The last four bytes of the question mean nothing.
+    // `own` is the start of the user's list: the kind of library (8 is effects) and the name, or null for a free place.
     if (block === 4 && part === 4 && [0x25, 0x27, 0x29].includes(number)) {
-      const names = { 0x25: new Array(512).fill(null), 0x27: [], 0x29: me.library }[number];
+      const entries = { 0x25: [...me.own, ...new Array(512 - me.own.length).fill(null)], 0x27: [], 0x29: me.library.map((name) => name && [8, name]) }[number];
       me.pulls.push(number);
-      return c.say(frame(8, [4, 4, number + 1, 0, 0, 0, 0, ...names.flatMap((name) => { const r = Buffer.alloc(35); if (name !== null) { r[0] = 1; r[1] = 8; r.write(name.slice(0, 18), 3, 'latin1'); } return [...r]; })]));
+      return c.say(frame(8, [4, 4, number + 1, 0, 0, 0, 0, ...entries.flatMap((entry) => { const r = Buffer.alloc(35); if (entry) { r[0] = 1; r[1] = entry[0]; r.write(entry[1].slice(0, 18), 3, 'latin1'); } return [...r]; })]));
     }
     if (!block && part === 2) {
       if (number === 0x1b && low === 255 && high === 255) { me.edits.push(['select', n0 + 1]); me.cursor = n0 + me.astray; if (!me.mute) me.tell([0xf7, 2, 2, 0x1b, me.cursor & 255, me.cursor >> 8, 255, 255]); return; }
-      if (![0x0c, 0x17].includes(number) || modifier !== 0x20 || low || high || strip !== me.cursor) return me.wrong.push(['a scene', number, strip, modifier]);
+      // Scenes 257 to 300 have the rest of their number beside the 20, as SQ MixPad 1.6.1 stored scene 273.
+      if (![0x0c, 0x17].includes(number) || (modifier & ~1) !== 0x20 || low || high || strip + 256 * (modifier & 1) !== me.cursor) return me.wrong.push(['a scene', number, strip, modifier]);
       me.edits.push([number === 0x0c ? 'save' : 'delete', me.cursor + 1]);
       if (number === 0x0c && me.stubborn) return;
       if (number === 0x0c) { list[me.cursor] ??= ''; me.contents[me.cursor + 1] = (me.contents[me.cursor + 1] ?? 0) + 1; return; } // and it says nothing about it
       list[me.cursor] = null;
-      return me.tell([0xf7, 2, 2, 0x1a, strip, 0x20, 0, 0]);
+      return me.tell([0xf7, 2, 2, 0x1a, strip, modifier, 0, 0]);
     }
+    // Talk, as one project sends it to a real SQ-6. The desk doesn't say whether it is on.
+    if (block === 0x08 && part === 0x0b && number === 0x10 && !strip && !modifier && low < 2 && !high) return me.heard.push(['talk', low]);
     // Loading an entry of the factory library, as SQ MixPad builds it. What a real desk does with it is unknown, so this one only notes it.
     if (!block && part === 4 && number === 0x0f && strip < 8 && modifier === 1) return me.loads.push([strip, low + 256 * high]);
+    // The same from the user's own library: the next number.
+    if (!block && part === 4 && number === 0x10 && strip < 8 && modifier === 1) return me.loads.push([strip, low + 256 * high, 'own']);
     // Loading a type of compressor, as SQ MixPad 1.6.1 does for an input and for the main mix: the library's entry, and the type it leaves in the strip.
     if (part === 4 && number === 0x0c && strip <= 120 && modifier === 1 && !high) {
       const type = { 0x20: 0, 0x21: 1, 0x23: 2, 0x24: 3, 0x25: 4, 0x22: 5, 0x26: 6, 0x27: 7, 0x28: 8, 0x29: 9 }[low];
@@ -313,9 +319,10 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
           me.rename(p[4], Buffer.from(p.slice(7)).toString('latin1').split('\0')[0]);
           me.heard.push([p[4], 'name', me.name(p[4])]);
           me.tell(frame(8, p), c);
-        } else if (kind === 8 && len === 24 && !p[0] && p[1] === 2 && p[2] === 0x18 && p[4] === 0x40 && !p[5] && !p[6] && !p[23] && list[p[3]] !== null) {
-          list[p[3]] = Buffer.from(p.slice(7)).toString('latin1').split('\0')[0];
-          me.edits.push(['rename', p[3] + 1, list[p[3]]]);
+        } else if (kind === 8 && len === 24 && !p[0] && p[1] === 2 && p[2] === 0x18 && (p[4] & ~1) === 0x40 && !p[5] && !p[6] && !p[23] && list[p[3] + 256 * (p[4] & 1)] !== null) {
+          const n = p[3] + 256 * (p[4] & 1); // scenes 257 to 300 have the rest of their number beside the 40
+          list[n] = Buffer.from(p.slice(7)).toString('latin1').split('\0')[0];
+          me.edits.push(['rename', n + 1, list[n]]);
         } else if (kind === 8 && len === 15 && p[0] === 0x18 && p[1] === 0x18 && p[2] === 0x0d && !p[3] && p[4] < 121) {
           state.set([...p.slice(7, 10), 0, p[11]], STRIP(p[4]) + 16);
           me.heard.push([p[4], 'colour', ...p.slice(7, 10), p[11]]);
