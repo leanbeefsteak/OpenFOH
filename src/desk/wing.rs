@@ -1381,7 +1381,7 @@ mod tests {
         assert_eq!(sent(&w, "/fx/1/par/02", Val::Float(0.5)), [msg("/fx/1/pdel", osc::text("100"))]);
         assert_eq!(sent(&w, "/fx/1/type", Val::Int(0)), [msg("/fx/1/mdl", osc::text("NONE"))]);
         assert!(sent(&w, "/fx/2/par/02", Val::Float(0.5)).is_empty());
-        // Its limits are from the maker's app, because the document's can't be right.
+        // Its limits are from the maker's app, where the document has a mistake or a gap.
         assert_eq!(sent(&w, "/fx/1/par/05", Val::Float(1.0)), [msg("/fx/1/mult", OscType::Float(2.0))]);
         for a in ["/fx/1/par/2", "/fx/01/par/02", "/fx/17/par/02", "/fx/1/par/42", "/fx/1/par/00", "/fx/1/mdl", "/fx/+1/par/02"] {
             assert!(!w.readable(a), "{a}");
