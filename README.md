@@ -70,10 +70,10 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | Allen & Heath CQ | **80%** (85%) | Yes | No | Yes | Yes | Yes | Yes | 11 kinds, 4 units; loading another is unproven | Inputs, outputs, main | Yes, with its name |
 | Yamaha DM5, DM7 | **50%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
 | Yamaha DM3 | **45%** (50%) | Yes | Yes | On mixes and matrices; on inputs unproven | No | By input socket | By input socket | No | Yes | Yes |
-| Yamaha CL, QL | **40%** (45%) | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
+| Yamaha CL, QL | **45%** (50%) | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
 | Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
-| Allen & Heath dLive | **25%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
-| DiGiCo SD, Quantum | **20%** | Yes | Yes | No | No | No | No | No | No | No |
+| Allen & Heath dLive | **25%** (30%) | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
+| DiGiCo SD, Quantum | **20%** (40%) | Yes | Yes | No | No | No | No | No | No | No |
 | Allen & Heath SQ+, Qu-5, 6, 7 | **20%** | No | No | No | No | No | No | No | No | Yes |
 
 ### X Air and M Air (XR12, XR16, XR18, X18, MR12, MR18)
