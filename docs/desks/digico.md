@@ -1,6 +1,8 @@
 # DiGiCo SD and Quantum
 
-What OpenFOH's `digico` family is built on, as of 2026-12-28. **Nobody has tried it on a real desk, and no DiGiCo document could be read**: the maker's support site refused us. Everything below comes from people who wrote software for these desks. So nothing here is confirmed. Each fact is **reported** (by whom) or a **guess** (ours).
+What OpenFOH's `digico` family is built on, as of 2027-01-02. **Nobody has tried it on a real desk, and no DiGiCo document could be read**: the maker's support site refused us. Everything below comes from people who wrote software for these desks. So nothing here is confirmed. Each fact is **reported** (by whom) or a **guess** (ours).
+
+Faders, mutes, names, pan, solo and sends are normal controls. Everything else is an **unproven control**: it has one source only, so it is only shown and sent once "Show unproven controls" is switched on. See [Unproven controls](#unproven-controls).
 
 Not for the S21 and S31. They speak differently.
 
@@ -11,9 +13,10 @@ Not for the S21 and S31. They speak differently.
 | **B** | [Bitfocus Companion module for DiGiCo](https://github.com/bitfocus/companion-module-digico-osc) (MIT): its [help page](https://raw.githubusercontent.com/bitfocus/companion-module-digico-osc/main/companion/HELP.md), its [list of addresses](https://raw.githubusercontent.com/bitfocus/companion-module-digico-osc/main/digico_osc.csv) and how it talks | A working program for the SD and Quantum. Not a specification |
 | **B12**, **B17**, **B20** | Its issues [12](https://github.com/bitfocus/companion-module-digico-osc/issues/12) (an SD), [17](https://github.com/bitfocus/companion-module-digico-osc/issues/17) (a Quantum) and [20](https://github.com/bitfocus/companion-module-digico-osc/issues/20) (an SD9 with the 2025 software) | Users with a real desk |
 | **C** | [OSCWebMixer](https://github.com/castles/OSCWebMixer) (MIT), for the SD and S series. No longer kept up | A working program, from about 2021 |
+| **L** | B's own lists, read in full on 2027-01-02: `digico_osc.csv`, `digico_entities.csv`, `src/value-mappings.json`, `src/entity-schemas.json`, `src/meters.ts` | The same program as B, so **one source**. It gives the whole addresses, types and ranges. Nobody says which of them were tried on a desk |
 | **D** | A DiGiCo list of "Other OSC" addresses from 2014, which a user attached to B12 | The maker's own, but old, and for the `/sd/` addresses with values from 0 to 1. So its ranges don't count for the addresses used here. Facts only |
 
-Only facts were taken, no code. They were read by way of written summaries, not checked line by line in the originals. A second reading on 2026-12-29 brought the facts marked "second reading" below. It named the files and lines, but didn't write down the whole addresses, so nothing could be built from it yet: see [What is missing](#what-is-missing).
+Only facts were taken, no code. They were read by way of written summaries, not checked line by line in the originals. A second reading on 2026-12-29 brought the facts marked "second reading" below. The third, L, gave the whole addresses.
 
 ## Setting up the desk
 
@@ -63,6 +66,7 @@ All **guesses** at what a desk can take. The numbers are at the top of `src/desk
 - What a page needs is asked one question at a time. The next goes out after the answer, or after 30 ms without one. Around the groups below there is a short pause. That is at most about 55 questions a second on Windows. A pretend Quantum with 240 strips needed 6.2 seconds for the first screen, and most of that went to its 240 solo switches, which the page asks for first.
 - A question without an answer is asked four more times. Those repeats and new questions take turns. So 40 settings that the desk doesn't know held up new ones by about 2.5 seconds. What was read before goes on being read meanwhile.
 - Besides that, every 0.4 seconds up to 14 questions go out together: the desk's name, the snapshot, one about the session, 8 faders and mutes, and 3 other settings that a page has used (names, pans, solos, sends). They go round all that were read before. While connecting it is 8 questions together.
+- Every 10 seconds two of those groups carry one more question each: first how many snapshots there are, then their list. The desk answers the second with one message for each snapshot.
 - If a desk only answers the first few of such a group, the others get their turn: the order shifts every time. A pretend desk that takes three at once connects with the right counts and is followed, only several times slower.
 
 **How late a change made at the desk can show up, if the desk doesn't report it by itself:** faders and mutes after 1 second for every 10 strips that have been opened, so some 9 seconds on an SD9 with 92 strips, or about 2.5 with one layer of 24. The rest after 1 second for every 7 settings, which can be a minute or more. A lost message makes it one round longer.
@@ -106,40 +110,72 @@ The number of channels and buses depends on the session. OpenFOH asks before any
 - The desk has no strip called "main". Group 1 stands in its place beside the faders, under its own name, because that is where many sessions have the master. That is a **guess**. Every other group is on its own page.
 - The sizes in offline mode (an SD9 and a Quantum 338) are from memory. **Guess.**
 
+## Unproven controls
+
+All from **L** alone. So all are **reported by one source**, and none is sent before "Show unproven controls" is on. Until then the page doesn't ask for them or show them either, so the first screen is as quick as before.
+
+`P` is `/Input_Channels/*`, `/Aux_Outputs/*`, `/Group_Outputs/*` or `/Matrix_Outputs/*`. Control groups have none of this. Switches are floats, 0 or 1.
+
+| Setting | Address | Range | Notes |
+|---|---|---|---|
+| Mic gain | `/Input_Channels/*/Channel_Input/analog_gain` | −20 to 60 dB | That every channel has a preamp of its own there is a **guess** |
+| 48 V | `/Input_Channels/*/Channel_Input/phantom` | 0 or 1 | The page asks before it switches on |
+| Trim | `/Input_Channels/*/Channel_Input/trim`, buses `P/Buss_Trim/trim` | −40 to 60 dB | |
+| Polarity | `/Input_Channels/*/Channel_Input/phase`, buses `P/Buss_Trim/phase` | 0 or 1 | That 1 is inverted is a **guess** |
+| Delay | `P/Channel_Delay/delay`, `delay_on` | 0 to 1.3 **seconds**, shown as 0 to 1300 ms | L lists ms with a scale of 1000 |
+| Low cut | `P/Filters/hi_filter_freq`, `hi_filter_in` | 20 to 20000 Hz | Not on groups, see below |
+| High cut | `P/Filters/lo_filter_freq`, `lo_filter_in` | 20 to 20000 Hz | Not on groups |
+| EQ on | `P/EQ/eq_in` | 0 or 1 | |
+| EQ band N, 1 to 4 | `P/EQ/eq_freq_N`, `eq_gain_N`, `eq_Q_N`, `eq_on_N` | 20 to 20000 Hz, −18 to 18 dB, 0.1 to 20, 0 or 1 | The page has "bypassed" for `eq_on_N` at 0 |
+| EQ curve | `P/EQ/eq_curve_N` | Bands 1 and 2: 1 bell, 4 high shelf. Bands 3 and 4: 1 bell, 3 low shelf | Only these values are sent. Another value from the desk (2 has no name) is not shown. So band 1 is the highest band |
+| Gate | `P/Dynamics/gate_in`, `gate_thresh`, `gate_range`, `gate_attack`, `gate_hold`, `gate_release` | 0 or 1, −60 to 0 dB, 0 to 90 dB, 0.05 to 100 ms, 2 to 2000 ms, 5 to 10000 ms | The three times go as **seconds** |
+| Compressor | `P/Dynamics/comp_in`, `comp_all_thresh`, `comp_all_gain` | 0 or 1, −60 to 0 dB, 0 to 40 dB | |
+| Compressor, band 1 | `P/Dynamics/comp_ratio_1`, `comp_attack_1`, `comp_release_1`, `comp_knee_1` | 1 to 50, 0.02 to 100 ms, 1 to 10000 ms (both as seconds), 0 hard, 1 medium, 2 soft | That band 1 is the one of a plain compressor is a **guess**: L doesn't say |
+| List of snapshots | ask `/Snapshots/count/?`, then `/Snapshots/names/?`. The desk answers `/Snapshots/name` once for each, with four values: place in the list, number × 100, group, name | | Only read. `/Snapshots/!` from the desk means the list changed |
+| Load a snapshot | `/Snapshots/Recall_Snapshot/<place>`, without a value | | The place in the list, not the number the desk shows |
+
+- **Ratio.** The desk takes any number. The page has 19 steps from 1:1 to 50:1 and shows the nearest one. Nothing is sent until you pick one.
+- **An aux's curves.** L doesn't mark `eq_curve_2` and `eq_curve_3` of an aux as something that can be set. They are shown and can't be changed.
+- **A group's filters.** L gives a group's two switches a range that ends at 0, which can't be right. So a group gets neither filter here.
+- **Snapshots on the page.** Each line reads "place · number name", such as "3 · 2.50 Song 2". The place is the desk's own place + 1, and only a place that the desk has listed is ever sent back. So it doesn't matter whether the desk counts from 0 or 1: L doesn't say. Only the first 200 are listed. After a load everything is read again.
+- A snapshot that was deleted at the desk stays in the list here until the desk says `/Snapshots/!`, or until the next connection. **Guess** that the desk says it.
+- With the switch on, the mix screen asks for about 30 more settings for each strip, so it fills more slowly. See [Pace](#pace).
+
 ## Left out
 
 | What | Why |
 |---|---|
-| EQ | What the curves mean is **reported** now (B, second reading): bands 1 and 2 have 1 for a bell and 4 for a high shelf, bands 3 and 4 have 1 for a bell and 3 for a low shelf. ±18 dB, 20 to 20000 Hz, Q 0.1 to 20. But the whole addresses aren't written down here, and what 2 means isn't said |
-| Filters | **Reported** (B, second reading): `hi_filter` is the high-pass, so it cuts the lows, and `lo_filter` is the low-pass. Both 20 to 20000 Hz. The whole addresses and their switches aren't written down here |
-| Snapshots | **Reported** (B, second reading): `/Snapshots/name` gives the place in the list, the number, the group and the name, and the place in the list is not the number the desk shows. Which of the two loading takes, and which `/Snapshots/Current_Snapshot` tells, isn't said. One user is one off with macros (B20) |
+| Pre or post | `send_pre-post` of a group's sends takes 0 to 2, and nobody says what they mean (B, L). Inputs have no such setting in L. D has none at all |
+| Second solo bus | `solo_1_or_2` on auxes, groups and matrices, 0 to 2 (L). What the numbers mean isn't said |
 | Which groups a channel goes to | Marked "MAYBE?" in B |
-| Pre or post | `send_pre-post` of a group's sends takes 0 to 2, and B doesn't say what they mean. D has no such setting at all |
-| Sends to a matrix, sends from auxes, multis | B has `/Console/Matrix_Inputs/*/send_levels` "for selected items", without saying which those are. No sends from auxes were found, but the end of B's list wasn't read |
+| Which strips a control group holds | No address in L. `CGs_mute` is only a state on the strip, and L marks it as uncertain |
 | `CGs_mute` on channels and auxes | B has it as "Control Group mute state". So a channel that a control group silences still looks open in OpenFOH: look at the control groups too. Asking every strip for it would slow down a desk that doesn't know it, so it waits for a test on a real one |
 | `hard_mute` on outputs | What sets it apart from `mute` isn't said |
-| 48 V, preamp gain | Dangerous on the wrong channel, and nothing here is checked yet |
-| Dynamics, graphic EQ, delay | Not in the first version |
-| Meters | **Reported** (B, second reading, its author on a real desk): send `/Meters/clear`, about 105 ms later `/Meters/request/<slot>` with the path of what to measure. Answers are pairs of slot and value, and stop after 90 seconds. What the value means in dB isn't said, nor how the path is written. B switches them off while an iPad is connected |
-| Second solo bus | `solo_1_or_2`, 0 to 2 (B, second reading). What the numbers mean isn't said |
-| Mute groups, colours | Neither B's list nor D has them |
+| Meters | **Reported** (L, its author on a real desk): send `/Meters/clear`, 105 ms later `/Meters/request/<slot>` (slots from 0) with the meter's path as text, such as `/Input_Channels/3/fader_meter/left`. Again every 60 seconds. Answers come as `/Meters/values` with pairs of whole numbers, slot and value: the peak is the upper 16 bits, another reading the lower 16, both shown as minus that number. **No source says what unit that number is**, so no level can be drawn. B switches meters off while an iPad is connected |
+| Sends to a matrix | `/Matrix_Inputs/*/Matrix_Send/*/send_level` and `send_on` (L). The page has no strips for matrix inputs, and no count of them is known |
+| Multis | `fader` and `mute` on `/Multis/*` (L). No count of them is known |
+| Sends from auxes | None in L |
+| Saving, renaming and deleting snapshots, next and previous | L has `New_Snapshot`, `Update_Snapshot`, `Rename_Snapshot`, `Delete_Snapshot`, `Fire_Next_Snapshot`, `Fire_Prev_Snapshot`. Too much can go wrong with one source and no desk |
+| Fine delay, dynamic EQ, multiband compressor and de-esser, bands 2 to 4 of the compressor | In L, not built. Whether a strip is a plain compressor (`comp-multiband-desser`, 0 to 2) isn't read either, so on a multiband one the page only turns band 1 |
+| Graphic EQ | Not in L |
+| Mute groups, colours | Neither L nor D has them |
 | Macros, talkback, layouts | Not part of the mix |
 
 ## What is missing
 
-Nothing was added on 2027-01-02, because every control below would need a guessed address. One look at the named place settles each.
+What a real desk, or a second source, must still tell.
 
-| For | What must be written down | Where |
-|---|---|---|
-| EQ | The whole addresses of a band's frequency, gain, Q, `eq_curve` and switch, and of the EQ's own switch, for inputs and for outputs. What curve 2 is | B, `digico_osc.csv` and `value-mappings.json` |
-| Low cut | The whole addresses of `hi_filter` and `lo_filter`, and whether each has a switch | B, `digico_osc.csv`, near line 508 |
-| Mic gain, 48 V, polarity, delay | The whole addresses, ranges and units. Whether gain is the preamp's or a trim | B, `digico_osc.csv` |
-| Gate and compressor | Whether B's list has them at all, and then addresses, ranges and units | B, `digico_osc.csv` |
-| Sends before or after the fader | What 0, 1 and 2 of `send_pre-post` mean, and whether inputs have it too | Nobody says. A real desk |
-| Loading a snapshot | The address that loads, and whether its number is the place in the list or the desk's number. How `/Snapshots/name` is asked, and for how many | B, `entity-schemas.json` and its actions. Then a real desk, because of B20 |
-| Meters | How the path behind `/Meters/request/<slot>` is written, how many slots there are, and the value's scale | B, `meters.ts`. The scale: a real desk |
-| Which strips a control group holds | An address. None is known | Nobody |
-| Sends to a matrix | Which "selected items" `/Console/Matrix_Inputs/*/send_levels` means | B, or a real desk |
+| For | What must be known |
+|---|---|
+| Everything under [Unproven controls](#unproven-controls) | That it works at all: one try each on a desk, or a second source. Then it can become a normal control |
+| Sends before or after the fader | What 0, 1 and 2 of `send_pre-post` mean, and whether inputs have it under another name |
+| Meters | The unit of the numbers in `/Meters/values`, and whether they still come while OpenFOH is the desk's DiGiCo Pad |
+| Which strips a control group holds | An address. None is known |
+| Second solo bus | What 0, 1 and 2 of `solo_1_or_2` mean |
+| A group's filters | The right range of `hi_filter_in` and `lo_filter_in` on `/Group_Outputs/*` |
+| EQ curve 2 | What it is |
+| The compressor | Whether band 1 is right for a plain compressor, and what `comp_all_thresh` does on a multiband one |
+| Matrix inputs and Multis | How many there are: no address tells |
 
 ## To try first
 
@@ -150,8 +186,12 @@ On a real desk, in this order. Nothing is sure before step 1.
 3. Mute a channel at the desk: it must show muted here (D says 1 is muted).
 4. Pull a fader all the way down at the desk and see which number comes: we send −150 for off.
 5. Move a fader at the desk without touching OpenFOH: does the change arrive by itself, or only with the slow round? If not, try sending `/Console/Session/!` once.
-6. Load another snapshot and compare `/Snapshots/Current_Snapshot` with the number on the desk.
+6. Load another snapshot at the desk and compare `/Snapshots/Current_Snapshot` with the place and the number in OpenFOH's list.
+7. Switch on "Show unproven controls", with nothing plugged into the speakers. On one channel that isn't in use, first only look: do mic gain, trim, low cut, EQ, gate and compressor show what the desk has? A delay of 100 ms at the desk must read 100 ms here, and a gate hold of 50 ms must read 50 ms. If one reads 1000 times off, the seconds are wrong.
+8. Then move one thing at a time and watch the desk: trim, polarity, low cut, one EQ band (is band 1 the top one, and does "High shelf" make a high shelf?), gate threshold, compressor threshold, ratio, attack, knee.
+9. 48 V and mic gain last, on a socket with nothing plugged in.
+10. Load a snapshot from the list that is safe to load, and check that it is the one the line named.
 
 ## Checked, and how
 
-Against a pretend desk only (`test/fake-digico.mjs`, written from this page). It answers to the fixed port, also from another port than 7001, and ignores what comes too fast or in the wrong form.
+Against a pretend desk only (`test/fake-digico.mjs`, written from this page). It answers to the fixed port, also from another port than 7001, and ignores what comes too fast or in the wrong form. It also has the unproven settings with the ranges above, three snapshots, and it refuses a number outside a range, so a time sent in ms instead of seconds would fail the test. The unproven part has not been run yet against the built program.
