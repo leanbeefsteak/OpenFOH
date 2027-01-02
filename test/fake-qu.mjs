@@ -34,13 +34,15 @@ const column = (name, i) => FIRST[name].split(' ')[i];
 SOURCES.forEach((s, i) => { row(s, ['LR'], column('lr', i)); row(s, AUXES, column('aux', i)); row(s, FXSENDS, column('fx', i)); if (column('mute', i) !== '-') NUMBERS.set(`mute ${s}`, num(column('mute', i))); });
 ['LR', ...MIXES].forEach((s, i) => row(s, MATRICES, column('matrix', i)));
 RETURNS.forEach((s, i) => GROUPS.forEach((g, k) => NUMBERS.set(`assign ${s} ${g}`, num(column('group', i)) + k)));
+// NOT from the Qu's document: inputs to groups. The SQ's document has them from 66 74, 12 to a row, and the returns above land on the rows after 48 inputs.
+SOURCES.slice(0, 35).forEach((s, i) => GROUPS.forEach((g, k) => NUMBERS.set(`assign ${s} ${g}`, num('6674') + (num(column('lr', i)) - num('4000')) * 12 + k)));
 for (const [names, mute, level] of [[['LR'], '0044', '4F00'], [MIXES, '0045', '4F01'], [FXSENDS, '0051', '4F0D'], [MATRICES, '0055', '4F11'], [DCAS, '0200', '4F20']]) names.forEach((s, i) => { NUMBERS.set(`mute ${s}`, num(mute) + i); NUMBERS.set(`level ${s} out`, num(level) + i); });
 for (let i = 0; i < 8; i++) NUMBERS.set(`mute MGRP${i + 1}`, num('0400') + i);
 
-/** groups: which of the 12 mixes are set up as groups, the others are auxes. mono: the auxes and matrices that aren't stereo. As far as we know nothing answers for what isn't set up, nor for a pan to a mono mix. */
-export const fakeQu = ({ groups = [9, 10, 11, 12], mono = ['Aux1', 'Aux3', 'Mtx1', 'Mtx3'], ...more } = {}) => fakeSq({
+/** inputsToGroups: false for a desk that has only what its document says. groups: which of the 12 mixes are set up as groups, the others are auxes. mono: the auxes and matrices that aren't stereo. As far as we know nothing answers for what isn't set up, nor for a pan to a mono mix. */
+export const fakeQu = ({ groups = [9, 10, 11, 12], mono = ['Aux1', 'Aux3', 'Mtx1', 'Mtx3'], inputsToGroups = true, ...more } = {}) => fakeSq({
   ...more, numbers: NUMBERS,
-  exists: (key) => !(key.startsWith('pan') && mono.includes(key.split(' ')[2])) && key.split(' ').every((w) => { const n = +w.slice(3); return w.startsWith('Aux') ? !groups.includes(n) : !w.startsWith('Grp') || groups.includes(n); }),
+  exists: (key) => (inputsToGroups || !/^assign (Ip|ST|USB)\S* Grp/.test(key)) && !(key.startsWith('pan') && mono.includes(key.split(' ')[2])) && key.split(' ').every((w) => { const n = +w.slice(3); return w.startsWith('Aux') ? !groups.includes(n) : !w.startsWith('Grp') || groups.includes(n); }),
 });
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await fakeQu().ready;

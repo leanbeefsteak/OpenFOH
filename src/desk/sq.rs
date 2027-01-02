@@ -180,6 +180,7 @@ impl Desk for Sq {
         match self.model {
             Model::Sq => sqside::unproven(addr),
             Model::Cq => cqside::unproven(addr),
+            Model::Qu => qu::unproven(addr),
             _ => false,
         }
     }
@@ -493,7 +494,7 @@ mod tests {
 
     #[test]
     fn every_setting_has_a_number_of_its_own() {
-        for (model, many) in [(Model::Sq, 4013), (Model::Plus, 4238), (Model::Qu, 2580), (Model::Cq, 410)] {
+        for (model, many) in [(Model::Sq, 4013), (Model::Plus, 4238), (Model::Qu, 3000), (Model::Cq, 410)] {
             assert_eq!((numbers(model).0.len(), numbers(model).1.len()), (many, many)); // as many as in the document's tables
         }
         let d = Sq::default();
@@ -679,7 +680,9 @@ mod tests {
             assert_eq!(on(channel, linear).read(a), Some(hex(bytes)), "{a}");
         }
         // Only the numbers of these: the examples are one step up or down. The last two are the USB input's in the tables, where one example has another.
-        for (a, msb, lsb) in [("/grp/05/mix/fader", 0x40, 0x34), ("/fxrtn/02/mix/03/level", 0x46, 0x22), ("/auxin/02/mix/08/pan", 0x53, 0x63), ("/bus/05/mix/17/pan", 0x5e, 0x33), ("/bus/02/mix/17/on", 0x6e, 0x2a), ("/auxin/03/mix/fader", 0x40, 0x24), ("/auxin/03/mix/on", 0, 0x24)] {
+        for (a, msb, lsb) in [("/grp/05/mix/fader", 0x40, 0x34), ("/fxrtn/02/mix/03/level", 0x46, 0x22), ("/auxin/02/mix/08/pan", 0x53, 0x63), ("/bus/05/mix/17/pan", 0x5e, 0x33), ("/bus/02/mix/17/on", 0x6e, 0x2a), ("/auxin/03/mix/fader", 0x40, 0x24), ("/auxin/03/mix/on", 0, 0x24),
+            // Not in the Qu's document: inputs to groups, at the SQ's numbers. The last one is the document's own first effect return.
+            ("/ch/01/to/01", 0x66, 0x74), ("/ch/32/to/12", 0x69, 0x73), ("/auxin/03/to/12", 0x6a, 0x2f), ("/fxrtn/01/to/01", 0x6b, 0x34)] {
             assert_eq!(numbers(Model::Qu).0[a], pair(msb, lsb), "{a}");
         }
     }
@@ -687,11 +690,13 @@ mod tests {
     #[test]
     fn a_qu_has_only_what_its_own_tables_have() {
         let d = Sq::qu();
-        for good in ["/ch/32/mix/12/pan", "/auxin/03/mix/16/on", "/grp/01/mix/02/level", "/grp/12/mix/11/pan", "/fxrtn/06/to/12", "/bus/12/mix/19/pan", "/mtx/03/mix/on", "/dca/8/fader", "/config/mute/8"] {
+        for good in ["/ch/32/mix/12/pan", "/auxin/03/mix/16/on", "/grp/01/mix/02/level", "/grp/12/mix/11/pan", "/fxrtn/06/to/12", "/bus/12/mix/19/pan", "/mtx/03/mix/on", "/dca/8/fader", "/config/mute/8", "/ch/01/to/01", "/auxin/03/to/12"] {
             assert!(d.writable(good), "{good}");
         }
-        // The rest are an SQ's: more inputs, returns and matrices, inputs to groups, mutes of groups, and the balance of outputs and of every single aux.
-        for bad in ["/ch/33/mix/on", "/auxin/04/mix/on", "/fxrtn/07/mix/on", "/mtx/04/mix/on", "/mtx/04/mix/fader", "/bus/01/mix/20/level", "/ch/01/to/01", "/grp/01/mix/on", "/grp/05/mix/05/level", "/main/st/mix/pan", "/bus/01/mix/pan", "/ch/01/mix/02/pan", "/main/st/mix/18/pan"] {
+        // Inputs to groups aren't in the Qu's document, so they are only sent once the user asked for unproven controls.
+        assert!(d.unproven("/ch/01/to/01") && d.unproven("/auxin/03/to/12") && !d.unproven("/fxrtn/06/to/12") && !d.unproven("/ch/01/mix/st") && !Sq::default().unproven("/ch/01/to/01"));
+        // The rest are an SQ's: more inputs, returns and matrices, mutes of groups, and the balance of outputs and of every single aux.
+        for bad in ["/ch/33/mix/on", "/auxin/04/mix/on", "/fxrtn/07/mix/on", "/mtx/04/mix/on", "/mtx/04/mix/fader", "/bus/01/mix/20/level", "/ch/33/to/01", "/grp/01/to/02", "/grp/01/mix/on", "/grp/05/mix/05/level", "/main/st/mix/pan", "/bus/01/mix/pan", "/ch/01/mix/02/pan", "/main/st/mix/18/pan"] {
             assert!(!d.writable(bad), "{bad}");
         }
     }

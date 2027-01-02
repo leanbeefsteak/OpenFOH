@@ -38,12 +38,21 @@ test('the screens reach every setting of the document once, and nothing else', (
 
 test('the pretend desk counts like the examples in the document', () => {
   for (const [name, hex] of Object.entries({ 'mute Ip1': '0000', 'mute LR': '0044', 'mute MGRP4': '0403', 'level USB LR': '4024', 'level USB Aux5': '4378', 'level Grp4 Aux8': '452F', 'level Ip30 FX3Snd': '4D0A', 'level Grp5 LR': '4034', 'level FX2Rtn Aux3': '4622',
-    'pan Ip24 LR': '5017', 'pan Ip24 Aux5': '525C', 'pan Grp3 Aux7': '5522', 'pan LR Mtx3': '5E26', 'pan ST2 Aux8': '5363', 'pan MIX5 Mtx1': '5E33', 'pan Ip30 Aux5': '5324', 'pan MIX7 Mtx1': '5E39', 'assign Ip1 LR': '6000', 'assign FX1Rtn Aux7': '661A', 'assign MIX2 Mtx1': '6E2A', 'assign FX2Rtn FX3Snd': '6E0A' })) {
+    'pan Ip24 LR': '5017', 'pan Ip24 Aux5': '525C', 'pan Grp3 Aux7': '5522', 'pan LR Mtx3': '5E26', 'pan ST2 Aux8': '5363', 'pan MIX5 Mtx1': '5E33', 'pan Ip30 Aux5': '5324', 'pan MIX7 Mtx1': '5E39', 'assign Ip1 LR': '6000', 'assign FX1Rtn Aux7': '661A', 'assign MIX2 Mtx1': '6E2A', 'assign FX2Rtn FX3Snd': '6E0A',
+    'assign FX1Rtn Grp1': '6B34', 'assign Ip1 Grp1': '6674', 'assign Ip32 Grp12': '6973', 'assign ST1 Grp1': '6974', 'assign USB Grp12': '6A2F' })) { // the last four are the SQ's numbers, a guess
     assert.equal(NUMBERS.get(name), (parseInt(hex, 16) >> 8) * 128 + (parseInt(hex, 16) & 127), name);
   }
   // As many as in the tables, and none twice
-  assert.deepEqual(['mute', 'level', 'pan', 'assign'].map((k) => [...NUMBERS.keys()].filter((n) => n.startsWith(k)).length), [77, 956, 547, 1000]);
+  assert.deepEqual(['mute', 'level', 'pan', 'assign'].map((k) => [...NUMBERS.keys()].filter((n) => n.startsWith(k)).length), [77, 956, 547, 1000 + 35 * 12]); // the last 420 are inputs to groups, which the document doesn't have
   assert.equal(new Set(NUMBERS.values()).size, NUMBERS.size);
+});
+
+test('inputs to groups are unproven, and nothing else is', () => {
+  S.use('qu', 'Qu');
+  const all = everything(), guesses = all.filter((a) => S.unproven(a));
+  assert.equal(guesses.length, 35 * 12);
+  assert.ok(guesses.every((a) => /^\/(ch|auxin)\/\d\d\/to\/\d\d$/.test(a)) && S.unproven('/ch/32/to/12') && S.unproven('/auxin/03/to/01') && !S.unproven('/fxrtn/01/to/01') && !S.unproven('/ch/01/mix/st'));
+  assert.deepEqual(S.ROUTING.map((g) => g.title), ['To main LR', 'FX returns to groups', 'Inputs to groups']);
 });
 
 test('no two send targets share a number, faders can be switched to sends, and offline mode starts at sensible values', () => {
