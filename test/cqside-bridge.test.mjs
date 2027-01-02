@@ -16,7 +16,7 @@ const near = (a, b, by = 0.001) => a === b || Math.abs(a - b) < by;
 /** Everything on the page that comes over this connection, for the strips that a model has. */
 const wanted = (strips) => strips.flatMap((s) => [
   ...S.automixFor(s).map(([a]) => a), ...[S.hasName(s) && 'config/name', S.hasColour(s) && 'config/color', S.linkedAt(s) && 'config/linked', ...(S.inputOf(s) ? ['config/source'] : []), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : [])].filter(Boolean),
-  ...[...(S.inputOf(s) ? [S.trimOf(), ...S.inputOf(s).pre] : []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.extrasFor(s).flatMap(([, list]) => list)].map(([a]) => a),
+  ...[...(S.inputOf(s) ? [S.trimOf(), ...S.inputOf(s).pre] : []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.extrasFor(s).flatMap(([, list]) => list), ...S.geqFor(s)].map(([a]) => a), ...(S.linkOf(s) ? [S.linkOf(s)] : []),
   ...(S.eqBands(s) ? ['eq/on', ...[1, 2, 3, 4].flatMap((b) => S.eqBand(s, b).map(([p]) => `eq/${b}/${p}`))] : []),
 ].map((a) => (a.startsWith('/') ? a : `${s.base}/${a}`)).concat(S.inputOf(s) ? ['gain', 'phantom'].map((p) => `${S.ampPath(s.n)}/${p}`) : []));
 
@@ -39,12 +39,13 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     server.stdout.on('data', (d) => `${d}`.includes('running') && ready());
   });
   const open = async () => {
-    const p = { v: {}, status: {}, stamp: 0, watch: WATCH, meters: {} }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    const p = { v: {}, status: {}, stamp: 0, said: [], watch: WATCH, meters: {} }, ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
     ws.binaryType = 'arraybuffer';
     ws.onmessage = ({ data }) => {
       if (typeof data !== 'string') { p.meters[new Uint8Array(data)[0]] = S.levels(data); return; }
       const m = JSON.parse(data);
       if (m.t !== undefined) p.stamp = m.t;
+      if (m.say) p.said.push(m.say);
       if (m.status) p.status = m.status;
       if (m.reset || m.status?.online) { p.v = {}; p.send({ get: p.watch }); }
       if (m.v?.[EQ] !== undefined) p.log?.push(m.v[EQ]);
@@ -134,9 +135,9 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(700);
     assert.deepEqual([side.heard, page.v[DCAS], other.v[DCAS]], [[[0x30, 'dca 2', 1], [1, 'mute group 4', 1]], 7, 7]);
   });
-  await t.test('links and sources can’t be changed', async () => {
+  await t.test('the number of a strip’s pair can’t be changed', async () => {
     side.heard.length = 0;
-    for (const a of ['/ch/01/config/linked', '/ch/01/config/source', '/bus/01/config/linked']) {
+    for (const a of ['/ch/01/config/linked', '/bus/01/config/linked']) {
       assert.notEqual(page.v[a], undefined, a);
       page.press(a, +!page.v[a]);
     }
@@ -144,6 +145,53 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(400);
     assert.deepEqual([side.heard, side.wrong, desk.heard], [[], [], []]);
     page.send({ get: WATCH });
+  });
+  await t.test('a source, an output’s kind of EQ, its graphic bands and where its socket is taken go as the maker’s app sends them', async () => {
+    side.heard.length = 0;
+    page.press('/ch/03/config/source', 2); page.press('/bus/02/config/point', 1); page.press('/bus/01/eq/mode', 1); page.press('/bus/01/geq/on', 1); page.press('/bus/01/geq/12', 0.75); page.press('/main/st/geq/01', 0);
+    page.press('/ch/03/config/source', 0); page.press('/ch/03/config/source', 3); // neither is a source
+    await until(() => side.heard.length >= 6, 'the six');
+    await sleep(300);
+    assert.deepEqual([side.heard, side.wrong], [[[2, 'source', 2], [0x31, 'output point', 1], [0x30, 'graphic', 1], [0x30, 'geq on', 1], [0x30, 'geq 12', db(6)], [LR, 'geq 1', db(-12)]], []]);
+    // The desk has one switch for the graphic EQ and the feedback assistant, so after the next look both are on
+    page.send({ get: ['/bus/01/fba/on', '/bus/01/geq/on', '/bus/01/eq/mode', '/bus/02/config/point', '/ch/03/config/source'] });
+    await until(() => other.v['/bus/01/eq/mode'] === 1 && other.v['/bus/02/config/point'] === 1 && other.v['/ch/03/config/source'] === 2 && near(other.v['/bus/01/geq/12'], 0.75), 'the other page');
+  });
+  await t.test('a link goes as the whole byte with the other pairs as they are, and then everything is read again', async () => {
+    side.heard.length = 0;
+    const asked = side.asked;
+    assert.deepEqual([page.v['/config/chlink/1-2'], page.v['/config/chlink/3-4'], page.v['/config/buslink/3-4'], page.v['/config/buslink/1-2']], [1, 0, 1, 0]);
+    page.press('/config/chlink/3-4', 1);
+    await until(() => side.asked > asked && pages.every((p) => p.v['/ch/04/config/linked'] === 2 && p.v['/config/chlink/3-4'] === 1), 'read again, and both pages have the pair', 8000);
+    page.press('/config/buslink/3-4', 0);
+    await until(() => side.heard.length === 2 && pages.every((p) => p.v['/bus/03/config/linked'] === 0), 'the outputs apart', 8000);
+    assert.deepEqual([side.heard, side.wrong, side.state[68], side.state[76]], [[[0, 'input links', 0b11], [0, 'output links', 0]], [], 0b11, 0]);
+    // Someone links outputs 5 and 6 at the mixer
+    side.state[76] = 0b100_0000; side.tell([0xf7, 0x15, 0x01, 0x0e, 0b100_0000, 0, 0, 0]);
+    await until(() => pages.every((p) => p.v['/config/buslink/5-6'] === 1 && p.v['/bus/06/config/linked'] === 11), 'the link from the mixer');
+    page.press('/config/buslink/1-2', 1);
+    await until(() => side.state[76] === 0b101_0000, 'with the pair that the mixer told');
+    page.press('/config/buslink/1-2', 0); page.press('/config/buslink/5-6', 0); page.press('/config/chlink/3-4', 0);
+    await until(() => side.state[76] === 0 && side.state[68] === 1 && pages.every((p) => p.v['/config/chlink/3-4'] === 0 && p.v['/config/buslink/5-6'] === 0), 'as it was', 8000);
+    await sleep(2000);
+    assert.deepEqual(side.wrong, []);
+  });
+  await t.test('a scene is stored, named and deleted as the maker’s app does it, and only if the list is what the page showed', async () => {
+    const said = async (...scene) => { const n = page.said.length; page.send({ scene, t: page.stamp }); await until(() => page.said.length > n, `an answer to ${scene}`, 6000); return page.said.at(-1); };
+    side.heard.length = 0;
+    assert.match(await said('save', 5, '', 'Encore'), /Saved scene 5 “Encore”/);
+    assert.deepEqual([side.heard, side.scenes[5], page.v['/-snap/05/name']], [[[5, 'scene stored'], [5, 'scene name', 'Encore']], 'Encore', 'Encore']);
+    assert.match(await said('rename', 5, 'Encore', 'Last'), /Scene 5 is now “Last”/);
+    assert.match(await said('save', 5, 'Last', 'Last'), /doesn’t say if it replaced scene 5/);
+    assert.match(await said('delete', 5, 'Encore'), /isn’t what the page showed/);
+    assert.match(await said('delete', 5, 'Last'), /Deleted scene 5/);
+    assert.deepEqual([side.heard.slice(2), side.scenes[5], side.scenes[1], side.wrong], [[[5, 'scene name', 'Last'], [5, 'scene stored'], [5, 'scene deleted']], undefined, 'Intro', []]);
+    const answers = page.said.length;
+    for (const scene of [['save', 0, '', 'x'], ['save', 101, '', 'x'], ['delete', 8, ''], ['save', 8, '', 'x'.repeat(17)]]) page.send({ scene, t: page.stamp });
+    await sleep(600);
+    assert.deepEqual([page.said.slice(answers).filter((s) => !/can’t do that|nothing was done/.test(s)), side.heard.length, side.wrong], [[], 5, []]);
+    await until(() => pages.every((p) => p.v['/-snap/05/name'] === ''), 'gone from both pages');
+    side.heard.length = 0;
   });
   await t.test('a change at the mixer shows, and its faders and mutes count only over MIDI', async () => {
     side.change(4, 'comp knee', 1); side.change(0, 'band 2 gain', db(3)); side.change(0x31, 'out eq on', 1);
@@ -195,6 +243,13 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await until(() => page.meters[4] && page.meters[1]?.[0] > 0.01, 'levels', 8000);
     const level = (s) => { const [id, ...at] = S.meterOf(s); return at.map((i) => Math.round(20 * Math.log10(page.meters[id][i]))); };
     assert.deepEqual([S.CH[0], S.CH[15], S.BUS[5], S.MAIN].map(level), [[-28], [0], [-38], [-21, -22]]);
+    // What a gate and a compressor take off, only while they are on. Input 2's gate is on and its compressor off.
+    side.reduced = { 1: [6, 9], 2: [4, 3], 0x31: [5], [LR]: [2] };
+    side.put(2, 'gate on', 0); side.put(2, 'comp on', 1); side.put(0x31, 'comp on', 1); side.put(LR, 'comp on', 0);
+    const taken = (at) => (at ? Math.round(-20 * Math.log10(page.meters[at[0]][at[1]])) + 0 : null); // + 0: no minus zero
+    page.send({ get: ['/ch/02/gate/on', '/ch/02/dyn/on', '/ch/03/gate/on', '/ch/03/dyn/on', '/bus/02/dyn/on', '/main/st/dyn/on'] });
+    await until(() => page.meters[5] && taken(S.compMeterOf(S.CH[2])) === 3 && taken(S.compMeterOf(S.BUS[1])) === 5, 'the reductions', 40000);
+    assert.deepEqual([S.gateMeterOf(S.CH[1]), S.compMeterOf(S.CH[1]), S.gateMeterOf(S.CH[2]), S.compMeterOf(S.CH[2]), S.compMeterOf(S.BUS[1]), S.compMeterOf(S.MAIN), S.compMeterOf(S.BUS[0])].map(taken), [page.v[GATE] ? 6 : 0, page.v['/ch/02/dyn/on'] ? 9 : 0, 0, 3, 5, 0, 0]);
     const loud = page.meters[S.SPECTRUM].map((v, i) => [v, i]).filter(([v]) => v > -30).map(([, i]) => i);
     assert.equal(page.meters[S.SPECTRUM].length, 100);
     assert.ok(loud.length === 3 && loud.every((i) => Math.abs(S.EQ.f.to(i / 99) / 1000 - 1) < 0.15), `${loud}`);

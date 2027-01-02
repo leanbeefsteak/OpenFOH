@@ -205,6 +205,8 @@ pub struct SidePlan {
     /// For a desk that takes a change to a scene by its number alone: the message, or None if it can't do that one.
     /// Without this the scene is first chosen in the desk's own list, as the SQ needs it.
     pub direct: Option<fn(&Edit) -> Option<Vec<u8>>>,
+    /// Such a desk only counts an empty scene as stored once it has a name, so a new scene is named before it is stored.
+    pub named_first: bool,
     /// What the user reads when the desk doesn't take us, when its state isn't laid out as we know it, and when nothing answers.
     pub full: &'static str,
     pub strange: &'static str,

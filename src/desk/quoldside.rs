@@ -23,6 +23,7 @@ pub static PLAN: SidePlan = SidePlan {
     scenes: &LIST,
     effect: |_, _, _, _| None,
     direct: Some(edit),
+    named_first: true,
     full: SILENT,
     strange: "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its model or firmware. So linked inputs, the ducker, effect presets and the names of scenes aren’t there. Everything else works.",
     silent: SILENT,

@@ -3,7 +3,7 @@
 import dgram from 'node:dgram';
 import net from 'node:net';
 
-const SIZE = 42824, STRIP = (strip) => 384 + strip * 280, LR = 0x38;
+const SIZE = 42824, STRIP = (strip) => 384 + strip * 280, STACK = (strip) => 31380 + 248 * (strip - 0x28), LR = 0x38;
 const range = (n, from = 0) => Array.from({ length: n }, (_, i) => from + i);
 const INPUTS = range(16), STEREO = [0x18, 0x1a, 0x1c, 0x1e], OUTPUTS = range(6, 0x30), STRIPS = [...INPUTS, ...STEREO, ...OUTPUTS, LR];
 const SOURCES = [...INPUTS, ...STEREO], ENDS = [...OUTPUTS, LR];
@@ -43,7 +43,7 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
   const state = Buffer.alloc(SIZE), udp = dgram.createSocket('udp4'), clients = new Set();
   const frame = (kind, p) => Buffer.from([0x7f, kind, p.length & 255, (p.length >> 8) & 255, 0, 0, ...p]);
   const me = {
-    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, sceneAsks: 0, scenes: {}, listAsks: 0, library: [['Hall', 10], ['Old', 0], ['Slap', 11], ['Phase', 5]], // "The effects": its name and the kind it loads. A kind of 0 is a place that isn't used.
+    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, sceneAsks: 0, scenes: {}, reduced: {}, listAsks: 0, library: [['Hall', 10], ['Old', 0], ['Slap', 11], ['Phase', 5]], // "The effects": its name and the kind it loads. A kind of 0 is a place that isn't used.
     beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
     put(strip, what, v) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
     get(strip, what) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; return state.readUIntLE(STRIP(strip) + at, size); },
@@ -72,6 +72,7 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
       'comp threshold': db(-6), 'comp ratio': 20, 'comp gain': db(0), 'comp attack': ms(4.6), 'comp release': ms(184), 'limiter threshold': db(-3), source: 1 })) if ((PLACES[what] ?? LOOKS[what])[3].includes(strip)) me.put(strip, what, v);
     [63, 220, 2500, 10000].forEach((f, b) => { state.writeUInt16LE(db(0), STRIP(strip) + 136 + 6 * b); state.writeUInt16LE(hz(f), STRIP(strip) + 138 + 6 * b); state[STRIP(strip) + 140 + 6 * b] = 16; });
   }
+  for (const strip of ENDS) for (let band = 0; band < 20; band++) state.writeUInt16LE(db(0), STACK(strip) + 6 * band); // as if every output had had the graphic EQ, flat
   for (const i of INPUTS) { me.amp(i, 0); state.writeUInt16LE(db(0), AMM.priority + 2 * i); }
   [10, 11, 3, 5].forEach((kind, slot) => me.effect(slot, kind));
 
@@ -81,6 +82,21 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
     if (part !== again) return bad();
     if (part === 0x0a && setting === 0x0c) { if (sub !== 1 || strip > 15) return bad(); state.writeUInt16LE(v, 31248 + 4 * strip); return me.heard.push([strip, 'gain', v]); }
     if (part === 0x0a && setting === 0x0d) { if (sub !== 1 || strip > 15 || v > 1) return bad(); state[31250 + 4 * strip] = v; return me.heard.push([strip, 'phantom', v]); }
+    // An input's source: a socket that doesn't count here, 1 for the preamp or 2 for SD card and USB, the input, and 0x17.
+    if (part === 0x09 && setting === 0x0d) { if (high !== 0x17 || low > 15 || ![1, 2].includes(sub)) return bad(); state[STRIP(low) + 26] = sub; return me.heard.push([low, 'source', sub]); }
+    // Which pairs are linked: the whole byte, for the inputs or for the outputs.
+    if (part === 0x01 && [0x0d, 0x0e].includes(setting)) { if (sub || v) return bad(); state[setting === 0x0d ? 68 : 76] = strip; return me.heard.push([0, setting === 0x0d ? 'input links' : 'output links', strip]); }
+    // Scenes, counted from 0: store, delete.
+    if (part === 0x02 && [0x0c, 0x11].includes(setting)) {
+      if (strip || sub || v >= SCENES) return bad();
+      if (setting === 0x11) delete me.scenes[v + 1]; else me.scenes[v + 1] ||= `Scene${String(v).padStart(2, '0')}`;
+      return me.heard.push([v + 1, setting === 0x11 ? 'scene deleted' : 'scene stored']);
+    }
+    if (part === 0x06 && setting === 0x12) { if (!OUTPUTS.includes(strip) || sub || v > 1) return bad(); state[STRIP(strip) + 276] = v; return me.heard.push([strip, 'output point', v]); }
+    // An output's EQ: 1 is the parametric one with the feedback assistant. The state has 1 for the graphic one.
+    if (part === 0x04 && setting === 0x0c) { if (!ENDS.includes(strip) || sub !== 1 || v > 1) return bad(); state[STACK(strip) + 244] = 1 - v; return me.heard.push([strip, 'graphic', 1 - v]); }
+    if (part === 0x28 && setting === 0x10) { if (!ENDS.includes(strip) || sub > 19 || v < db(-12) || v > db(12)) return bad(); state.writeUInt16LE(v, STACK(strip) + 6 * sub); return me.heard.push([strip, `geq ${sub + 1}`, v]); }
+    if (part === 0x28 && setting === 0x17) { if (!ENDS.includes(strip) || sub || v > 1) return bad(); state[STACK(strip) + 245] = v; return me.heard.push([strip, 'geq on', v]); }
     if (part === 0x06 && setting === 0x20) return !strip && sub >= 8 && sub < 14 && v < 2 ? me.taps.push([sub, v]) : bad();
     if (part === 0x06) {
       const [what, at] = GROUPS[setting] ?? [];
@@ -143,7 +159,7 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
         const p = [...rest.subarray(head, head + len)];
         rest = rest.subarray(head + len);
         // "The scenes": asked for in the opening, before the state.
-        if (short && step === 3 && p.join() === '2,2,26,0,0,0,0') {
+        if (short && step >= 3 && p.join() === '2,2,26,0,0,0,0') {
           me.sceneAsks++;
           const list = Buffer.alloc(18 * SCENES);
           for (const [n, name] of Object.entries(me.scenes)) { list[18 * (n - 1)] = 1; list.write(name, 18 * (n - 1) + 1, 16, 'latin1'); }
@@ -181,6 +197,9 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
         } else if (kind === 7 && len === 15 && p.slice(0, 4).join() === '35,35,13,0' && NAMED.includes(p[4]) && p[7] < 7 && p[11] === +!!p[7] && !p.filter((_, i) => i > 4 && i !== 7 && i !== 11).some(Boolean)) {
           state.writeUInt32LE(p[7], STRIP(p[4]) + 16); state.writeUInt32LE(p[11], STRIP(p[4]) + 20);
           me.heard.push([p[4], 'colour', p[7]]);
+        } else if (kind === 7 && len === 24 && p.slice(0, 5).join() === '2,2,18,0,0' && p[5] < SCENES && !p[6] && !p[23] && me.scenes[p[5] + 1] !== undefined) {
+          me.scenes[p[5] + 1] = Buffer.from(p.slice(7)).toString('latin1').split('\0')[0];
+          me.heard.push([p[5] + 1, 'scene name', me.scenes[p[5] + 1]]);
         } else me.wrong.push([kind, len]);
       }
     });
@@ -195,8 +214,9 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
   const metering = setInterval(() => {
     const [c] = clients, words = (kind, list) => frame(kind, list.flatMap((v) => [v & 255, v >> 8]));
     if (!c || Date.now() - alive > 6000) return;
-    const row = (many, v) => { const w = new Array(many).fill(0); w[7] = db(v ?? -127); return w; };
-    const inputs = words(8, INPUTS.flatMap((i) => row(10, me.levels[i]))), outputs = words(9, [...OUTPUTS.map((s) => me.levels[s]), ...(me.levels[LR] ?? [])].concat(new Array(8)).slice(0, 8).flatMap((v) => row(8, v)));
+    // The level is the eighth number. An input's gate and compressor say at the third and the seventh how many dB they take off, and an output's compressor at the third.
+    const row = (many, v, [gate = 0, comp = 0] = []) => { const w = new Array(many).fill(0); w[7] = db(v ?? -127); w[2] = db(-gate); w[6] = db(-comp); return w; };
+    const inputs = words(8, INPUTS.flatMap((i) => row(10, me.levels[i], me.reduced[i]))), outputs = words(9, [...OUTPUTS.map((s) => [me.levels[s], s]), ...(me.levels[LR] ?? []).map((v) => [v, LR])].concat(new Array(8).fill([])).slice(0, 8).flatMap(([v, s]) => row(8, v, me.reduced[s])));
     udp.send(inputs, c.levels, c.remoteAddress);
     udp.send(outputs, c.levels, c.remoteAddress);
     if (me.rta) udp.send(words(0x17, [...new Array(312).fill(0xffff), ...me.rta.map(db)]), c.levels, c.remoteAddress);

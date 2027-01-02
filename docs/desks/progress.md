@@ -44,12 +44,12 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Faders and mutes | ● | ● | ● | ● | ● | ● | ● |
 | Names and colours | ● | ● | ● | ◐ | ○ | ○ | ● |
 | Pan | ● | ● | ○ | ● | ● | ● | ● |
-| Sends: level, on and off | ● | ● | ◐ | ◐ | ● | ● | ◐ |
+| Sends: level, on and off | ● | ● | ◐ | ◐ | ● | ● | ● |
 | Sends: before or after the fader | ● | ● | ○ | ○ | ○ | ○ | ◐ |
 | DCA and mute group masters | ● | ● | ● | ◐ | ● | ● | ● |
 | Which strips are in a DCA or mute group | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Solo | ● | ○ | ○ | ● | ○ | ○ | ○ |
-| Which input a channel uses | ○ | ○ | ○ | ○ | ○ | ○ | ◐ |
+| Which input a channel uses | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Mic gain and 48 V | ● | ○ | ● | ○ | ○ | ○ | ● |
 | Low cut, polarity, delay | ○ (◐) | ○ | ◐ | ○ | ○ | ○ | ● |
 | EQ | ◐ (●) | ○ | ◐ | ○ | ○ | ○ | ● |
@@ -57,16 +57,16 @@ A line counts as missing also when the maker doesn't let other programs do it, s
 | Compressor | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Inserts | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Level meters | ● | ● | ○ | ○ | ○ | ○ | ◐ |
-| Gain reduction and spectrum | ○ | ○ | ○ | ○ | ○ | ○ | ◐ |
+| Gain reduction and spectrum | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Effects | ○ | ○ | ○ | ○ | ○ | ○ | ◐ (●) |
-| Output routing | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Output routing | ○ | ○ | ○ | ○ | ○ | ○ | ◐ |
 | Load a scene | ● | ● | ● | ○ | ● | ● | ● |
-| Save, rename and delete scenes | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Save, rename and delete scenes | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Monitor and talkback | ◐ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Linking strips | ◐ | ○ | ○ | ○ | ○ | ○ | ◐ |
+| Linking strips | ◐ | ○ | ○ | ○ | ○ | ○ | ● |
 | Automix | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | Recorder | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **45%** (50%) | **30%** | **25%** | **20%** | **20%** | **20%** | **60%** (65%) |
+| **Total** | **45%** (50%) | **30%** | **25%** | **20%** | **20%** | **20%** | **75%** (80%) |
 
 What the halves mean:
 
@@ -76,7 +76,7 @@ What the halves mean:
 - **Yamaha**: on the CL and QL, a send's switch between before and after the fader is an unproven control, so it only counts in the brackets. Mic gain without 48 V, DCAs but not mute groups for the members, monitor without talkback. Linked strips are shown, but can't be changed. The DM3 has an EQ on its mixes and matrices. The low cut and EQ of its inputs are unproven controls, so they only count in the brackets. The DM5 and DM7 don't offer delay to other programs, and the CL and QL only send meters for mixes and matrices. The CL and QL show which socket an input plays, but it can't be changed from here.
 - **dLive**: most sends have a level but no switch. The UFX sends and returns have a fader, mute, name and colour, but no sends. Low cut without polarity and delay. The EQ can't be switched on or off.
 - **DiGiCo**: no colours, sends only from inputs and groups and only to auxes, no mute groups.
-- **CQ**: sends have a level but no switch. All sends to an output can be set before or after the fader at once, as the maker's app does it, but the page can't show which it is. The four effects show what is loaded and their controls can be turned, and loading another one from the desk's own list is an unproven control. The automixer is complete. The feedback assistant of an output can only be switched in and out. Scenes show their names. USB and Bluetooth have no name or colour, a DCA can be renamed, and a mute group's name is only shown. No patching or recorder. Links and the source of an input are only shown. Colours, output delay, auto gain, the automixer, the feedback assistant's switch, the effects' controls, 48 V, the switches of gate, EQ, compressor and limiter are checked against the maker's app, not on a real desk. No gain reduction, and the spectrum only appears if the mixer says what its analyser listens to. All but the mix takes the one place for CQ-MixPad.
+- **CQ**: sends have a level and no switch of their own: the desk has none, in its MIDI document or in either remote app. All sends to an output can be set before or after the fader at once, as the maker's app does it, but the page can't show which it is. An input can be switched between its preamp and SD card or USB. Inputs and outputs can be linked in pairs. An output can have the graphic EQ with its 20 bands or the 4 bands with the feedback assistant, and its socket can be taken after the EQ or after the compressor; what the headphones get can't be chosen. The feedback assistant can only be switched in and out. Scenes show their names and can be saved, renamed and deleted. The four effects show what is loaded and their controls can be turned, and loading another one from the desk's own list is an unproven control. The automixer is complete. Gates and compressors show how far they turn down, a limiter doesn't. The spectrum only appears if the mixer says what its analyser listens to. No solo: both apps send a message for it, but nothing shows where the desk keeps it, so the page couldn't show a solo that is on. USB and Bluetooth have no name or colour, a DCA can be renamed, and a mute group's name is only shown. No recorder. All of this but the mix is checked against the maker's app, a second remote app or both, and not on a real desk. All but the mix takes the one place for CQ-MixPad.
 - **X32**: scenes can be copied, snippets can't, because the desk has no command for it.
 - **X Air**: only the XR12, XR16 and MR12 have a recorder. The mixer itself has no on and off for sends, so nothing is taken off for that.
 
@@ -111,10 +111,10 @@ Ours start with `fake-`. They are made for our tests, so they are small on purpo
 | Each effect has its own controls | ◐ | ○ | ◐ | ● | ◐ | ○ | ○ | ○ | ○ |
 | Sends level meters | ● | ● | ● | ● | ● | ○ | ○ | ● | ○ |
 | Meters follow the mix | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| Saves and loads scenes or snapshots | ● | ◐ | ○ | ◐ | ◐ | ○ | ○ | ○ | ○ |
+| Saves and loads scenes or snapshots | ● | ◐ | ○ | ◐ | ◐ | ○ | ○ | ◐ | ○ |
 | Remembers its state after a restart | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Passes real sound | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| **Total** | **60%** | **50%** | **35%** | **45%** | **40%** | **25%** | **20%** | **30%** | **10%** |
+| **Total** | **60%** | **50%** | **35%** | **45%** | **40%** | **25%** | **20%** | **35%** | **10%** |
 
 - **[x32-emulator](https://github.com/nanocodium/x32-emulator)** (nanocodium) runs the desk's own firmware, so it does what the firmware does. You need Behringer's firmware file. 100% means everything in this list, not every part of the hardware.
 - **[tabula](https://github.com/yoda-jm/tabula)** (yoda-jm): X32 and M32. It keeps scenes in a folder. We didn't read that it keeps the mix itself. Its meters follow gate, compressor, faders, mutes, DCAs and sends, but not pan and EQ.

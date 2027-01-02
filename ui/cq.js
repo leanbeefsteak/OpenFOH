@@ -1,5 +1,5 @@
 // Allen & Heath CQ-12T, CQ-18T and CQ-20B. The mix goes by their published MIDI protocol, which is the SQ's with fewer strips. Names, preamps, low cut, gate, EQ, compressor,
-// limiters, delays, colours, the automixer, the effects' controls, the scenes' names, groups, links, meters and the analyser come over a second connection that isn't documented. Not yet tried on a real mixer.
+// limiters, delays, an output's graphic EQ, colours, the automixer, the effects' controls, the scenes, groups, links, sources, meters and the analyser come over a second connection that isn't documented. Not yet tried on a real mixer.
 // Sources and what is still a guess: docs/desks/cq.md. The other half is src/desk/cq.rs and cqside.rs.
 // The mixer doesn't say which model it is. So everything is here, and stays grey if the mixer doesn't answer for it.
 import { lin, log, nn, pick, toggle } from './specs.js';
@@ -29,6 +29,9 @@ const LIMITER = [['limiter/on', 'Limiter', toggle()], ['limiter/thr', 'Threshold
 /** An output's delay goes in 96ths of a ms. The page steps in tenths. */
 const DELAY = [['delay/time', 'Delay time', { ...lin(0, 682, 'ms'), step: 1 / 6820 }]];
 const FBA = ['Feedback assistant', [['fba/on', 'Feedback assistant', toggle()]]];
+/** An output has one or the other. The desk keeps one switch for the graphic EQ and the feedback assistant, so both show the same. */
+const EQKIND = ['Kind of EQ', [['eq/mode', 'This output has', toggle('Graphic EQ', 'EQ and feedback assistant'), { confirmOn: 'Change to the graphic EQ? The sound of this output changes at once.', confirmOff: 'Change to the 4-band EQ with the feedback assistant? The sound of this output changes at once.' }]]];
+const GEQ = [['geq/on', 'Graphic EQ', toggle()], ...['20', '30', '45', '65', '90', '130', '180', '250', '350', '500', '725', '1k', '1k4', '2k', '3k', '4k', '6k', '8k', '12k', '16k'].map((f, i) => [`geq/${nn(i + 1)}`, f, { ...lin(-12, 12, 'dB'), step: 1 / 48 }])];
 const automix = (s) => [[`${s.base}/automix/on`, 'In the automixer', toggle()], [`${s.base}/automix/weight`, 'Priority', lin(-15, 15, 'dB')], ['/config/automix/follow', 'Follow the faders', toggle()], ['/config/automix/on', 'Automixer', toggle('In', 'Out')]];
 const NOTES = '[1/16T;1/16;1/8T;1/16.;1/8;1/4T;1/8.;1/4;1/2T;1/4.;1/2;1T;1/2.;1;1.]', CUTS = 'Low cut [on] | High cut [on]', MS = '40:2400 ms';
 /** In the order of KINDS in cqside.rs, which also has each control's number. The dials have no numbers on the maker's app either. */
@@ -49,7 +52,7 @@ const CODES = Object.keys(EFFECTS);
 const START = { 'dyn/thr': lin(-46, 18).from(-6), 'dyn/ratio': RATIOS.indexOf(3), 'dyn/det': 1, 'dyn/attack': log(0.3, 300).from(4.6), 'dyn/release': log(50, 2000).from(184), 'limiter/thr': lin(-23.8, 17.8).from(-3) };
 
 const CQ = {
-  ...SQ, MUTES: 4, SNAPSHOTS: { ...SQ.SNAPSHOTS, load: { min: 1, max: 100, step: 1 }, names: 100, note: 'An empty number does nothing.' }, CH, AUX, FXR, BUS, MTX: [], DCA, ALL: [...CH, ...AUX, ...FXR, ...BUS, ...FXS, ...DCA, MAIN], TARGETS,
+  ...SQ, MUTES: 4, SNAPSHOTS: { ...SQ.SNAPSHOTS, load: { min: 1, max: 100, step: 1 }, names: 100, edit: 100, note: 'An empty number does nothing. Saving, renaming and deleting are not tried on a real mixer yet, so back up your scenes first.' }, CH, AUX, FXR, BUS, MTX: [], DCA, ALL: [...CH, ...AUX, ...FXR, ...BUS, ...FXS, ...DCA, MAIN], TARGETS,
   LAYERS: { 'Ch 1–16': CH, 'Stereo/FX': [...AUX, ...FXR], 'Out/FX': TARGETS, Main: [MAIN], DCA },
   hasPan: (s) => ['ch', 'auxin', 'fxrtn'].includes(s.type),
   targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, fxrtn: FROMFX[s.n - 1] })[s.type],
@@ -62,18 +65,22 @@ const CQ = {
   RACKS: 4, EFFECTS, effectsFor: () => CODES, parOf: (n, code, i) => `/fx/${n}/par/${code}/${nn(i + 1)}`, automixFor: (s) => (input(s) ? automix(s) : []),
   // The desk's own list is all there is: nobody has seen what a real one has in it.
   loadOf: (n) => [`/fx/${n}/load`, [], () => 'Other', '/fx/library'],
+  linkOf: (s) => (input(s) || s.type === 'bus' ? `/config/${s.type}link/${s.n - 1 + (s.n % 2)}-${s.n + (s.n % 2)}` : undefined),
   linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
   /** The maker's app sends the same message, and draws the switch from the place that OpenFOH reads. */
-  checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/(follow|on)$|\/(eq\/on|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/color|delay\/time|fba\/on)$/.test(a),
-  inputOf: (s) => (input(s) ? { source: [], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')], ['preamp/autogain', 'Auto gain', toggle()]] } : undefined),
+  checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/(follow|on)$|^\/config\/(ch|bus)link\/|\/(eq\/(on|mode)|geq\/\w+|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/(color|source|point)|delay\/time|fba\/on)$/.test(a),
+  inputOf: (s) => (input(s) ? { source: [['config/source', 'Source', pick('–', 'Preamp', 'SD card or USB')]], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')], ['preamp/autogain', 'Auto gain', toggle()]] } : undefined),
   ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => ([-1, s.n, -2][from] ?? -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
   sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (['–', `Ip ${s.n}`, 'SD/USB'][get('config/source')] ?? '–'),
   filterFor: (s) => (input(s) ? FILTER : s.type === 'bus' ? DELAY : []), gateFor: (s) => (source(s) ? GATE : []), compFor: (s) => (processed(s) ? COMP : []), DYN_GROUPS: FULL.DYN_GROUPS, RATIOS,
   // The maker's app sends this message too. Where the desk keeps it isn't known: “–” until someone chooses.
-  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER], FBA] : s.type === 'bus' ? [['Limiter', LIMITER], FBA, ['Sends', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
+  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER], EQKIND, FBA] : s.type === 'bus' ? [['Limiter', LIMITER], EQKIND, FBA, ['Socket', [['config/point', 'Taken', toggle('After the compressor', 'After the EQ')]]], ['Sends', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
     { confirmOn: `Set every send to ${s.short} before or after the fader? It changes all of them at once.` }]]]] : []),
+  geqFor: (s) => (output(s) ? GEQ : []),
   EQ: { ...FULL.EQ, q: Q }, eqBands: (s) => (processed(s) ? 4 : 0), eqTypes: (s, i) => (source(s) ? FULL.eqTypes(s, i) : undefined), eqShape: FULL.eqShape,
   groupsOf: (s) => (source(s) || s.type === 'bus' ? { mute: 4, dca: 4 } : { mute: 0, dca: 0 }),
+  // How far a gate or a compressor turns its strip down: the inputs' in one set, the outputs' compressors in another.
+  REDUCTIONS: 2, gateMeterOf: (s) => (input(s) ? [2, 2 * s.n - 2] : null), compMeterOf: (s) => (input(s) ? [2, 2 * s.n - 1] : s.type === 'bus' ? [5, s.n - 1] : s === MAIN ? [5, 6] : undefined),
   LEVELS: [['Inputs', CH], ['Outputs', BUS], ['Main', [MAIN]]], meterOf: (s) => (input(s) ? [1, s.n - 1] : s.type === 'bus' ? [3, s.n - 1] : s === MAIN ? [3, 6, 7] : undefined),
   /** The mixer's own number of the strip. It has one place to listen, and which one isn't known. */
   SPECTRUM: 4, RTATAPS: ['On'], rtaAt: (s) => (input(s) || s === MAIN ? [['/-stat/rta/source', input(s) ? s.n - 1 : 0x38]] : []), rtaName: (v) => (v === 0x38 ? MAIN : CH[v])?.short ?? 'another source',
@@ -81,8 +88,10 @@ const CQ = {
     const [, kind, id, part, x, last] = a.split('/'), at = START[`${part}/${x}`];
     if (at !== undefined) return at;
     if (kind === 'fx') return part === 'type' ? [9, 10, 2, 4][id - 1] : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
+    if (/link$/.test(id)) return 0;
     if (part === 'automix' || id === 'automix') return x === 'weight' ? 0.5 : +(part === 'on');
-    if (part === 'fba') return 0;
+    if (part === 'fba' || x === 'mode') return 0;
+    if (part === 'geq') return x === 'on' ? 0 : 0.5;
     if (id === 'mutename' || x === 'autogain' || part === 'delay') return id === 'mutename' ? '' : 0;
     if (kind === 'headamp' || part === 'grp') return 0;
     if (part === 'config') return x === 'name' ? '' : x === 'color' ? 0 : +(x === 'source');

@@ -960,9 +960,9 @@ async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
         Some(now) if now != edit.old => return format!("Scene {n} on the desk isn’t what the page showed, so nothing was done. Look at the list and try again."),
         _ => {}
     }
-    let direct = app.lock().side.as_ref().is_some_and(|s| s.id == id && s.plan.direct.is_some());
+    let (direct, named_first) = app.lock().side.as_ref().filter(|s| s.id == id).map_or((false, false), |s| (s.plan.direct.is_some(), s.plan.named_first));
     // Such a desk only counts an empty scene as stored once it has a name, and after storing its list shows nothing new. So the name goes first, as the program that this comes from does it.
-    if direct && let Act::Save(name) = &edit.act && edit.old != *name {
+    if named_first && let Act::Save(name) = &edit.act && edit.old != *name {
         let rename = Edit { act: Act::Rename(name.clone()), ..edit.clone() };
         if !at_cursor(app, id, &rename).await || scene_after(app, id, n).await.as_ref() != Some(name) {
             return format!("The desk didn’t take that name for scene {n}, so the mix wasn’t stored. Check the scene there.");
@@ -990,7 +990,7 @@ async fn change_scene(app: &App, id: u64, edit: &Edit) -> String {
             }
             match edit.old.as_str() {
                 // Named before it was stored, so the list can't tell if the mix went in.
-                "" if direct => format!("Sent. Scene {n} is now “{name}”, but the desk doesn’t say if it stored the mix, so check it there."),
+                "" if named_first => format!("Sent. Scene {n} is now “{name}”, but the desk doesn’t say if it stored the mix, so check it there."),
                 "" => format!("Saved scene {n} “{name}”."),
                 old if old == name => format!("Sent. The desk doesn’t say if it replaced scene {n}, so check it there."),
                 // The rename works on its own, so the old mix may now have the new name.

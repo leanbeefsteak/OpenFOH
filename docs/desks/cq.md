@@ -1,6 +1,6 @@
 # Allen & Heath CQ (CQ-12T, CQ-18T, CQ-20B)
 
-What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document, and added to on 2026-12-30 and 2027-01-01: the mix goes by the maker's MIDI document, and everything else by what others measured on two real CQs. **Nobody has tried OpenFOH on a real CQ.**
+What the mixer offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from one document, and added to on 2026-12-30, 2027-01-01 and 2027-01-02: the mix goes by the maker's MIDI document, and everything else by what others measured on two real CQs. **Nobody has tried OpenFOH on a real CQ.**
 
 Each fact is **confirmed** (in the maker's document) or a **guess** (ours). The CQ speaks like the SQ, so [sq.md](sq.md) explains the parts that are the same, and what people reported about real SQs. Whether those reports are true for a CQ is always a guess. The second connection has sources and grades of its own, in [its section](#the-connection-of-cq-mixpad).
 
@@ -136,7 +136,7 @@ Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the c
 | EQ of an input: gain, frequency, width, type | 0F 0C, 0D, 0E, 0F | Band 0–3 | P1 | Inputs and stereo inputs |
 | … on | 0F 10 | 0/1 | P1 | The same |
 | EQ of an output or LR: gain, frequency, width | 28 0C, 0D, 0E | Band 0–3 | P1 | Outputs and LR |
-| … on | 28 16 | 0/1 | M. **2** had 28 17, which CQ-MixPad doesn't send | Outputs and LR. **Checked** |
+| … on | 28 16 | 0/1 | M. **2** had 28 17, which is the graphic EQ's switch | Outputs and LR. **Checked** |
 | Compressor: on, threshold, ratio, gain, attack, release | 10 0C, 0E, 0F, 10, 11, 12 | 0/1, dB, list, dB, time, time | P1 | All of these strips |
 | … detector, knee | 10 0D, 10 13 | 0 peak and 1 RMS, 0 hard and 1 soft | The settings P1, what 0 and 1 mean 2 and M | All of these strips. **Checked** |
 | Limiter: on, threshold, speed | 29 0C, 0D, 0E | 0/1, dB, 0 fast and 1 slow | P1 for LR, M for LR and an output | Outputs and LR. On and speed **checked** |
@@ -154,6 +154,14 @@ Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the c
 | In DCA 1–4 | 06 1D | DCA from 0, 0/1 | P1 | The same |
 | Name | 23 0C, then 00, strip, 00 00, up to 6 characters and zeros up to 7 | | P1. From the mixer P2 also has `23 00 0A` | Inputs, ST1, ST2, outputs |
 | What the analyser shows | 2F 0F, then 00, strip, 01 00 | | P1, for LR and inputs 1–10 | LR and inputs |
+| Where an input comes from | 09 0D | The input, 1 for its preamp or 2 for SD card or USB, the input again, `17` | M, 2 | Inputs. **Checked** |
+| Where an output's socket is taken | 06 12 | 0 after the EQ, 1 after the compressor | FW, M | Outputs. **Checked** |
+| Kind of EQ of an output | 04 0C | Sub-number 01, then 0 for the graphic EQ or 1 for the 4 bands with the feedback assistant | FW, M | Outputs and LR. **Checked** |
+| Graphic EQ: a band | 28 10 | Band 0–19, dB from −12 to +12 | M | Outputs and LR. **Checked** |
+| … in or out | 28 17 | 0/1 | M | Outputs and LR. **Checked** |
+| Linked inputs, linked outputs | 01 0D, 01 0E | The whole byte **where the strip is**, then zeros: the bits of bytes 68 and 76 of the state | M | Inputs and outputs. **Checked** |
+| Store the mix in a scene, delete a scene | 02 0C, 02 11 | `00 00`, then the scene from 0 | M | Scenes 1 to 100 |
+| Name a scene | Long, type 07: `02 02 12 00 00`, the scene from 0, `00` and 17 bytes of name | | M | The same |
 
 Two people who change groups of the same strip in the same fraction of a second can still undo each other.
 
@@ -176,13 +184,16 @@ Places count from the start of the content of `7F 04`. Numbers have 2 bytes, low
 
 | Where | What | Known |
 |---|---|---|
-| 68 | Linked inputs: bit 0 is 1 and 2, bit 1 is 3 and 4… | P2 |
-| 76 | Linked outputs: bit 4 is 1 and 2, bit 5 is 3 and 4, bit 6 is 5 and 6 | P2 |
+| 68 | Linked inputs: bit 0 is 1 and 2, bit 1 is 3 and 4… | P2, M |
+| 76 | Linked outputs: bit 4 is 1 and 2, bit 5 is 3 and 4, bit 6 is 5 and 6 | P2, M |
 | 384 + 280 × strip | The record of a strip | P1, P2 |
 | 31248 + 4 × input | Preamp: gain, and at +2 its 48 V, one byte | Gain P1, 48 V **2** and M. M only saw the first entry: the made-up state points every input at it |
 | 19428 + 24 × DCA | A DCA master: its level at +8 and its name at +11. MIDI has the level | M |
 | 19632 + 24 × group | A mute group master: its name from +1 | M |
 | 31380 + 248 × (strip − 28 hex) | The EQ and feedback assistant of an output or LR, 248 bytes (A). At +245 the feedback assistant is in: drawn for output 1, at 33609 (M). A also has 20 filters of 8 bytes from the start, with the frequency at +0 and the cut at +4, and three numbers at +160, +162 and +164 for mode, recovery and detection, without saying which is which | A, M |
+| … +244, +245 | 1 if the output has the graphic EQ, which is the other way round than the message. Then one switch for whichever it has: the graphic EQ or the feedback assistant | M |
+| … + 6 × band | With the graphic EQ: its 20 bands, dB. They are 20, 30, 45, 65, 90, 130, 180, 250, 350, 500 and 725 Hz, 1, 1.4, 2, 3, 4, 6, 8, 12 and 16 kHz | M |
+| … + 8 × filter | With the feedback assistant, in the same bytes: its 16 filters. The cut in dB, where 0 means not used, then the frequency, the width at +4 and +5, and at +7 a 1 for “Live” (else “Fixed”) | M, from made-up states |
 | 40256 + 170 × slot | An effect: its kind at +1, and from +22 two bytes for each control, by the control's number | M |
 | 41616, 41624 | The automixer: one bit for each input that is in it, and the same bits again. CQ-MixPad lights an input only with both | M |
 | 41632 + 2 × input | Its priority in the automixer, dB | M |
@@ -195,7 +206,7 @@ In a strip's record:
 |---|---|---|
 | 0 | Name, 6 characters and a zero | P1, P2 |
 | 16 | Colour, 4 bytes: 0 none, 1 red, 2 orange, 3 yellow, 4 green, 5 blue, 6 purple. It only counts if the 4 bytes at 20 aren't 0 | M |
-| 26 | Where an input comes from, one byte: 1 its preamp, 2 SD card or USB | 2 |
+| 26 | Where an input comes from, one byte: 1 its preamp, 2 SD card or USB | 2, M |
 | 100, 103 | Low cut: frequency, on (one byte). P1 and **2** had the switch at 102, but CQ-MixPad lights “HPF” for a 1 at 103 and not for one at 102 | Frequency P1, switch M |
 | 104, 106, 108, 110, 112 | Gate: attack, release, hold, threshold, depth | P1 |
 | 133 | Gate on, one byte. **2** had 132, which CQ-MixPad doesn't draw | M |
@@ -208,6 +219,7 @@ In a strip's record:
 | 258 | Output delay: 96 steps are 1 ms | M |
 | 264, 268 | The DCAs and the mute groups it is in: bit 0 is the first | 2, M |
 | 272 | Trim | P1 |
+| 276 | Where an output's socket is taken: 1 after the compressor | M, 2 |
 | 279 | Bit 0 polarity, bit 1 mute, bit 3 “Auto Gain”. **2** had polarity at 278. The mute isn't used: MIDI has it | M |
 
 ### Which one counts
@@ -221,11 +233,12 @@ By UDP from the mixer, about 25 times a second (P1, P2).
 
 | Type | Content |
 |---|---|
-| 08 | 20 bytes for each of 16 inputs. The level is at +14 |
-| 09 | 16 bytes for each of outputs 1 to 6, LR left and LR right. The level is at +14 |
+| 08 | 20 bytes for each of 16 inputs. The level is at +14. At +0 is the level at the preamp, at +4 how far the gate turns it down and at +12 how far the compressor does (M, from made-up packets) |
+| 09 | 16 bytes for each of outputs 1 to 6, LR left and LR right. The level is at +14. At +4 is how far the compressor turns it down, and at +12 the limiter of outputs 1 to 6 (M, the same way) |
 | 17 (hex) | Its analyser: 31 levels, a third of an octave apart, from 20 Hz to 20 kHz, at bytes 624 to 685 of the content (P1. P3 reads them there, and a 1 kHz tone was in the right band) |
 
 - dB as above, where 0 is the mixer's normal level and 18 dB more is the most, so the page shows 18 dB less.
+- A reduction is 8000 (hex) for none and 256 less for each dB: 7A00 drew a small one. That the scale is exactly this is a **guess**. OpenFOH shows the gate's and the compressor's next to the level, and only while that one is switched on. The limiter's and the preamp's level aren't shown.
 - **The analyser** shows one strip for the whole mixer. Its source isn't in the part of the state that anyone knows, and we never change what we haven't read. So the page can only choose it after the mixer has told it, and again after a scene or a full re-read. P3 only got these levels after CQ-MixPad had switched its analyser on, and that app is probably locked out while OpenFOH is connected. So on a real CQ **the spectrum may never appear**.
 
 ### The effects
@@ -257,19 +270,24 @@ OpenFOH shows the effect that is loaded and turns its controls. For the beat del
 
 CQ-MixPad asks `F7 02 02 1A 00 00 00 00` while it opens. The answer is a long message of type 07: `02 02 1B`, 4 bytes, and 100 records of 18 bytes: one byte that is 1 if the scene is there, its name in 16 bytes, and one more (M: it drew exactly the scenes of a made-up list). OpenFOH shows these names next to the numbers. Loading goes over MIDI.
 
-Seen and not used: choosing a scene in the list sends `F7 xx 02 15`, recalling it `F7 xx 02 10`, both with the scene's number from 0 in the second last byte. “Store New” sent `F7 A1 02 0C 00 44 00 00` and waited for an answer that nobody knows.
+Storing, naming and deleting are in the table above, with the scene's number from 0 (M). “Store New” and “Overwrite” send the same message, for the place that was chosen. CQ-MixPad asks before it deletes. After storing, the desk is said to answer with `02 13`: a flag, the scene's number in 2 bytes and its name (A). A made-up answer of that shape made CQ-MixPad tick the scene. OpenFOH doesn't wait for it: it asks for the list again and reads from there how it went. It stores first and names afterwards, as CQ-MixPad does, and only if the list still shows what the page showed. **No real desk has been seen doing any of this**, so back up the scenes first.
+
+Seen and not used: choosing a scene in the list sends `F7 xx 02 15`, recalling it `F7 xx 02 10`, both with the scene's number from 0 in the second last byte.
 
 ### Left out
 
-- **Linking** inputs or outputs: it copies one over the other for good (P1). Only shown. CQ-MixPad sends the whole map each time, with the bits of bytes 68 and 76: `F7 01 01 0D` and the map for inputs, `F7 01 01 0E` and the map for outputs (M). FW also has 54 0C for linking two outputs, which CQ-MixPad wasn't seen to send.
-- **Where an input comes from**: only shown. CQ-MixPad sends `F7 09 09 0D`, a socket, 1 for the preamp or 2 for SD card or USB, the input, and `17` (M). For USB it sent socket 0 for inputs 1 and 2 alike, so what the socket byte means there isn't clear, and the wrong one would repatch another input. P1 and **2** don't agree about it either.
-- Saving, naming or deleting scenes, sample rate, network, resets: they can cost a show. After “Store New” the desk is said to answer with `02 13`: a flag, the scene's number in 2 bytes and its name (A, not seen). Renaming would be `02 12` and deleting `02 14` (A).
+- **Linking** inputs or outputs copies one strip over the other for good (P1), so the page asks first, and reads everything again afterwards. FW also has 54 0C for linking two outputs, which CQ-MixPad wasn't seen to send.
+- **Where an input comes from**: in its first run CQ-MixPad sent 0 in the first place for inputs 1 and 2 alike when USB was chosen. Later it sent the input's number there, and so does the other remote app (2), so the 0 was a leftover. OpenFOH sends the input in both places.
+- Sample rate, network, resets: they can cost a show.
+- **Listening to a strip (PAFL)**: CQ-MixPad sends `F7 17 17 0C`, the strip and zeros, each time the button is pressed. The other remote app sends the same with 1 for on and 0 for off in the second last place (2). Neither app lit the button from anything in a made-up state, so where the desk keeps it isn't known. OpenFOH leaves it out: a listen that the page can't show could stay on without anyone seeing it.
+- **What the headphones get**: `F7 09 09 0D`, the source, a side, the socket and `13` (M). Sockets 10 and 11 (hex) are headphones A left and right, 12 and 13 headphones B. Output 3 was `32 07`, and “Listen” `39 0B` for left and `39 0C` for right. The list has outputs 1 to 6, LR and Listen. Where the state has the choice wasn't found, so it isn't shown or sent. The headphones' levels are knobs on the desk: the app sent nothing for them.
 - **The masters of DCAs and mute groups** in this connection: fader of a DCA `F7 06 06 1E`, mute of a mute group `06 1A`, mute of a DCA `06 1C` (M). MIDI does all three. The state has no place for these mutes: CQ-MixPad shows a master as muted when every strip in it is muted (A).
-- **The rest of the feedback assistant** of an output or LR (M): “Detect” `F7 1F 1F 0C`, strip, `01 00 00`. Its analyser `F7 2F 2F 0F 00`, strip, `01 00`. A filter's frequency would be `28 11` and its cut `28 12` (A). CQ-MixPad sent nothing for “Fixed” or “Live” and the recovery dial while no filter was found, so the filters and these settings aren't shown.
+- **The rest of the feedback assistant** of an output or LR (M): “Detect” `F7 1F 1F 0C`, strip, `01 00 00`. Its analyser `F7 2F 2F 0F 00`, strip, `01 1F`. A filter's frequency would be `28 11` and its cut `28 12` (A). CQ-MixPad sent nothing for “Fixed” or “Live” and the dials, so the filters aren't shown or changed. Where they are in the state is in the table above.
 - USB and Bluetooth have no name or colour here: no message was seen. A says they take the same ones as the other strips. A mute group has no colour (A), and a DCA's colour wasn't looked for.
-- Graphic EQ, the EQ or graphic switch, gain assistant, recorder. CQ-MixPad's record and play buttons stay grey without a drive, so nothing was seen.
+- Gain assistant, recorder. CQ-MixPad's record and play buttons stay grey without a drive, so nothing was seen.
 - **Before or after the fader**: one button per output, with “Pre Fader” and “Post Fader” on it, sets every send to that output at once (FW, CQ-12T 1.2.3, and M). CQ-MixPad sends `F7 06 06 20 00 output value 00`: the output's strip number less 28 (30 gives 08), then 1 for before the fader and 0 for after. OpenFOH sends the same and asks first. CQ-MixPad draws nothing for it, so where the state has it isn't known, and the page shows “–” until someone chooses. **2** has one switch per send instead, which neither FW nor CQ-MixPad has.
-- Also on the same screen of an output, and not used: 06 12 chooses “Post EQ” (0) or “Post Comp” (1) (FW, M), 06 21 is “Follow Main Pan” (0 off, 1 on, 2 on and inverted) (FW), and 04 0C chooses “GEQ” (0) or “PEQ & FBA” (1) (FW, M). No switch for an output's polarity was found there.
+- Also on the same screen of an output, and not used: 06 21 is “Follow Main Pan” (0 off, 1 on, 2 on and inverted) (FW). No switch for an output's polarity was found there. The other remote app shows “Pre Fader” for every output whatever the state has (2), so it doesn't read that place either.
+- **A switch or a tap point for a single send**: neither app has one. The maker's MIDI document has none either.
 
 ## To try first on a real mixer
 
@@ -286,8 +304,12 @@ With the PA muted, a scene saved first, and MIDI Control and CQ-MixPad closed:
 9. Is an EQ curve missing somewhere? Then a band's width may be 0, which P1 calls "Shelf". That width stays empty here, and the curve isn't drawn.
 10. ST1, ST2, USB and BT: do the four strips move the right ones?
 11. LR: its EQ, compressor and limiter. Is the limiter's speed the right way round?
-12. Do the links show, for inputs and for outputs? Don't change one for this: it copies one strip over the other.
+12. Do the links show, for inputs and for outputs? Then, on two strips you can spare: link them here and unlink them. Do the other pairs stay as they were?
 13. Meters: is an input at the mixer's 0 at −18 dB here? Does the spectrum ever start, for example after the analyser was opened on the mixer's own screen?
 14. Mute an effect here: does it cut what goes in, or what comes out?
 15. Link outputs 1 and 2, with "Follow Main LR Pan" on and then off: does the pan here follow?
 16. Load a scene at the mixer, and one from here. Does everything on the page follow?
+17. With the scenes backed up: save the mix to an empty scene here, rename it, delete it. Does the desk's own list agree each time?
+18. Give an output the graphic EQ here, move a band, switch it in. Does the desk's screen follow, and does it come back right after a full re-read?
+19. Switch an input to USB and back. Does only that input change?
+20. With a loud signal and a low threshold: do the gate's and the compressor's reduction meters here move like the desk's?

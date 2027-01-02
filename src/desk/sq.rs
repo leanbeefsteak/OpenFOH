@@ -211,6 +211,10 @@ impl Desk for Sq {
         let send = vec![vec![0xb0 | channel, 0, (n >> 7) as u8, 0xc0 | channel, (n & 127) as u8]];
         Some(Order { first: vec![], send, only_if: vec![], then: Then::Reload { hold: true } })
     }
+    /// A CQ's output keeps its graphic EQ where it had the feedback assistant's filters, so after that change everything is read again, as after a link.
+    fn is_link(&self, addr: &str) -> bool {
+        addr.ends_with("/eq/mode") || addr.strip_prefix("/config/").and_then(|r| r.split('/').next()).is_some_and(|k| k.ends_with("link"))
+    }
     /// Whether the desk reports the strips that a mute group or DCA mutes isn't documented, so they are read again.
     fn also_changes(&self, changed: &str, other: &str) -> bool {
         (changed.starts_with("/config/mute/") || changed.starts_with("/dca/") && changed.ends_with("/on")) && other.ends_with("/mix/on")
