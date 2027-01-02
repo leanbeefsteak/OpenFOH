@@ -9,11 +9,12 @@ const readText = (b, o) => { const end = b.indexOf(0, o); return [b.toString('la
 const f = (min, max, v) => ({ t: 'f', min, max, v }), sw = (v = 0) => ({ t: 'f', min: 0, max: 1, whole: true, v }), text = (v) => ({ t: 's', v }), whole = (min, max, v) => ({ t: 'f', min, max, whole: true, v });
 
 /** What source L alone says a strip has. Times are in seconds. */
-const processing = () => ({
+const processing = (matrix) => ({
   'Channel_Delay/delay': f(0, 1.3, 0), 'Channel_Delay/delay_on': sw(),
   'EQ/eq_in': sw(1), ...Object.fromEntries(count(4).flatMap((n) => [[`EQ/eq_freq_${n}`, f(20, 20000, [8000, 2000, 500, 100][n - 1])], [`EQ/eq_gain_${n}`, f(-18, 18, 0)], [`EQ/eq_Q_${n}`, f(0.1, 20, 1)], [`EQ/eq_curve_${n}`, whole(1, 4, 1)], [`EQ/eq_on_${n}`, sw(1)]])),
   'Dynamics/gate_in': sw(), 'Dynamics/gate_thresh': f(-60, 0, -40), 'Dynamics/gate_range': f(0, 90, 40), 'Dynamics/gate_attack': f(0.00005, 0.1, 0.001), 'Dynamics/gate_hold': f(0.002, 2, 0.05), 'Dynamics/gate_release': f(0.005, 10, 0.2),
   'Dynamics/comp_in': sw(), 'Dynamics/comp_all_thresh': f(-60, 0, -10), 'Dynamics/comp_all_gain': f(0, 40, 0), 'Dynamics/comp_ratio_1': f(1, 50, 3), 'Dynamics/comp_attack_1': f(0.00002, 0.1, 0.01), 'Dynamics/comp_release_1': f(0.001, 10, 0.1), 'Dynamics/comp_knee_1': whole(0, 2, 0),
+  [matrix ? 'Dynamics/comp_multiband-desser' : 'Dynamics/comp-multiband-desser']: whole(0, 2, 0), // 0 compressor, 1 multiband, 2 de-esser: L spells it differently for a matrix
 });
 /** Not on groups: the list's switches for them can't be right, so the document leaves a group's filters out. */
 const filters = () => ({ 'Filters/hi_filter_freq': f(20, 20000, 80), 'Filters/hi_filter_in': sw(), 'Filters/lo_filter_freq': f(20, 20000, 16000), 'Filters/lo_filter_in': sw() });
@@ -27,7 +28,7 @@ function settings({ inputs, auxes, groups, matrices, controls }) {
     for (const a of count(auxes)) put(`/Input_Channels/${n}/Aux_Send/${a}`, { send_level: f(-150, 10, -150), send_on: sw(1), send_pan: f(-1, 1, 0) });
   }
   for (const [kind, n, name] of [['Aux_Outputs', auxes, 'Aux'], ['Group_Outputs', groups, 'Grp'], ['Matrix_Outputs', matrices, 'Mtx']]) {
-    for (const i of count(n)) put(`/${kind}/${i}`, { ...strip(), 'Buss_Trim/name': text(`${name} ${i}`), 'Buss_Trim/trim': f(-40, 60, 0), 'Buss_Trim/phase': sw(), ...(kind === 'Group_Outputs' ? {} : filters()), ...processing() });
+    for (const i of count(n)) put(`/${kind}/${i}`, { ...strip(), 'Buss_Trim/name': text(`${name} ${i}`), 'Buss_Trim/trim': f(-40, 60, 0), 'Buss_Trim/phase': sw(), ...(kind === 'Group_Outputs' ? {} : filters()), ...processing(kind === 'Matrix_Outputs') });
   }
   for (const i of count(groups)) for (const a of count(auxes)) put(`/Group_Outputs/${i}/Aux_Send/${a}`, { send_level: f(-150, 10, -150), send_on: sw(1), send_pan: f(-1, 1, 0) });
   for (const i of count(controls)) put(`/Control_Groups/${i}`, { ...strip(), name: text(`CG ${i}`) });

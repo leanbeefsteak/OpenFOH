@@ -717,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn what_cant_be_asked_for_is_unproven_and_starts_as_not_known() {
+    fn what_cant_be_asked_for_starts_as_not_known_and_only_the_ufx_key_and_scale_are_unproven() {
         let mut d = on(3);
         for a in ["/ch/01/grp/dca/01", "/ch/128/grp/mute/8", "/config/ufx/key", "/config/ufx/scale"] {
             assert!(d.writable(a) && d.unproven(a) == a.starts_with("/config/") && d.read(a).is_none(), "{a}");

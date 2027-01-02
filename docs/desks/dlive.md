@@ -1,8 +1,8 @@
 # Allen & Heath dLive (S and C Class surfaces, DM and CDM MixRacks)
 
-What the desk offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from documents only. **Nobody has tried it on a real desk.**
+What the desk offers to other programs, and what OpenFOH does with it. Written 2026-12-28 from documents, and checked on 2027-01-02 against the maker's own dLive Director running without a desk. **Nobody has tried it on a real desk.**
 
-Each fact is **confirmed** (in a document of the maker), **FW** (we read it in the maker's firmware and never tried it) or a **guess** (ours).
+Each fact is **confirmed** (in a document of the maker), **checked with DD** (the maker's dLive Director took it or sent it, see Sources; that is the maker's program, not a desk), **FW** (we read it in the maker's firmware and never tried it) or a **guess** (ours).
 
 ## Sources
 
@@ -69,10 +69,14 @@ Strips, as C counted from N and the first CH: inputs 0, 00. Groups 1, auxes 2, m
 
 The two **unproven** rows are messages of D that can't be asked for, so they are only sent after "Show unproven controls" was switched on. The two rows for DCAs and mute groups can't be asked for either, but DD takes them and lights the DCA or mute group on its Routing page, and a change made in DD comes back in the same form (`BB 63 00 62 40 06 44` for input 1 into DCA 5) and shows on the page. See "Set, but never shown" below.
 
+Not clear in D, but **checked with DD**:
+
+- The question for the preamp gain is printed with CH where pad and 48 V have MP. We take it to mean the socket, and DD answers for that socket. The answer names its socket itself, so a mistake there couldn't end up on another one.
+- The answer to a question about a send level isn't printed. DD answers with the same message as for setting it, as we expected.
+- A channel that goes in or out of a DCA or mute group is reported by DD in the form of the message above, and the page shows it. Whether a real desk reports it too is a **guess**.
+
 Not clear in D, so **guesses**:
 
-- The question for the preamp gain is printed with CH where pad and 48 V have MP. We take it to mean the socket. The answer names its socket itself, so a mistake there couldn't end up on another one.
-- The answer to a question about a send isn't printed. We expect the same message as for setting it.
 - The value that switches a send off isn't printed. We send 00. For the main mix, low cut, pad and 48 V anything from 00 to 3F is printed as off.
 - **What the desk reports by itself** when someone moves something there. D says so only for a recalled scene. We read whatever arrives in the form of the messages above. If the desk doesn't report, the page shows old values until it is read again.
 - That every step of a moving fader comes as a whole message (63, 62 and 06). If only the 06 were repeated, the page wouldn't follow until it asks again.
@@ -80,7 +84,6 @@ Not clear in D, so **guesses**:
 - Whether a mute group or DCA changes the mutes of its channels. They are read again after one.
 - That 1.5 seconds is enough for a scene to settle before everything is read again.
 - Whether the desk ignores a scene number that is empty.
-- Whether the desk reports a channel that goes in or out of a DCA or mute group. If it does, in the form of the message above, the page shows it.
 - That only inputs can be put in a DCA or mute group with this message. D says "channel" and no more. We only offer it for inputs.
 
 ## Values
@@ -160,5 +163,5 @@ With the speakers off:
 3. Which strips fill in for buses that aren't set up?
 4. Compare a send, the low cut's frequency, a width and a preamp gain.
 5. Turn on a mute group and a DCA mute, and recall a scene.
-6. Switch on "Show unproven controls". Put input 1 in DCA 1 and in mute group 1 from the page, and take it out again. Does the desk follow? Then do it at the desk: does the page follow? (That would mean the desk reports it.)
-7. Send a UFX key and a scale from the page and look at a UFX unit on the desk.
+6. Put input 1 in DCA 1 and in mute group 1 from the page, and take it out again. Does the desk follow? Then do it at the desk: does the page follow? (dLive Director reports it. That would mean the desk does too.)
+7. Switch on "Show unproven controls". Send a UFX key and a scale from the page and look at a UFX unit on the desk.

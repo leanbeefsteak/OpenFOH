@@ -66,7 +66,7 @@ All **guesses** at what a desk can take. The numbers are at the top of `src/desk
 - What a page needs is asked one question at a time. The next goes out after the answer, or after 30 ms without one. Around the groups below there is a short pause. That is at most about 55 questions a second on Windows. A pretend Quantum with 240 strips needed 6.2 seconds for the first screen, and most of that went to its 240 solo switches, which the page asks for first.
 - A question without an answer is asked four more times. Those repeats and new questions take turns. So 40 settings that the desk doesn't know held up new ones by about 2.5 seconds. What was read before goes on being read meanwhile.
 - Besides that, every 0.4 seconds up to 14 questions go out together: the desk's name, the snapshot, one about the session, 8 faders and mutes, and 3 other settings that a page has used (names, pans, solos, sends). They go round all that were read before. While connecting it is 8 questions together.
-- Every 10 seconds two of those groups carry one more question each: first how many snapshots there are, then their list. The desk answers the second with one message for each snapshot.
+- Once a page has asked for a snapshot's name, two of those groups carry one more question each every 10 seconds: first how many snapshots there are, then their list. The desk answers the second with one message for each snapshot. Before that the list is never asked for.
 - If a desk only answers the first few of such a group, the others get their turn: the order shifts every time. A pretend desk that takes three at once connects with the right counts and is followed, only several times slower.
 
 **How late a change made at the desk can show up, if the desk doesn't report it by itself:** faders and mutes after 1 second for every 10 strips that have been opened, so some 9 seconds on an SD9 with 92 strips, or about 2.5 with one layer of 24. The rest after 1 second for every 7 settings, which can be a minute or more. A lost message makes it one round longer.
@@ -112,7 +112,9 @@ The number of channels and buses depends on the session. OpenFOH asks before any
 
 ## Unproven controls
 
-All from **L** alone. So all are **reported by one source**, and none is sent before "Show unproven controls" is on. Until then the page doesn't ask for them or show them either, so the first screen is as quick as before.
+All from **L** alone. So all are **reported by one source**, and none is sent before "Show unproven controls" is on. Until then the mix pages don't ask for them or show them either, so the first screen is as quick as before.
+
+The list of snapshots is only read, never set. OpenFOH asks the desk for it once a page has asked for a snapshot's name, and not before.
 
 `P` is `/Input_Channels/*`, `/Aux_Outputs/*`, `/Group_Outputs/*` or `/Matrix_Outputs/*`. Control groups have none of this. Switches are floats, 0 or 1.
 
@@ -131,7 +133,9 @@ All from **L** alone. So all are **reported by one source**, and none is sent be
 | Gate | `P/Dynamics/gate_in`, `gate_thresh`, `gate_range`, `gate_attack`, `gate_hold`, `gate_release` | 0 or 1, −60 to 0 dB, 0 to 90 dB, 0.05 to 100 ms, 2 to 2000 ms, 5 to 10000 ms | The three times go as **seconds** |
 | Compressor | `P/Dynamics/comp_in`, `comp_all_thresh`, `comp_all_gain` | 0 or 1, −60 to 0 dB, 0 to 40 dB | |
 | Compressor, band 1 | `P/Dynamics/comp_ratio_1`, `comp_attack_1`, `comp_release_1`, `comp_knee_1` | 1 to 50, 0.02 to 100 ms, 1 to 10000 ms (both as seconds), 0 hard, 1 medium, 2 soft | That band 1 is the one of a plain compressor is a **guess**: L doesn't say |
-| List of snapshots | ask `/Snapshots/count/?`, then `/Snapshots/names/?`. The desk answers `/Snapshots/name` once for each, with four values: place in the list, number × 100, group, name | | Only read. `/Snapshots/!` from the desk means the list changed |
+| Kind of compressor | `P/Dynamics/comp-multiband-desser`. For a matrix L spells it `comp_multiband-desser` | 0 compressor, 1 multiband, 2 de-esser | Only read and shown, never sent. On the other two kinds the dials of band 1 are just that band |
+| List of snapshots | ask `/Snapshots/count/?`, then `/Snapshots/names/?`. The desk answers `/Snapshots/name` once for each, with four values: place in the list, number × 100, group, name | | Only read, and only asked for once a page wants a snapshot's name. `/Snapshots/!` from the desk means the list changed |
+| Loaded snapshot, in the list | `/Snapshots/Current_Snapshot` (see [The session](#the-session)) | −1 to 9999 | The line at that place gets "(loaded)" behind its name. That this number counts like the places in the list is a **guess**: L only calls it the index of the selected snapshot |
 | Load a snapshot | `/Snapshots/Recall_Snapshot/<place>`, without a value | | The place in the list, not the number the desk shows |
 
 - **Ratio.** The desk takes any number. The page has 19 steps from 1:1 to 50:1 and shows the nearest one. Nothing is sent until you pick one.
@@ -156,7 +160,7 @@ All from **L** alone. So all are **reported by one source**, and none is sent be
 | Multis | `fader` and `mute` on `/Multis/*` (L). No count of them is known |
 | Sends from auxes | None in L |
 | Saving, renaming and deleting snapshots, next and previous | L has `New_Snapshot`, `Update_Snapshot`, `Rename_Snapshot`, `Delete_Snapshot`, `Fire_Next_Snapshot`, `Fire_Prev_Snapshot`. Too much can go wrong with one source and no desk |
-| Fine delay, dynamic EQ, multiband compressor and de-esser, bands 2 to 4 of the compressor | In L, not built. Whether a strip is a plain compressor (`comp-multiband-desser`, 0 to 2) isn't read either, so on a multiband one the page only turns band 1 |
+| Fine delay, dynamic EQ, multiband compressor and de-esser, bands 2 to 4 of the compressor | In L, not built. The kind of compressor is shown, but on a multiband one the page still only turns band 1 |
 | Graphic EQ | Not in L |
 | Mute groups, colours | Neither L nor D has them |
 | Macros, talkback, layouts | Not part of the mix |
@@ -175,6 +179,7 @@ What a real desk, or a second source, must still tell.
 | A group's filters | The right range of `hi_filter_in` and `lo_filter_in` on `/Group_Outputs/*` |
 | EQ curve 2 | What it is |
 | The compressor | Whether band 1 is right for a plain compressor, and what `comp_all_thresh` does on a multiband one |
+| The loaded snapshot | Whether `/Snapshots/Current_Snapshot` is the place in the list, and whether it counts from 0 like the list in L's program |
 | Matrix inputs and Multis | How many there are: no address tells |
 
 ## To try first
@@ -186,12 +191,12 @@ On a real desk, in this order. Nothing is sure before step 1.
 3. Mute a channel at the desk: it must show muted here (D says 1 is muted).
 4. Pull a fader all the way down at the desk and see which number comes: we send −150 for off.
 5. Move a fader at the desk without touching OpenFOH: does the change arrive by itself, or only with the slow round? If not, try sending `/Console/Session/!` once.
-6. Load another snapshot at the desk and compare `/Snapshots/Current_Snapshot` with the place and the number in OpenFOH's list.
+6. Load another snapshot at the desk, switch on "Show unproven controls" and open Scenes: is "(loaded)" on the line of the snapshot that the desk loaded? If it is one line off, `/Snapshots/Current_Snapshot` counts differently from the list.
 7. Switch on "Show unproven controls", with nothing plugged into the speakers. On one channel that isn't in use, first only look: do mic gain, trim, low cut, EQ, gate and compressor show what the desk has? A delay of 100 ms at the desk must read 100 ms here, and a gate hold of 50 ms must read 50 ms. If one reads 1000 times off, the seconds are wrong.
-8. Then move one thing at a time and watch the desk: trim, polarity, low cut, one EQ band (is band 1 the top one, and does "High shelf" make a high shelf?), gate threshold, compressor threshold, ratio, attack, knee.
+8. Put a multiband compressor or a de-esser on a channel at the desk: does Kind on its Compressor page say so? Then move one thing at a time and watch the desk: trim, polarity, low cut, one EQ band (is band 1 the top one, and does "High shelf" make a high shelf?), gate threshold, compressor threshold, ratio, attack, knee.
 9. 48 V and mic gain last, on a socket with nothing plugged in.
 10. Load a snapshot from the list that is safe to load, and check that it is the one the line named.
 
 ## Checked, and how
 
-Against a pretend desk only (`test/fake-digico.mjs`, written from this page). It answers to the fixed port, also from another port than 7001, and ignores what comes too fast or in the wrong form. It also has the unproven settings with the ranges above, three snapshots, and it refuses a number outside a range, so a time sent in ms instead of seconds would fail the test. The unproven part has not been run yet against the built program.
+Against a pretend desk only (`test/fake-digico.mjs`, written from this page). It answers to the fixed port, also from another port than 7001, and ignores what comes too fast or in the wrong form. It also has the unproven settings with the ranges above, three snapshots, and it refuses a number outside a range, so a time sent in ms instead of seconds would fail the test. The unproven part has not been run yet against the built program. That goes for the kind of compressor, the mark on the loaded snapshot and asking for the list only when a page wants it as well, which were added on 2027-01-02.
