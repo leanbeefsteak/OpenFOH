@@ -171,6 +171,7 @@ function settings(size) {
   put('/$ctl/OSC', { ronly: sw() });
   for (const [a, o] of Object.entries(d)) if (/^\/(bus|main|mtx)\/\d+\/eq\/mdl$/.test(a)) o.list = MDLS.eq.replace('MACH4', 'PIA').split(', ');
   put('/cfg/amix', { x: sw(), y: sw() });
+  d['/cfg/dcamgrp'] = sw(1); // on in the firmware's own default show
   const secs = () => linf(0, 35999, 36000), ms = () => linf(0, 36e6, 36000001);
   put('/rec', { $actstate: ro(str('STOP, REC, PAUSE, ERROR')), $actfile: ro(text(256)), $action: str('STOP, REC, PAUSE, NEWFILE'), path: text(256), resolution: str('16, 24', '24'), channels: str('2, 4'), $time: ro(secs()) });
   put('/play', { $actstate: ro(str('STOP, PLAY, PAUSE, ERROR')), $actfile: ro(text(256)), $song: ro(text(64)), $pos: secs(), $total: ro(secs()), $action: str('IDLE, STOP, PLAY, PAUSE, NEXT, PREV, PLAYFILE'), $actidx: ro(int(1, 999)), repeat: sw() });

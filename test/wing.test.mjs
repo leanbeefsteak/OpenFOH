@@ -77,6 +77,12 @@ test('the page doesn’t claim to know what the analyser listens to beyond chann
   assert.ok(S.unproven('/-stat/rta/source') && !S.unproven('/-stat/rta/pos') && !S.unproven('/ch/01/mix/fader'));
 });
 
+test('one switch says whether a DCA’s mute mutes its channels', () => {
+  S.use('wing', 'WING');
+  assert.deepEqual(S.PANELS.map(([title, list]) => [title, list.map(([a, , spec]) => [a, spec.kind])]), [['DCAs', [['/config/dcamute', 'toggle']]]]);
+  assert.equal(S.start('/config/dcamute'), 1);
+});
+
 test('one arrow key press moves every control', () => {
   S.use('wing', 'WING');
   const d = desk(), steps = (a) => 1 / (d[a].steps - 1);
