@@ -78,6 +78,10 @@ enum Kind {
     Colour,
     Bits,
     Link,
+    /// The kind of dynamics a CL or QL has in a place, as a number in `DYNA`. Only to look at.
+    Dyna,
+    /// The name of a scene. Its cell is the desk's list and number, and it is asked for with `ssinfo_ex`.
+    Scene,
 }
 
 /// The names of the mute groups. Only to look at.
@@ -85,6 +89,8 @@ const MUTE_NAME: &str = "/config/mutename/";
 /// The name of the socket that an input plays, after the strip. Only to look at.
 const PATCH: &str = "/config/patch";
 const OFF: i32 = -32768;
+/// What a CL or QL can have in a place for dynamics: the long word and the short one. Which of them it sends isn't known, so both are read.
+const DYNA: [(&str, &str); 7] = [("GATE", "GATE"), ("DUCKING", "DUCK"), ("COMPRESSOR", "COMP"), ("EXPANDER", "EXP"), ("COMPANDER-H", "CPDH"), ("COMPANDER-S", "CPDS"), ("DE-ESSER", "DeES")];
 const LONGEST_LINE: usize = 4096;
 /// This long after our own change, only the read-back decides whether two halves are still the same: they can be reported one at a time.
 const OURS: Duration = Duration::from_secs(1);
@@ -230,6 +236,17 @@ fn spots(z: Size) -> HashMap<String, Spot> {
             if dm3 && page == "ch" {
                 put(format!("{at}/preamp/hpon"), format!("{desk}/HPF/On"), x, 0, 1, Kind::Switch);
                 put(format!("{at}/preamp/hpf"), format!("{desk}/HPF/Freq"), x, 0, 1, Kind::Log(200.0, 6000.0));
+                put(format!("{at}/eq/1/type"), format!("{desk}/PEQ/LowShelving/On"), x, 0, 1, Kind::Switch);
+                put(format!("{at}/eq/4/type"), format!("{desk}/PEQ/HighShelving/On"), x, 0, 1, Kind::Switch);
+            }
+            // The inputs of a CL or QL have two places for dynamics, and a threshold of −72 dB in the first. Everything else has one, from −54 dB. In tenths of a dB.
+            if cl && page != "dca" {
+                let two = matches!(page, "ch" | "auxin");
+                for n in 1..=if two { 2 } else { 1 } {
+                    let low = if two && n == 1 { -720.0 } else { -540.0 };
+                    put(format!("{at}/dyn{n}/thr"), format!("{desk}/Dyna{n}/Threshold"), x, 0, halves, Kind::Lin(low, 0.0));
+                    put(format!("{at}/dyn{n}/type"), format!("{desk}/Dyna{n}/Type"), x, 0, 1, Kind::Dyna);
+                }
             }
             let bands = if processed { if page == "ch" { 4 } else { 8 } } else if dm3 && matches!(page, "ch" | "bus" | "mtx") { 4 } else { 0 };
             if bands > 0 {
@@ -257,6 +274,9 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                 let (at, (min, max)) = (format!("/ch/{:02}/preamp", i + 1), if z.monitors == 2 { (-6.0, 66.0) } else { (0.0, 64.0) });
                 put(format!("{at}/gain"), "InCh/Port/HA/Gain".into(), i, 0, 1, Kind::Gain(min, max));
                 put(format!("{at}/invert"), "InCh/Phase".into(), i, 0, 1, Kind::Switch);
+                put(format!("{at}/trim"), "InCh/DigitalGain".into(), i, 0, 1, Kind::Lin(-9600.0, 2400.0));
+                // Which of its two input patches a channel plays. That 0 is A is a guess: unproven.
+                put(format!("{at}/ab"), "InCh/PatchSelect".into(), i, 0, 1, Kind::Switch);
             }
             // The DM3 counts these by input socket.
             for i in (0..count).filter(|_| dm3) {
@@ -305,6 +325,10 @@ fn spots(z: Size) -> HashMap<String, Spot> {
             let cells = (x..x + halves).flat_map(|x| (0..z.dcas).map(move |dca| format!("MIXER:Current/{desk}/DCA/Assign {x} {dca}"))).collect();
             all.insert(format!("/{page}/{:02}/grp/dca", i + 1), Spot { cells, kind: Kind::Bits });
         }
+    }
+    // The page has one list of names that starts at 1, so it gets those of list A. Scene 0 and list B are loaded by number.
+    for n in (1..=99).filter(|_| dm3) {
+        all.insert(format!("/-snap/{n:02}/name"), Spot { cells: vec![format!("scene_a {n}")], kind: Kind::Scene });
     }
     all
 }
@@ -371,7 +395,8 @@ fn to_page(kind: Kind, said: &str) -> Option<Val> {
         Kind::Name => Some(Val::Text(said.into())),
         Kind::Colour => Some(Val::Int(colour(said))),
         Kind::Link => Some(Val::Int(number()?)),
-        Kind::Bits | Kind::Gain(..) => None,
+        Kind::Dyna => Some(Val::Int(DYNA.iter().position(|(long, short)| said.eq_ignore_ascii_case(long) || said.eq_ignore_ascii_case(short))? as i32)),
+        Kind::Bits | Kind::Gain(..) | Kind::Scene => None,
     }
 }
 
@@ -418,6 +443,12 @@ impl Yamaha {
             // Answers to our own "set" are left out: every change is read back anyway, and by then the page may have moved on.
             ("OK" | "OKm", "get") | ("NOTIFY", "set") => self.setting(rest, told),
             ("NOTIFY", "mtr") => meters(rest, self.size?.series),
+            // scene_a 20 "A20" "GAME" "" user: the list, the number, that number as the desk shows it, the name, a comment and the kind.
+            ("OK" | "OKm", "ssinfo_ex") => {
+                let mut parts = rest.split('"');
+                let (addr, _) = self.back.get(parts.next()?.trim())?;
+                Some(Event::Value(addr.clone(), Val::Text(parts.nth(2)?.into())))
+            }
             ("OK" | "OKm" | "ERROR", v) if v.starts_with("ssrecall") => Some(Event::Done("load", status != "ERROR")),
             // A scene was recalled. "modified" only says that something was changed since, and mustn't stop the hand that did it.
             ("NOTIFY", v) if (v.starts_with("sscurrent") || v.starts_with("ssrecall")) && rest.split(['"', ' ']).rfind(|w| !w.is_empty()) != Some("modified") => Some(Event::Reload { hold: true }),
@@ -520,6 +551,7 @@ impl Desk for Yamaha {
     fn unproven(&self, addr: &str) -> bool {
         self.size.is_some_and(|z| match z.series {
             Series::Cl => addr.ends_with("/pre"),
+            Series::Dm => addr.ends_with("/preamp/ab"),
             Series::Dm3 => addr.starts_with("/ch/") && (addr.contains("/eq/") || addr.contains("/preamp/hp")),
             _ => false,
         })
@@ -546,7 +578,9 @@ impl Desk for Yamaha {
         self.spots.iter().filter(|(_, s)| matches!(s.kind, Kind::Link | Kind::Gain(..))).filter_map(|(a, _)| self.read(a)).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
-        Some(self.spots.get(addr)?.cells.iter().rev().map(|c| format!("get {c}\n")).collect::<String>().into_bytes())
+        let spot = self.spots.get(addr)?;
+        let ask = if spot.kind == Kind::Scene { "ssinfo_ex" } else { "get" };
+        Some(spot.cells.iter().rev().map(|c| format!("{ask} {c}\n")).collect::<String>().into_bytes())
     }
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
         let Some(spot) = self.spots.get(addr) else { return vec![] };
@@ -584,7 +618,7 @@ impl Desk for Yamaha {
         Some(events)
     }
     fn writable(&self, addr: &str) -> bool {
-        !addr.starts_with(MUTE_NAME) && !addr.ends_with(PATCH) && self.spots.get(addr).is_some_and(|s| s.kind != Kind::Link)
+        !addr.starts_with(MUTE_NAME) && !addr.ends_with(PATCH) && self.spots.get(addr).is_some_and(|s| !matches!(s.kind, Kind::Link | Kind::Dyna | Kind::Scene))
     }
     fn readable(&self, addr: &str) -> bool {
         self.spots.contains_key(addr)
@@ -607,13 +641,14 @@ impl Desk for Yamaha {
         let input = |s: &str| ["/ch/", "/auxin/", "/fxrtn/"].iter().any(|t| s.starts_with(t)); // inputs and mixes count their groups apart
         what == same && (far || input(a) == input(b) && self.links.get(a).is_some_and(|g| *g > 0 && self.links.get(b) == Some(g)))
     }
-    /// {"snap": ["load", 4.5, "A"]}. Only the DM5 and DM7 have numbers between whole ones, and the CL and QL have a single list: ["load", 5].
+    /// {"snap": ["load", 4.5, "A"]}. Only the DM5 and DM7 have numbers between whole ones, and the CL and QL have a single list: ["load", 5]. On the DM3 that means list A.
     fn order(&self, v: &Value) -> Option<Order> {
         let (a, series) = (v["snap"].as_array()?, self.size?.series);
         let list = match (a.first()?.as_str()?, a.get(2).map(Value::as_str)) {
             ("load", None) if series == Series::Cl => "MIXER:Lib/Scene",
             ("load", Some(Some("A"))) if series != Series::Cl => "scene_a",
             ("load", Some(Some("B"))) if series != Series::Cl => "scene_b",
+            ("load", None) if series == Series::Dm3 => "scene_a", // from its list of names, which is list A
             _ => return None,
         };
         let n = a.get(1)?.as_f64()?;
@@ -715,6 +750,15 @@ mod tests {
             ("DM3", "/ch/16/eq/4/g", Val::Float(0.0), "InCh/PEQ/Band/Gain 15 3 -1800"),
             ("DM3", "/ch/01/preamp/hpf", Val::Float(1.0), "InCh/HPF/Freq 0 0 6000"),
             ("DM3", "/ch/01/eq/on", Val::Int(0), "InCh/PEQ/On 0 0 0"),
+            ("DM3", "/ch/16/eq/1/type", Val::Int(1), "InCh/PEQ/LowShelving/On 15 0 1"),
+            ("DM3", "/ch/16/eq/4/type", Val::Int(0), "InCh/PEQ/HighShelving/On 15 0 0"),
+            ("DM5", "/ch/60/preamp/trim", Val::Float(0.8), "InCh/DigitalGain 59 0 0"),
+            ("DM7", "/ch/120/preamp/trim", Val::Float(0.0), "InCh/DigitalGain 119 0 -9600"),
+            ("DM7", "/ch/120/preamp/ab", Val::Int(1), "InCh/PatchSelect 119 0 1"),
+            ("CL5", "/ch/72/dyn1/thr", Val::Float(0.5), "InCh/Dyna1/Threshold 71 0 -360"),
+            ("CL5", "/ch/72/dyn2/thr", Val::Float(0.5), "InCh/Dyna2/Threshold 71 0 -270"),
+            ("QL1", "/bus/16/dyn1/thr", Val::Float(0.0), "Mix/Dyna1/Threshold 15 0 -540"),
+            ("QL1", "/mono/01/dyn1/thr", Val::Float(1.0), "St/Dyna1/Threshold 2 0 0"),
             ("DM3", "/mtx/02/eq/1/g", Val::Float(1.0), "Mtrx/PEQ/Band/Gain 1 0 1800"),
             ("DM3", "/mtx/02/eq/on", Val::Int(0), "Mtrx/PEQ/On 1 0 0"),
             ("DM3", "/bus/06/mix/pan", Val::Float(0.0), "Mix/ToSt/Pan 5 0 -63"),
@@ -732,7 +776,9 @@ mod tests {
         for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/bus/01/config/patch"), ("CL5", "/mono/01/mix/balance"), ("CL5", "/ch/01/mix/balance"), ("TF1", "/mtx/01/mix/balance"), ("TF1", "/auxin/01/mix/balance"), ("TF1", "/mono/01/mix/balance"), ("DM3", "/fxrtn/01/mix/balance"),
             ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/auxin/01/eq/on"), ("DM3", "/ch/01/preamp/hpslope"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpon"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
             ("CL5", "/ch/01/mono/01/on"), ("CL5", "/fxrtn/01/mix/on"), ("CL5", "/headamp/01/phantom"), ("TF1", "/-stat/solosw/01"), ("TF1", "/ch/01/preamp/gain"), ("TF1", "/ch/01/grp/dca"), ("TF1", "/ch/01/mtx/01/on"), ("TF1", "/bus/01/mix/pan"), ("TF1", "/bus/01/mtx/01/pan"),
-            ("TF1", "/fxrtn/01/fx/01/on"), ("TF1", "/config/monitor/1/on"), ("TF1", "/bus/01/link"), ("TF1", "/ch/01/mix/st1")] {
+            ("TF1", "/fxrtn/01/fx/01/on"), ("TF1", "/config/monitor/1/on"), ("TF1", "/bus/01/link"), ("TF1", "/ch/01/mix/st1"),
+            ("CL5", "/bus/01/dyn2/thr"), ("CL5", "/dca/01/dyn1/thr"), ("TF1", "/ch/01/dyn1/thr"), ("DM7", "/ch/01/dyn1/thr"), ("DM3", "/ch/01/preamp/trim"), ("CL5", "/ch/01/preamp/ab"), ("DM7", "/bus/01/preamp/trim"), ("DM3", "/bus/01/eq/4/type"),
+            ("DM3", "/-snap/00/name"), ("DM3", "/-snap/100/name"), ("DM7", "/-snap/01/name"), ("TF1", "/-snap/01/name"), ("CL5", "/-snap/01/name")] {
             assert!(!desk(model).readable(bad), "{model} {bad}");
         }
         assert_eq!(sent(&desk("CL5"), "/ch/01/config/color", Val::Int(7)) + &sent(&desk("TF1"), "/ch/01/config/color", Val::Int(7)), ""); // neither has white
@@ -748,6 +794,29 @@ mod tests {
         assert_eq!((desk("CL5").longest_name(), desk("TF1").longest_name()), (8, 64));
         let mut cl = desk("CL5");
         assert_eq!(said(&mut cl, "OK get MIXER:Current/InCh/Port/HA/Gain 0 0 0"), value_of("/ch/01/preamp/gain", Val::Float(600.0 / 7200.0))); // no waiting for its unit
+    }
+
+    #[test]
+    fn the_kind_of_dynamics_and_the_name_of_a_scene_can_only_be_read() {
+        let mut d = desk("CL5");
+        for (word, n) in [("\"GATE\"", 0), ("COMPRESSOR", 2), ("\"comp\"", 2), ("\"DeES\"", 6), ("\"COMPANDER-S\"", 5)] {
+            assert_eq!(said(&mut d, &format!("OK get MIXER:Current/InCh/Dyna2/Type 71 0 {word}")), value_of("/ch/72/dyn2/type", Val::Int(n)), "{word}");
+        }
+        assert_eq!(said(&mut d, "OK get MIXER:Current/InCh/Dyna2/Type 71 0 \"LIMITER\""), []); // a word we don't know shows nothing
+        assert!(d.readable("/ch/72/dyn2/type") && !d.writable("/ch/72/dyn2/type") && d.writable("/ch/72/dyn2/thr") && !d.unproven("/ch/72/dyn2/thr"));
+        assert_eq!(sent(&d, "/ch/72/dyn2/type", Val::Int(1)), "");
+        assert_eq!(d.read("/main/01/dyn1/thr").unwrap(), b"get MIXER:Current/St/Dyna1/Threshold 1 0\nget MIXER:Current/St/Dyna1/Threshold 0 0\n");
+
+        let mut d = desk("DM3");
+        assert_eq!(d.read("/-snap/20/name").unwrap(), b"ssinfo_ex scene_a 20\n");
+        assert_eq!(said(&mut d, "OK ssinfo_ex scene_a 20 \"A20\" \"GAME\" \"\" user"), value_of("/-snap/20/name", Val::Text("GAME".into())));
+        assert_eq!(said(&mut d, "OK ssinfo_ex scene_a 99 \"A99\" \"\" \"\" user"), value_of("/-snap/99/name", Val::Text(String::new())));
+        for bad in ["OK ssinfo_ex scene_b 20 \"B20\" \"GAME\" \"\" user", "OK ssinfo_ex scene_a 0 \"A00\" \"x\" \"\" user", "OK ssinfo_ex scene_a 20", "OK ssinfo_ex scene_a 20 \"A20\"", "ERROR ssinfo_ex WrongFormat", "OK ssinfo_ex"] {
+            assert_eq!(said(&mut d, bad), [], "{bad}");
+        }
+        assert!(d.readable("/-snap/99/name") && !d.writable("/-snap/99/name"));
+        assert_eq!(sent(&d, "/-snap/20/name", Val::Text("Mine".into())), "");
+        assert!(d.unproven("/ch/01/eq/1/type") && desk("DM7").unproven("/ch/01/preamp/ab") && !desk("DM7").unproven("/ch/01/preamp/trim") && !desk("DM7").unproven("/ch/01/eq/1/type"));
     }
 
     #[test]
@@ -842,6 +911,7 @@ mod tests {
         let line = |model: &str, snap: Value| desk(model).order(&json!({"snap": snap})).map(|o| (String::from_utf8(o.send.concat()).unwrap(), o.then));
         let hold = Then::Reload { hold: true };
         assert_eq!(line("DM3", json!(["load", 5, "A"])), Some(("ssrecall_ex scene_a 5\n".into(), Then::Reload { hold: true })));
+        assert_eq!(line("DM3", json!(["load", 5])), Some(("ssrecall_ex scene_a 5\n".into(), Then::Reload { hold: true }))); // from the list of names
         assert_eq!(line("DM7", json!(["load", 4, "B"])), Some(("ssrecallt_ex scene_b \"4.00\"\n".into(), hold)));
         for (model, snap, words) in [("CL5", json!(["load", 300]), "MIXER:Lib/Scene 300"), ("QL1", json!(["load", 5]), "MIXER:Lib/Scene 5"), ("TF1", json!(["load", 100, "B"]), "scene_b 100")] {
             assert_eq!(line(model, snap), Some((format!("ssrecall_ex {words}\n"), Then::Reload { hold: true })));
@@ -927,7 +997,7 @@ mod tests {
                     Kind::Level | Kind::Lin(..) | Kind::Gain(..) => Val::Float(0.5),
                     Kind::Log(..) => Val::Float(1.0),
                     Kind::Name => Val::Text("Bass Gtr".into()),
-                    Kind::Link => continue,
+                    Kind::Link | Kind::Dyna | Kind::Scene => continue,
                     _ => Val::Int(1),
                 };
                 d.paired.insert(a.clone(), true);
