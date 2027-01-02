@@ -172,6 +172,23 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => page.v[note] !== '' && page.v[mt] === 0, 'a word about it', 14000);
     assert.deepEqual([sent().slice(6), drive.mt.plays, side.wrong, page.v[note]], [[rec(0x13, 4), rec(0x13, 2)], false, [], 'Recording didn’t start. Is a USB stick in the desk?']);
   });
+  await t.test('playing the multitrack is only sent with the unproven switch, and one message plays and pauses', async () => {
+    const mt = '/-stat/qudrive/mt/state', { length } = side.changes, { drive } = side, rec = (what) => [70, 70, 0x13, 0, what, 0, 0, 0];
+    const asks = (on) => { send({ unproven: on }); return until(() => page.status.unproven === on, `unproven ${on}`); }, set = (v) => send({ set: [[mt, v]], t: page.stamp });
+    set(2);
+    await sleep(2500);
+    assert.deepEqual([side.changes.slice(length), drive.mt.plays, page.v[mt]], [[], false, 0]);
+    await asks(true);
+    set(2);
+    await until(() => page.v[mt] === 2 && drive.mt.plays, 'playing', 8000);
+    await sleep(3200); // not twice in a row: the second one would undo the first
+    set(1);
+    await until(() => page.v[mt] === 1 && !drive.mt.plays && drive.mt.place > 0, 'paused', 8000);
+    set(0);
+    await until(() => page.v[mt] === 0 && drive.mt.place === 0, 'stopped', 8000);
+    assert.deepEqual([side.changes.slice(length), side.wrong], [[rec(3), rec(3), rec(2)], []]);
+    await asks(false);
+  });
   await t.test('the pair’s number and a scene’s name can’t be set like a fader', async () => {
     send({ set: [[LINKS[0], 0], [SCENES[0], 'x']], t: page.stamp });
     await sleep(2500);

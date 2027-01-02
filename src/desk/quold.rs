@@ -248,6 +248,9 @@ impl Desk for Quold {
     fn on_side(&self, addr: &str) -> bool {
         quoldside::has(addr)
     }
+    fn unproven_value(&self, addr: &str, _old: &Val, new: &Val) -> bool {
+        quoldside::unproven_value(addr, new)
+    }
     fn readable(&self, addr: &str) -> bool {
         self.on_side(addr) || self.named(addr).is_some() || self.tables().is_some_and(|t| t.settings.contains_key(addr)) || self.told_only(addr) || rack_socket(addr).is_some() || self.input(addr).is_some_and(|(ch, what)| ch < 0x40 && what == "preamp/pad")
     }

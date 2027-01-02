@@ -155,6 +155,8 @@ const START: u8 = 3;
 const STOP: u8 = 2;
 /// As the page has them.
 const STOPPED: i32 = 0;
+const PAUSED: i32 = 1;
+const PLAYING: i32 = 2;
 const RECORDING: i32 = 3;
 const STARTING: i32 = 4;
 const STOPPING: i32 = 5;
@@ -185,6 +187,9 @@ struct Drive {
     /// When each recorder's counter last went up.
     moved: [Option<Instant>; 2],
     doing: Option<(usize, Phase, Instant)>,
+    /// When the multitrack's player last went forward, and when we last told it to play or pause.
+    played: Option<Instant>,
+    toggled: Option<Instant>,
     note: &'static str,
 }
 impl Drive {
@@ -193,6 +198,10 @@ impl Drive {
     }
     fn records(&self, k: usize) -> bool {
         self.moved[k].is_some_and(|t| t.elapsed() < RECORDERS[k].2)
+    }
+    /// The multitrack plays: its player moved in the last 2 seconds.
+    fn plays(&self) -> bool {
+        self.played.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
     }
     fn command(k: usize, what: u8) -> Vec<u8> {
         vec![0xf7, 0x46, 0x46, RECORDERS[k].1, 0, what, 0, 0, 0]
@@ -209,6 +218,11 @@ impl Drive {
             if self.seen.is_some() && now.rec[k] > self.now.rec[k] {
                 self.moved[k] = Some(Instant::now());
             }
+        }
+        if now.multi_place == 0 {
+            self.played = None;
+        } else if self.seen.is_some() && now.multi_place > self.now.multi_place {
+            self.played = Some(Instant::now());
         }
         if self.seen.is_some() && now.multi_length != self.now.multi_length {
             self.moved[1] = None; // the recording is saved
@@ -229,7 +243,18 @@ impl Drive {
                 self.doing = Some((k, Phase::Arming { number: self.now.multi_number, seen: false }, Instant::now()));
                 Some(Self::command(k, ARM))
             }
-            (0..=1, STOPPED) if self.records(k) || matches!(self.doing, Some((doing, Phase::Arming { .. } | Phase::Starting { .. }, _)) if doing == k) => {
+            // Unproven: playing the multitrack's open recording. One message both plays and pauses, so it only goes out when the counters say which of the two it will do,
+            // and not again before they can have followed. Never while something records, and only with something to play.
+            (1, PAUSED | PLAYING)
+                if self.on() && self.doing.is_none() && !self.records(0) && !self.records(1) && self.now.stereo_place == 0 && self.now.multi_length != 0
+                    && self.plays() == (i32::from(to) == PAUSED) && !self.toggled.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) =>
+            {
+                self.note = "";
+                self.toggled = Some(Instant::now());
+                Some(Self::command(1, START))
+            }
+            // Also a multitrack that plays or is paused, whoever started it.
+            (0..=1, STOPPED) if self.records(k) || (k == 1 && self.doing.is_none() && self.now.multi_place != 0) || matches!(self.doing, Some((doing, Phase::Arming { .. } | Phase::Starting { .. }, _)) if doing == k) => {
                 self.note = "";
                 self.doing = Some((k, Phase::Stopping, Instant::now()));
                 Some(Self::command(k, STOP))
@@ -298,6 +323,8 @@ impl Drive {
                 Some((doing, Phase::Stopping, _)) if *doing == k => STOPPING,
                 Some((doing, ..)) if *doing == k => STARTING,
                 _ if self.on() && self.records(k) => RECORDING,
+                _ if k == 1 && self.on() && self.plays() => PLAYING,
+                _ if k == 1 && self.on() && self.now.multi_place != 0 => PAUSED,
                 _ => STOPPED,
             };
             all.extend([(format!("{DRIVE}{name}/state"), Val::Int(state)), (format!("{DRIVE}{name}/time"), Val::Int((self.now.rec[k] / 48_000) as i32))]);
@@ -329,6 +356,10 @@ pub fn has(addr: &str) -> bool {
 pub fn writable(addr: &str) -> bool {
     ducker(addr).is_some() || unit(addr).is_some() || control(addr).is_some() || pair(addr).is_some() || recorder(addr).is_some()
 }
+/// Playing and pausing the multitrack: the message was measured on one desk, but one message does both, and nobody has seen OpenFOH tell the two apart on a real one.
+pub fn unproven_value(addr: &str, new: &Val) -> bool {
+    recorder(addr) == Some(1) && matches!(new, Val::Int(PAUSED | PLAYING))
+}
 /// Stores the mix in a scene, clears a scene or names one. The desk answers none of them, so the list is read to see how it went.
 /// Next to the numbers for storing and clearing is one that sets the whole mix back, so no other number may ever be sent here.
 fn edit(e: &Edit) -> Option<Vec<u8>> {
@@ -352,8 +383,8 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
         return vec![vec![0xf7, 0x11, 0x11, 0x09, 0, n as u8 - 1, 0, *preset as u8, 0]];
     }
     if let Some(what) = recorder(addr) {
-        // Following can't be switched off again, and a recorder is only told to record or to stop.
-        let fits = |n: &i32| if what == 2 { *n == 1 } else { [STOPPED, RECORDING].contains(n) };
+        // Following can't be switched off again, and a recorder is only told to record or to stop. The multitrack can also play and pause, which is unproven.
+        let fits = |n: &i32| if what == 2 { *n == 1 } else { [STOPPED, RECORDING].contains(n) || (what == 1 && [PAUSED, PLAYING].contains(n)) };
         return match v {
             Val::Int(n) if fits(n) => vec![vec![MARK, what, *n as u8]],
             _ => vec![],
@@ -548,11 +579,53 @@ mod tests {
         assert_eq!([d.step(), d.step()], [vec![], vec![0xf7, 0x46, 0x46, 0x13, 0, 3, 0, 0, 0]]);
         // If it plays instead, it is stopped at once.
         d.count(&packet(Counters { multi_number: 1, multi_place: 9600, ..Counters::default() }));
-        assert_eq!((d.step(), of(&d, mt), of(&d, "/-stat/qudrive/note")), (vec![0xf7, 0x46, 0x46, 0x13, 0, 2, 0, 0, 0], Some(Val::Int(0)), Some(Val::Text(NO_START.into()))));
+        // The page shows that it plays until the counters say that it stopped.
+        assert_eq!((d.step(), of(&d, mt), of(&d, "/-stat/qudrive/note")), (vec![0xf7, 0x46, 0x46, 0x13, 0, 2, 0, 0, 0], Some(Val::Int(2)), Some(Val::Text(NO_START.into()))));
         // A counter that goes up is a recording, whoever started it, and can be stopped.
         d.count(&packet(Counters { rec: [0, 96_000], ..Counters::default() }));
         assert_eq!((of(&d, mt), of(&d, "/-stat/qudrive/mt/time"), of(&d, st), d.order(0, 3)), (Some(Val::Int(3)), Some(Val::Int(2)), Some(Val::Int(0)), None));
         assert_eq!(d.order(1, 0), Some(vec![0xf7, 0x46, 0x46, 0x13, 0, 2, 0, 0, 0]));
+    }
+    #[test]
+    fn the_multitrack_plays_and_pauses_only_when_the_counters_say_which() {
+        let packet = |length: u32, place: u32, rec: u32| {
+            let mut p = vec![0x7f, 0x27, 65, 0];
+            p.resize(69, 0);
+            for (at, v) in [(0, length), (4, place), (20, rec)] {
+                p[4 + at..][..4].copy_from_slice(&v.to_le_bytes());
+            }
+            p
+        };
+        let of = |d: &Drive| d.values().into_iter().find(|(x, _)| x == "/-stat/qudrive/mt/state").map(|(_, v)| v);
+        let (st, mt, play) = ("/-stat/qudrive/st/state", "/-stat/qudrive/mt/state", vec![0xf7, 0x46, 0x46, 0x13, 0, 3, 0, 0, 0]);
+        assert_eq!([write(mt, &Val::Int(2)), write(mt, &Val::Int(1))], [[[MARK, 1, 2]], [[MARK, 1, 1]]]);
+        assert!(write(st, &Val::Int(2)).is_empty() && write(mt, &Val::Int(4)).is_empty());
+        assert!(unproven_value(mt, &Val::Int(2)) && unproven_value(mt, &Val::Int(1)) && !unproven_value(mt, &Val::Int(3)) && !unproven_value(mt, &Val::Int(0)) && !unproven_value(st, &Val::Int(2)) && !unproven_value("/-stat/qudrive/on", &Val::Int(1)));
+        let mut d = Drive::default();
+        // Nothing known, or nothing on the stick: nothing is sent. Pause is not sent to a player that stands still.
+        assert_eq!(d.order(1, 2), None);
+        d.count(&packet(0, 0, 0));
+        assert_eq!(d.order(1, 2), None);
+        d.count(&packet(96_000, 0, 0));
+        assert_eq!([d.order(1, 1), d.order(0, 2), d.order(1, 0)], [None, None, None]);
+        assert_eq!((d.order(1, 2), of(&d)), (Some(play.clone()), Some(Val::Int(0))));
+        // Not a second time at once: that would pause it.
+        assert_eq!(d.order(1, 2), None);
+        d.count(&packet(96_000, 9600, 0));
+        assert_eq!((of(&d), d.order(1, 2), d.order(1, 1), d.order(1, 3)), (Some(Val::Int(2)), None, None, None));
+        // Later it can be paused, with the same message. A player that stands somewhere is paused, and can play on or be stopped.
+        d.toggled = None;
+        assert_eq!(d.order(1, 1), Some(play.clone()));
+        (d.toggled, d.played) = (None, None);
+        assert_eq!((of(&d), d.order(1, 1), d.order(1, 3), d.order(1, 2)), (Some(Val::Int(1)), None, None, Some(play)));
+        assert_eq!((d.order(1, 0), of(&d)), (Some(vec![0xf7, 0x46, 0x46, 0x13, 0, 2, 0, 0, 0]), Some(Val::Int(5))));
+        // Back at the start it is stopped, and while a recording runs nothing plays.
+        d.doing = None;
+        d.count(&packet(96_000, 0, 0));
+        assert_eq!((of(&d), d.order(1, 0)), (Some(Val::Int(0)), None));
+        d.count(&packet(96_000, 0, 4800));
+        d.toggled = None;
+        assert_eq!((of(&d), d.order(1, 2)), (Some(Val::Int(3)), None));
     }
     #[test]
     fn a_scene_is_stored_cleared_and_named() {
