@@ -23,7 +23,9 @@ const QU = {
   sendOf: (s, t) => ({ ...SQ.sendOf(s, t), pan: panOf(`${s.base}/mix/${nn(t.n)}`, t) }),
   ROUTING: [
     { title: 'To main LR', rows: switches([...CH, ...AUX, ...GRP, ...FXR], 'mix/st'), note: 'Groups that aren’t set up on the desk stay empty.' },
-    { title: 'FX returns to groups', unit: 'Group', per: FXR.length, rows: GRP.flatMap((g) => switches(FXR, `to/${nn(g.n)}`)), note: 'Groups that aren’t set up on the desk stay empty. Which inputs go to a group can only be changed on the desk.' },
+    { title: 'FX returns to groups', unit: 'Group', per: FXR.length, rows: GRP.flatMap((g) => switches(FXR, `to/${nn(g.n)}`)), note: 'Groups that aren’t set up on the desk stay empty.' },
+    { title: 'Inputs to groups', unit: 'Group', per: CH.length + AUX.length, rows: GRP.flatMap((g) => switches([...CH, ...AUX], `to/${nn(g.n)}`)), note: 'Unproven: the maker’s document for the Qu doesn’t list these, and the numbers are the SQ’s. They need “Show unproven controls” on the Connect page. If they all stay empty, the desk doesn’t answer for them.' },
   ],
+  unproven: (a) => /^\/(ch|auxin)\/\d+\/to\//.test(a),
 };
 export const tables = () => QU;

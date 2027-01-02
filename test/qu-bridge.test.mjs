@@ -13,7 +13,9 @@ const FADER = '/ch/32/mix/fader', ON = '/ch/32/mix/on', USB = '/auxin/03/mix/fad
   DCA = '/dca/8/fader', MUTES = '/config/mute/8', MTX = '/bus/12/mix/19/level', MTXOUT = '/mtx/03/mix/fader', MAIN = '/main/st/mix/fader';
 const WATCH = [FADER, ON, USB, USBON, PAN, SEND, FXON, LR, GROUP, FROMGRP, GROUPMUTE, DCA, MUTES, MTX, MTXOUT, MAIN];
 /** An aux that is a group, a group that is an aux, a pan to a mono mix, and what only an SQ has. */
-const ABSENT = ['/ch/01/mix/10/level', '/grp/01/mix/fader', '/ch/01/mix/01/pan'], NEVER = ['/ch/33/mix/on', '/fxrtn/07/mix/on', '/grp/10/mix/on', '/ch/01/to/10', '/mtx/04/mix/fader', '/main/st/mix/pan', '/ch/01/mix/04/pan'];
+const ABSENT = ['/ch/01/mix/10/level', '/grp/01/mix/fader', '/ch/01/mix/01/pan'], NEVER = ['/ch/33/mix/on', '/fxrtn/07/mix/on', '/grp/10/mix/on', '/ch/33/to/10', '/grp/09/to/10', '/mtx/04/mix/fader', '/main/st/mix/pan', '/ch/01/mix/04/pan'];
+/** Inputs to groups aren't in the maker's document: a group that is set up, and one that isn't. */
+const TOGROUP = '/auxin/02/to/10', NOGROUP = '/ch/02/to/01';
 const near = (a, b, by = 0.1) => a === b || Math.abs(a - b) < by, db = (p, a) => level.to(p.v[a]);
 
 test('OpenFOH and a Qu stay in step', { timeout: 120000 }, async (t) => {
@@ -32,7 +34,7 @@ test('OpenFOH and a Qu stay in step', { timeout: 120000 }, async (t) => {
       const m = JSON.parse(data);
       if (m.t !== undefined) p.stamp = m.t;
       if (m.status) p.status = m.status;
-      if (m.reset || m.status?.online) { p.v = {}; p.send({ get: [...WATCH, ...ABSENT, ...NEVER] }); }
+      if (m.reset || m.status?.online) { p.v = {}; p.send({ get: [...WATCH, ...ABSENT, ...NEVER, TOGROUP, NOGROUP] }); }
       if (m.v && FADER in m.v) p.log.push(m.v[FADER]);
       Object.assign(p.v, m.v);
     };
@@ -84,6 +86,19 @@ test('OpenFOH and a Qu stay in step', { timeout: 120000 }, async (t) => {
     page.send({ set: [[ON, 1]], t: page.stamp - 1500 }); page.send({ snap: ['load', 2], t: page.stamp - 1500 }); page.send({ snap: ['load', 301], t: page.stamp });
     await sleep(300);
     assert.deepEqual([desk.heard.length, desk.scenes], [before, []]);
+  });
+  await t.test('inputs to groups are read, but only sent once the user asked for unproven controls', async () => {
+    const before = desk.heard.length, asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    await until(() => pages.every((p) => p.v[TOGROUP] === 1), 'the switch');
+    assert.equal(other.v[NOGROUP], undefined);
+    page.press(TOGROUP, 0);
+    await sleep(300);
+    assert.deepEqual([desk.heard.length, desk.desk['assign ST2 Grp10']], [before, 1]);
+    await asks(true);
+    page.press(TOGROUP, 0);
+    await until(() => desk.heard.length === before + 1 && other.v[TOGROUP] === 0, 'the change');
+    assert.equal(desk.desk['assign ST2 Grp10'], 0);
+    await asks(false);
   });
   await t.test('scenes: loaded from the page or at the desk, everything is read again', async () => {
     desk.desk['mute USB'] = 0; // what the scene changes, and doesn't report

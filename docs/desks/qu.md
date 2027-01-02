@@ -47,6 +47,7 @@ i is 0–31 for inputs, 32, 34 and 36 for ST1, ST2 and USB, 48–59 for groups, 
 | Pan or balance | the level's number + 10 00. To LR, aux 1, 3, 5 and 7 to 12, and matrix 1 and 3 | `/mix/pan`, `/mix/01/pan` |
 | Assign to LR, aux, FX send, matrix | the level's number + 20 00 | `/mix/st`, `/mix/01/on` |
 | Assign of FX return r (from 0) to group g | 6B 34 + 12r + g | `/fxrtn/01/to/01` |
+| Assign of an input to group g. **Guess, unproven**: not in Q, see below | 66 74 + 12i + g | `/ch/01/to/01`, `/auxin/01/to/01` |
 
 **Not as on the SQ**
 - 32 inputs, 6 FX returns and 3 matrices. The SQ's numbers in between are never sent. Matrix 4 exists but "cannot currently be controlled via MIDI".
@@ -54,7 +55,11 @@ i is 0–31 for inputs, 32, 34 and 36 for ST1, ST2 and USB, 48–59 for groups, 
 - Mixes 1 to 6 and the matrices are stereo in pairs, with one pan for the two.
 - Groups have no mute or matrix sends of their own. The tables list those by mix number, and a group is one of the 12 mixes. That "mix 3" also mutes it while it is group 3 is a **guess**, though nothing else in the tables could. So it is on the Mix strip. The mute on a Group strip stays grey: tying it to the mix's would mute an aux whenever that mix isn't a group.
 - There is no balance for the outputs (LR, mixes, matrices).
-- There is no table for assigning inputs to groups. On the SQ it starts at 66 74, and the Qu's FX returns fit the end of that same table, so it may work anyway. Not used, because Q doesn't say so.
+- There is no table for assigning inputs to groups. This is the one **unproven** control (added 2027-01-02):
+  - On the SQ the table starts at 66 74, with 12 numbers for each of 48 inputs, and the FX returns after them. That puts the SQ's first FX return at 6B 34. Q gives 6B 34 for the Qu's first FX return too. **Confirmed** (Q 4, and the SQ's document).
+  - The numbers from 66 74 to 6B 33 are in no table of Q. The table before ends at 66 5B. So the gap is just as big as 48 rows of inputs.
+  - So OpenFOH takes 66 74 + 12i + g for the Qu's inputs, with i as in every other table (0 to 31, and 32, 34, 36 for ST1, ST2 and USB). That is a **guess** with one source, and for the three stereo inputs it is a guess on top of a guess.
+  - The switches are on the Routing page under "Inputs to groups". A change is only sent with "Show unproven controls" on. The question ("get") is sent without it when that page is opened. If the desk doesn't answer, the switches stay empty and can't be changed.
 
 **Mistakes in Q.** One audio example gives USB to LR as 40 27, but the tables and another example say 40 24. The "get" example for the LR mute has input 1's number (00 00). The linear examples for −12, −20 and −24 dB are off from the maker's own table. We follow the tables each time.
 
@@ -68,7 +73,9 @@ With firmware that doesn't know questions, that balance might creep to the right
 
 ## What this connection can't do at all
 
-Names and colours, EQ, gates, compressors, low cut, delay, preamps and 48 V, input patching, stereo links, which mixes are groups, which channels belong to a DCA or mute group, solo, meters, effect settings, matrix 4, saving or naming scenes. Left out on purpose: soft keys, the Cue List, one step up or down, MMC and MIDI fader strips, for the same reasons as on the SQ.
+Nothing written down for the Qu-5, 6 and 7 goes beyond Q. Checked again on 2027-01-02: the other notes we have are about the SQ, the CQ and the older Qu, and none of them was seen on this desk. So these stay out until the maker's own app has been watched talking to a pretend Qu:
+
+Names and colours, sends before or after the fader, EQ, gates, compressors, low cut, delay, preamps and 48 V, input patching, stereo links, which mixes are groups, which channels belong to a DCA or mute group, solo, meters, effect settings, matrix 4, saving or naming scenes. Left out on purpose: soft keys, the Cue List, one step up or down, MMC and MIDI fader strips, for the same reasons as on the SQ.
 
 ## To try first on a real desk
 
@@ -80,3 +87,4 @@ With the PA muted, and a scene saved first:
 4. A mix set up as a group: does its Mix strip mute it, and does its Group strip show its level to LR?
 5. A mono and a stereo mix: is the pan grey for the first and right for the second? What does the second mix of a stereo pair show?
 6. Load a scene at the desk, and one from here. Does everything on the page follow?
+7. Routing, "Inputs to groups", with a mix set up as a group: do the switches show anything? If yes, do they match the desk's own routing screen for an input, and for ST1, ST2 and USB? Only then turn on the unproven controls and press one.

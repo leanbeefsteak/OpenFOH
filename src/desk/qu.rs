@@ -31,8 +31,11 @@ pub fn settings() -> Vec<(String, u16)> {
             let n = (0x0c << 7) + 0x14 + i * 4 + t;
             all.extend([("level", LEVEL), ("on", ASSIGN)].map(|(what, kind)| (format!("{s}/mix/{:02}/{what}", t + 13), kind + n)));
         }
-        if s.starts_with("/fxrtn") { // the document has no such table for the inputs
-            all.extend((0..12).map(|t| (format!("{s}/to/{:02}", t + 1), ASSIGN + (0x0b << 7) + 0x34 + (i - 0x3c) * 12 + t)));
+        if group.is_none() {
+            // The document has this table for the effect returns only, from 6B 34. That is where the SQ's own table has its returns, after 48 rows
+            // of inputs from 66 74. So the rows before it are taken for the Qu's inputs: a guess, see `unproven`.
+            let row = if s.starts_with("/fxrtn") { i - 0x3c + 48 } else { i };
+            all.extend((0..12).map(|t| (format!("{s}/to/{:02}", t + 1), ASSIGN + (0x06 << 7) + 0x74 + row * 12 + t)));
         }
     }
     let main = ("/main/st".to_string(), 0);
@@ -50,4 +53,9 @@ pub fn settings() -> Vec<(String, u16)> {
         all.extend([(format!("/dca/{}/on", i + 1), DCA_MUTES + i), (format!("/dca/{}/fader", i + 1), LEVEL + (0x0f << 7) + 0x20 + i), (format!("/config/mute/{}", i + 1), MUTE_GROUPS + i)]);
     }
     all
+}
+
+/// Inputs to groups: the maker's document for the Qu has no such table. The numbers are the SQ's, which fit the gap in the Qu's tables exactly.
+pub fn unproven(addr: &str) -> bool {
+    (addr.starts_with("/ch/") || addr.starts_with("/auxin/")) && addr.contains("/to/")
 }
