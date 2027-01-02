@@ -72,7 +72,7 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | Yamaha DM3 | **45%** (50%) | Yes | Yes | On mixes and matrices; on inputs unproven | No | By input socket | By input socket | No | Yes | Yes |
 | Yamaha CL, QL | **45%** (50%) | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
 | Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
-| Allen & Heath dLive | **25%** (30%) | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
+| Allen & Heath dLive | **30%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |
 | DiGiCo SD, Quantum | **20%** (40%) | Yes | Yes | No | No | No | No | No | No | No |
 | Allen & Heath SQ+, Qu-5, 6, 7 | **20%** | No | No | No | No | No | No | No | No | Yes |
 

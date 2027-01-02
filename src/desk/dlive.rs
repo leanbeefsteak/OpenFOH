@@ -206,8 +206,9 @@ impl Desk for Dlive {
         setting(addr).is_some()
     }
     /// The maker's document has these messages. But the desk can't be asked what they are set to, so the page only shows what it sent itself.
+    /// Putting an input in a DCA or mute group is the same, but the maker's own dLive Director 2.12 takes it and reports its own changes that way, so that is checked.
     fn unproven(&self, addr: &str) -> bool {
-        matches!(setting(addr), Some((_, Member(_) | UfxKey | UfxScale)))
+        matches!(setting(addr), Some((_, UfxKey | UfxScale)))
     }
     /// {"snap": ["load", 156]}: a bank change and then a program change.
     fn order(&self, v: &Value) -> Option<Order> {
@@ -719,7 +720,7 @@ mod tests {
     fn what_cant_be_asked_for_is_unproven_and_starts_as_not_known() {
         let mut d = on(3);
         for a in ["/ch/01/grp/dca/01", "/ch/128/grp/mute/8", "/config/ufx/key", "/config/ufx/scale"] {
-            assert!(d.writable(a) && d.unproven(a) && d.read(a).is_none(), "{a}");
+            assert!(d.writable(a) && d.unproven(a) == a.starts_with("/config/") && d.read(a).is_none(), "{a}");
         }
         assert!(!d.unproven("/ch/01/mix/fader") && !d.unproven("/ch/01/to/grp/01/on") && !d.unproven("/ch/01/grp/dca"));
         // The document's key and scale: C to B is 00 to 0B, major and minor are 00 and 01. Our first entry is "not shown", and sends nothing.
@@ -737,7 +738,7 @@ mod tests {
         let _ = d.read_all();
         let told = d.decode(&hex("FE")).unwrap();
         assert_eq!(told.len(), 2 + 128 * 32);
-        assert!(told.contains(&int("/ch/01/grp/dca/01", 0)) && told.contains(&int("/ch/128/grp/dca/24", 0)) && told.contains(&int("/ch/128/grp/mute/8", 0)) && told.iter().all(|e| matches!(e, Event::Value(a, Val::Int(0)) if d.unproven(a))));
+        assert!(told.contains(&int("/ch/01/grp/dca/01", 0)) && told.contains(&int("/ch/128/grp/dca/24", 0)) && told.contains(&int("/ch/128/grp/mute/8", 0)) && told.iter().all(|e| matches!(e, Event::Value(a, Val::Int(0)) if d.read(a).is_none())));
         assert_eq!(d.decode(&hex("FE")), Some(vec![]));
         // If the desk does report one, it shows. The other four MIDI channels have no inputs.
         assert_eq!(d.decode(&hex("B2 63 01 62 40 06 41 63 01 62 40 06 1F")), Some(vec![int("/ch/02/grp/dca/02", 1), int("/ch/02/grp/mute/8", 0)]));

@@ -10,6 +10,7 @@ Each fact is **confirmed** (in a document of the maker), **FW** (we read it in t
 |---|---|---|
 | **D** | Allen & Heath, dLive MIDI Over TCP/IP Protocol, firmware V2.0, 9 pages, from a saved PDF | In full, every table on the page itself. All numbers here come from it |
 | **D19** | The same for firmware V1.9 | Compared with D in its text only |
+| **DD** | dLive Director 2.12, the maker's own program for Windows, run without a desk on 2027-01-02. It then acts as a DM64 with an S3000 and opens the MIDI port 51325, so OpenFOH can connect to it like to a desk. It also opens ports 51321 and 51328 | What it shows after a message from OpenFOH, and what it sends when something is changed in it |
 | **A** | Allen & Heath, Avantis TCP/IP Protocol, a sister desk with nearly the same messages | Only the parts on names and on how many strips it has |
 | **FW** | MixRack firmware 2.12: our own reading, on 2026-12-30, of the texts and tables inside the maker's published firmware. Only facts are written down here, and no firmware or code. A setting that is in there can still be refused by a real desk | Only what is marked with it |
 
@@ -59,14 +60,14 @@ All numbers are hexadecimal. The desk leaves out a message type that is the same
 | Preamp pad | `S N 09 MP v F7` | `S N 07 MP F7`, answer `08` | `/headamp/000/pad` |
 | Preamp 48 V | `S N 0C MP v F7` | `S N 0A MP F7`, answer `0B` | `/headamp/000/phantom` |
 | Scene 1 to 500 | `BN 00 bank`, `CN SS` | – | |
-| Input in a DCA, **unproven** | `BC 63 CH`, `BC 62 40`, `BC 06 DB`: 40 to 57 puts it in DCA 1 to 24, 00 to 17 takes it out | – | `/ch/01/grp/dca/01` |
-| Input in a mute group, **unproven** | the same: 58 to 5F puts it in mute group 1 to 8, 18 to 1F takes it out | – | `/ch/01/grp/mute/1` |
+| Input in a DCA (checked with DD) | `BC 63 CH`, `BC 62 40`, `BC 06 DB`: 40 to 57 puts it in DCA 1 to 24, 00 to 17 takes it out | – | `/ch/01/grp/dca/01` |
+| Input in a mute group (checked with DD) | the same: 58 to 5F puts it in mute group 1 to 8, 18 to 1F takes it out | – | `/ch/01/grp/mute/1` |
 | Key of all UFX units, **unproven** | `BN 0C Key`, 00 to 0B is C to B | – | `/config/ufx/key` |
 | Scale of all UFX units, **unproven** | `BN 0D Scale`, 00 major, 01 minor | – | `/config/ufx/scale` |
 
 Strips, as C counted from N and the first CH: inputs 0, 00. Groups 1, auxes 2, matrices 3, each mono from 00 and stereo from 40. On 4: mono FX sends 00, stereo FX sends 10, FX returns 20, mains 30, DCAs 36, mute groups 4E, stereo UFX sends 56 (`ufxsend`), stereo UFX returns 5E (`ufxrtn`). Our `sgrp`, `sbus`, `smtx` and `sfxsend` are the stereo ones.
 
-The four **unproven** rows are messages of D, and the two for DCAs and mute groups are the same in A. But D has no question for them, so the page can't show what the desk has. They are only sent after "Show unproven controls" was switched on. See "Set, but never shown" below.
+The two **unproven** rows are messages of D that can't be asked for, so they are only sent after "Show unproven controls" was switched on. The two rows for DCAs and mute groups can't be asked for either, but DD takes them and lights the DCA or mute group on its Routing page, and a change made in DD comes back in the same form (`BB 63 00 62 40 06 44` for input 1 into DCA 5) and shows on the page. See "Set, but never shown" below.
 
 Not clear in D, so **guesses**:
 
@@ -84,13 +85,15 @@ Not clear in D, so **guesses**:
 
 ## Values
 
-- **Levels**: 0 is off and 1 to 127 are half a dB apart, with 0 dB at 107. That is every row of the maker's table (+10 to −45 dB) exactly. For +5 dB its hexadecimal column says 74, but the decimal one (117) and the formula agree with us. Below −45 dB there are no rows, and we carry on in half dB steps down to −53 dB (**guess**).
+Checked with DD on 2027-01-02, through OpenFOH: names, colours, mutes, fader levels of inputs, groups, auxes, mains and DCAs, send levels, mute group masters, low cut, EQ, preamp gain, pad and 48 V were all taken and read back. Only channel N (12, DD's default) answered for input 128, as the probe expects.
+
+- **Levels**: 0 is off and 1 to 127 are half a dB apart, with 0 dB at 107. That is every row of the maker's table (+10 to −45 dB) exactly. For +5 dB its hexadecimal column says 74, but the decimal one (117) and the formula agree with us. Below −45 dB there are no rows, and we carry on in half dB steps down to −53 dB. DD shows steps 1, 2, 9, 17 and 47 as −53.5, −53.0, −49.5, −45.4 and −30.3 dB: half dB steps as we guessed, but up to half a dB lower than the table's formula down there.
 - **Mutes**: 7F is muted and 3F is not. For strips and DCAs our address counts the other way round (1 is on, 0 is muted). For a mute group 1 is muting.
 - The desk only keeps the nearest step. If it reads back the step that we sent, the page keeps the exact position, so a held fader doesn't twitch and very slow moves add up. A fader left below −53 dB on the page is therefore fully off on the desk.
-- **Preamp gain**: 5 to 60 dB in 127 steps. The table rounds sometimes up and sometimes down, so the page can differ from it by up to 0.4 dB.
+- **Preamp gain**: 5 to 60 dB in 127 steps (DD shows steps 0, 32, 64 and 96 as 5, 19, 33 and 47 dB). The table rounds sometimes up and sometimes down, so the page can differ from it by up to 0.4 dB.
 - **EQ gain**: −15 to +15 dB is 0 to 126. For +15 dB the table says 126 and 7F. We send 126 and read both as +15.
 - **EQ frequency**: 20 Hz to 20 kHz in 127 equal steps of an octave scale. The formula rounds down. We send the nearest step.
-- **Low cut frequency**: 20 Hz to 2 kHz in 127 equal steps of an octave scale. **Our correction of D, not yet compared with a real desk.** As printed, D's formula would end at 10 kHz. But the number it divides by, 41314, is exactly what its own first half gives for 2 kHz, and 10699 is what it gives for 20 Hz. In the EQ's formula the same number is the difference of the two ends. So the low cut's should be 41314 − 10699. That the filter ends at 2 kHz is also what two other programs for the dLive say ([bitfocus/companion-module-allenheath-dlive](https://github.com/bitfocus/companion-module-allenheath-dlive), MIT, and [togrupe/dlive-midi-tools](https://github.com/togrupe/dlive-midi-tools), MIT), second hand. If we are wrong, the frequencies in the middle are shown too low: what we call 200 Hz would be about 450 Hz. The control sits in the right place either way. Each input also has a high cut, as a filter of its own (FW), for which D has no message.
+- **Low cut frequency**: 20 Hz to 2 kHz in 127 equal steps of an octave scale. **Our correction of D, confirmed with DD**: steps 0, 1, 32, 64 and 96 show 20.0, 20.7, 63.8, 204 and 650 Hz there. As printed, D's formula would end at 10 kHz. But the number it divides by, 41314, is exactly what its own first half gives for 2 kHz, and 10699 is what it gives for 20 Hz. In the EQ's formula the same number is the difference of the two ends. So the low cut's should be 41314 − 10699. That the filter ends at 2 kHz is also what two other programs for the dLive say ([bitfocus/companion-module-allenheath-dlive](https://github.com/bitfocus/companion-module-allenheath-dlive), MIT, and [togrupe/dlive-midi-tools](https://github.com/togrupe/dlive-midi-tools), MIT), second hand. If we are wrong, the frequencies in the middle are shown too low: what we call 200 Hz would be about 450 Hz. The control sits in the right place either way. Each input also has a high cut, as a filter of its own (FW), for which D has no message.
 - **EQ width**: 25 steps from 1.5 to 1/9, taken as octaves (**guess** on the unit).
 - **EQ types**: band 1 bell, low shelf, high pass (0, 1, 4). Band 4 bell, high shelf, low pass (0, 2, 3). Bands 2 and 3 have none. The document counts bands from 0.
 - **Colours**: off, red, green, yellow, blue, purple, light blue, white, in the same order as on the page.
@@ -107,9 +110,9 @@ D gives the messages and doesn't say which combinations exist, so these are the 
 
 ## Set, but never shown
 
-D can put an input in a DCA or mute group, and set the key and scale of the UFX units. It can't ask for any of them. So these are **unproven** controls, on pages of their own under Routing.
+D can put an input in a DCA or mute group, and set the key and scale of the UFX units. It can't ask for any of them. The key and scale are **unproven** controls; the DCAs and mute groups are checked with DD. Both are on pages of their own under Routing.
 
-- **DCAs and mute groups**: a switch for each input and each of the 24 DCAs and 8 mute groups. Every switch starts as off, and only shows what was sent from OpenFOH since it connected or since the last scene. It is not what the desk has. To take a channel out that was put in at the desk, switch it on and then off.
+- **DCAs and mute groups**: a switch for each input and each of the 24 DCAs and 8 mute groups. Every switch starts as off, and only shows what was sent from OpenFOH or changed at the desk since it connected or since the last scene. It is not what the desk has. To take a channel out that was put in at the desk, switch it on and then off.
 - After a scene, and after connecting again, all these switches are off again, because the scene may have changed them.
 - **UFX key and scale**: a list each, which starts at "Not shown". Picking an entry sends it, and the list goes back to "Not shown". The key and scale of a single UFX unit are something else, and are not offered: they use a MIDI channel and controller numbers that the user chooses on the desk.
 

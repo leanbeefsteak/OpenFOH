@@ -26,8 +26,9 @@ const preamp = (i) => { const at = `/headamp/${String(i - 1).padStart(3, '0')}`;
   [`${at}/phantom`, '48 V phantom', toggle(), { danger: true, confirmOn: `Turn on 48 V phantom power for socket ${socket(i)}? Mute its channel first to avoid a loud pop.` }]]; };
 const sockets = (title, first, last) => ({ title, names: range(last - first + 1, (i) => socket(first + i - 1)), per: 3, note: 'These are input sockets, whichever channel plays them. The desk doesn’t tell which.', rows: range(last - first + 1, (i) => preamp(first + i - 1)).flat() });
 
-// The maker's document can set these and has no question for them. So they are unproven, and each page only shows what was sent from it.
-const MEMBER_NOTE = 'Unproven: the desk doesn’t tell which DCAs and mute groups a channel is in. Every switch starts as off and only shows what was sent from here. To take a channel out that was put in at the desk, switch it on and then off.';
+// The maker's document can set these and has no question for them, so each page only shows what was sent from it or changed at the desk since.
+// The key and scale are unproven. The DCAs and mute groups were checked with the maker's dLive Director 2.12.
+const MEMBER_NOTE = 'The desk can’t be asked which DCAs and mute groups a channel is in. Every switch starts as off and only shows what was changed since, from here or at the desk. To take a channel out that was put in at the desk, switch it on and then off.';
 const members = per(CH, 32).map(([title, list]) => ({ title: `${title} in DCAs and mute groups`, names: list.map((s) => s.short), per: DCA.length + 8, note: MEMBER_NOTE,
   rows: list.flatMap((s) => [...DCA.map((d) => [`${s.base}/grp/dca/${nn(d.n)}`, d.short, toggle()]), ...range(8, (i) => [`${s.base}/grp/mute/${i}`, `Mute group ${i}`, toggle()])]) }));
 const UFXKEY = { title: 'UFX key and scale', note: 'Unproven: the desk doesn’t tell its key and scale. Each one goes back to “Not shown” once it is sent.', rows: [
@@ -51,7 +52,7 @@ const DLIVE = {
     ...per(CH, 32).map(([title, list]) => ({ title: `${title} to groups`, names: list.map((s) => s.short), per: GRP.length, note: 'Groups that aren’t set up on the desk stay empty.', rows: list.flatMap((s) => GRP.map((g) => [`${s.base}/to${g.base}/on`, g.short, toggle()])) })),
     ...members, UFXKEY,
   ],
-  unproven: (a) => /\/grp\/(dca|mute)\/|^\/config\/ufx\//.test(a),
+  unproven: (a) => /^\/config\/ufx\//.test(a),
   /** Inputs down, everything after them at 0 dB, all of it going to the mains and to no group. */
   start(a) {
     const band = /\/eq\/(\d)\/(\w+)$/.exec(a), last = a.split('/').at(-1);

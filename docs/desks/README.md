@@ -14,7 +14,7 @@ Every file lists its sources and says how sure each fact is: **confirmed** (the 
 | Allen & Heath Qu-5, 6, 7 | [qu.md](qu.md) | MIDI over TCP | **20%** | [fake-qu](../../test/fake-qu.mjs) | 20% |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | [quold.md](quold.md) | MIDI over TCP, and the undocumented connection of Qu-Pad | **80%** | [fake-quold](../../test/fake-quold.mjs), [fake-quoldside](../../test/fake-quoldside.mjs) | 40% |
 | Allen & Heath CQ | [cq.md](cq.md) | MIDI over TCP, and the undocumented connection of CQ-MixPad | **80%** (85%) | [fake-cq](../../test/fake-cq.mjs), [fake-cqside](../../test/fake-cqside.mjs) | 35% |
-| Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | **25%** (30%) | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
+| Allen & Heath dLive | [dlive.md](dlive.md) | MIDI over TCP | **30%** | [fake-dlive](../../test/fake-dlive.mjs) | 25% |
 | Behringer WING | [wing.md](wing.md) | OSC | **95%** | [fake-wing](../../test/fake-wing.mjs) | 45% |
 | DiGiCo SD, Quantum | [digico.md](digico.md) | OSC | **20%** (40%) | [fake-digico](../../test/fake-digico.mjs) | 10% |
 | Yamaha DM, CL, QL, TF | [yamaha.md](yamaha.md) | Lines of text over TCP | **DM5, DM7 50%, DM3 45% (50%), CL, QL 45% (50%), TF 30%** | [fake-yamaha](../../test/fake-yamaha.mjs) | 50% |
