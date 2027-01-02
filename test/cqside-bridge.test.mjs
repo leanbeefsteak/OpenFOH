@@ -157,6 +157,15 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     page.send({ get: ['/bus/01/fba/on', '/bus/01/geq/on', '/bus/01/eq/mode', '/bus/02/config/point', '/ch/03/config/source'] });
     await until(() => other.v['/bus/01/eq/mode'] === 1 && other.v['/bus/02/config/point'] === 1 && other.v['/ch/03/config/source'] === 2 && near(other.v['/bus/01/geq/12'], 0.75), 'the other page');
   });
+  await t.test('what the headphones get goes as two messages, one for each socket, and shows on the other page', async () => {
+    side.heard.length = 0;
+    page.press('/config/phones/a', 3); page.press('/config/phones/b', 8); page.press('/config/phones/b', 0); page.press('/config/phones/b', 9);
+    await until(() => side.heard.length >= 4, 'the four');
+    await sleep(300);
+    assert.deepEqual([side.heard, side.wrong], [[[0x10, 'phones', 0x32, 7], [0x11, 'phones', 0x32, 7], [0x12, 'phones', 0x39, 0x0b], [0x13, 'phones', 0x39, 0x0c]], []]);
+    page.send({ get: ['/config/phones/a', '/config/phones/b'] });
+    await until(() => other.v['/config/phones/a'] === 3 && other.v['/config/phones/b'] === 8, 'the other page');
+  });
   await t.test('a link goes as the whole byte with the other pairs as they are, and then everything is read again', async () => {
     side.heard.length = 0;
     const asked = side.asked;

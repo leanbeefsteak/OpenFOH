@@ -68,7 +68,8 @@ const CQ = {
   linkOf: (s) => (input(s) || s.type === 'bus' ? `/config/${s.type}link/${s.n - 1 + (s.n % 2)}-${s.n + (s.n % 2)}` : undefined),
   linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
   /** The maker's app sends the same message, and draws the switch from the place that OpenFOH reads. */
-  checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/(follow|on)$|^\/config\/(ch|bus)link\/|\/(eq\/(on|mode)|geq\/\w+|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/(color|source|point)|delay\/time|fba\/on)$/.test(a),
+  checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/(follow|on)$|^\/config\/(ch|bus)link\/|\/(eq\/(on|mode)|geq\/\w+|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/(color|source|point)|delay\/time|fba\/on)$|^\/config\/phones\//.test(a),
+  MONITOR: ['a', 'b'].map((x) => [`/config/phones/${x}`, `Headphones ${x.toUpperCase()}`, pick('–', 'Out 1', 'Out 2', 'Out 3', 'Out 4', 'Out 5', 'Out 6', 'LR', 'Listen')]),
   inputOf: (s) => (input(s) ? { source: [['config/source', 'Source', pick('–', 'Preamp', 'SD card or USB')]], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')], ['preamp/autogain', 'Auto gain', toggle()]] } : undefined),
   ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => ([-1, s.n, -2][from] ?? -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
   sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (['–', `Ip ${s.n}`, 'SD/USB'][get('config/source')] ?? '–'),
@@ -89,6 +90,7 @@ const CQ = {
     if (at !== undefined) return at;
     if (kind === 'fx') return part === 'type' ? [9, 10, 2, 4][id - 1] : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
     if (/link$/.test(id)) return 0;
+    if (id === 'phones') return 7;
     if (part === 'automix' || id === 'automix') return x === 'weight' ? 0.5 : +(part === 'on');
     if (part === 'fba' || x === 'mode') return 0;
     if (part === 'geq') return x === 'on' ? 0 : 0.5;

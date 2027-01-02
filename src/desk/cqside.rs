@@ -215,6 +215,8 @@ enum What {
     Groups(u8, u8, usize),
     /// Where an input comes from: 1 is its preamp, 2 the SD card or USB, and 0 what we don't know. The input from 0, and where it is.
     Source(u8, usize),
+    /// What a pair of headphones gets: 0 is A and 1 is B.
+    Phones(u8),
     /// The pair that a strip is linked in, or 0: the byte, its bit, and our number of the pair.
     Linked(usize, u8, i32),
     /// Whether a pair is linked, by the X32's name for it: the same byte and bit. The desk takes the whole byte, so `Side::out` fills in the other pairs.
@@ -314,6 +316,8 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
     }
     all.insert("/config/automix/follow".into(), What::Follow);
     all.insert("/config/automix/on".into(), What::AutomixIn);
+    all.insert("/config/phones/a".into(), What::Phones(0));
+    all.insert("/config/phones/b".into(), What::Phones(1));
     all.insert(LIBRARY_AT.into(), What::Library);
     all.insert(format!("{LIBRARY_AT}/ask"), What::Ask);
     all.extend((1..=SCENE_COUNT).map(|i| (super::sqside::scene(i), What::Scene)));
@@ -380,11 +384,24 @@ pub fn write(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
         (Some(What::Analyser), _, Val::Int(strip)) => shown(*strip).map_or(vec![], |strip| vec![short(0x2f, 0x0f, 0, strip, 1)]),
         // The input is there twice: CQ-MixPad has it again where a socket could go. 0x17 says that it is an input's source.
         (Some(What::Source(input, _)), _, Val::Int(kind @ 1..=2)) => vec![vec![0xf7, 9, 9, 0x0d, *input, *kind as u8, *input, 0x17]],
+        // One message for each of the two sockets. 0x13 says that it is what a socket of the headphones gets.
+        (Some(What::Phones(pair)), _, Val::Int(i @ 1..=8)) => {
+            let (source, sides) = PHONES[*i as usize - 1];
+            sides.iter().zip(0x10 + 2 * pair..).map(|(side, socket)| vec![0xf7, 9, 9, 0x0d, source, *side, socket, 0x13]).collect()
+        }
         (Some(What::Graphic(strip)), _, Val::Int(on @ 0..=1)) => vec![short(0x04, 0x0c, *strip, 1, 1 - *on as u16)],
         // Not yet the desk's message: `Side::out` makes the whole byte of it.
         (Some(What::Link(at, bit)), _, Val::Int(on @ 0..=1)) => vec![vec![0xf7, 1, 1, link_number(*at), *bit, *on as u8, 0xff, 0xff]],
         _ => vec![],
     }
+}
+/// What headphones can get, in the order of CQ-MixPad's list: outputs 1 to 6, LR and what is being listened to. The source's number, and which side of it goes left and right.
+const PHONES: [(u8, [u8; 2]); 8] = [(0x30, [7, 7]), (0x31, [7, 7]), (0x32, [7, 7]), (0x33, [7, 7]), (0x34, [7, 7]), (0x35, [7, 7]), (0x38, [7, 8]), (0x39, [0x0b, 0x0c])];
+/// Where the state has what the headphones' four sockets get: 4 bytes each, the source and then the side.
+const PHONES_AT: usize = 38_392;
+/// The place in CQ-MixPad's list, from 1, of what a left socket gets. 0 is something that the list doesn't have.
+fn phones(source: u8, side: u8) -> i32 {
+    PHONES.iter().position(|(s, sides)| (*s, sides[0]) == (source, side)).map_or(0, |i| i as i32 + 1)
 }
 /// The number of the message that links inputs, or outputs: by where the state has them.
 fn link_number(at: usize) -> u8 {
@@ -541,6 +558,7 @@ fn told(p: &[u8]) -> Option<Said> {
         [_, 0x2a, 0x12, on @ 0..2, 0, 0, 0] => Said::Value("/config/automix/follow".into(), Val::Int((*on).into())),
         [_, 0x20, 0x0c, slot @ 0..4, control, low, high] => Said::Effect(*slot, *control, u16::from_le_bytes([*low, *high])),
         [_, 0x2f, 0x0f, 0, strip, 1, 0] => Said::Value(ANALYSER.into(), Val::Int(shown(i32::from(*strip))?.into())),
+        [_, 0x09, 0x0d, source, side, socket @ (0x10 | 0x12), 0x13] => Said::Value(format!("/config/phones/{}", if *socket == 0x10 { 'a' } else { 'b' }), Val::Int(phones(*source, *side))),
         [_, 0x09, 0x0d, _, kind @ 1..=2, input @ 0..16, 0x17] => Said::Value(format!("/ch/{:02}/config/source", input + 1), Val::Int((*kind).into())),
         [_, 0x04, 0x0c, strip, 1, peq @ 0..2, 0] => Said::Value(ALL.iter().find(|(_, what)| matches!(what, What::Graphic(s) if s == strip))?.0.clone(), Val::Int((1 - *peq).into())),
         // The whole byte: every pair that it has.
@@ -575,6 +593,10 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
             What::Name(strip) => Val::Text(text(&p[RECORDS + usize::from(*strip) * RECORD..][..NAME])),
             What::Groups(.., at) => Val::Int((p[*at] & 15).into()),
             What::Source(_, at) => Val::Int(if p[*at] <= 2 { p[*at].into() } else { 0 }),
+            What::Phones(pair) => {
+                let at = PHONES_AT + 8 * usize::from(*pair);
+                Val::Int(if *p.get(at + 1)? == 0 { phones(p[at], p[at + 2]) } else { 0 })
+            }
             What::Linked(..) | What::Link(..) => linked(what, |at| p.get(at).copied())?,
             What::Graphic(strip) => Val::Int((*p.get(STACK + 248 * usize::from(*strip - 0x28) + 244)? == 1).into()),
             What::Taps(_) => Val::Int(0),
@@ -850,8 +872,12 @@ mod tests {
             assert_eq!(one(name), value("/bus/02/config/name", Val::Text("Bass".into())));
         }
         assert_eq!(one("F7 0A 0A 0F 00 00 00 00"), Some(Said::Odd("/ch/01/preamp/trim".into()))); // out of range
-        // MIDI's own, a strip that isn't there, the headphones' source, and the recorder
-        for nothing in ["F7 06 06 0E 02 10 00 80", "F7 06 06 0C 02 00 01 00", "F7 0D 0D 0C 10 00 01 00", "F7 09 09 0D 32 07 10 13", "F7 12 12 0D 05 00 00 00", "7F 07 03 00 00 00 11 12 1C"] {
+        // The headphones, as CQ-MixPad sent them: output 3 for A, LR and what is listened to for B, and back from the desk
+        assert_eq!((send("/config/phones/a", Val::Int(3)), send("/config/phones/b", Val::Int(7)), send("/config/phones/b", Val::Int(8))), (hex("F7 09 09 0D 32 07 10 13 F7 09 09 0D 32 07 11 13"), hex("F7 09 09 0D 38 07 12 13 F7 09 09 0D 38 08 13 13"), hex("F7 09 09 0D 39 0B 12 13 F7 09 09 0D 39 0C 13 13")));
+        assert!(send("/config/phones/a", Val::Int(0)).is_empty() && send("/config/phones/a", Val::Int(9)).is_empty());
+        assert_eq!((one("F7 09 09 0D 39 0B 12 13"), one("F7 09 09 0D 40 07 10 13")), (value("/config/phones/b", Val::Int(8)), value("/config/phones/a", Val::Int(0))));
+        // MIDI's own, a strip that isn't there, a right socket of the headphones, and the recorder
+        for nothing in ["F7 06 06 0E 02 10 00 80", "F7 06 06 0C 02 00 01 00", "F7 0D 0D 0C 10 00 01 00", "F7 09 09 0D 32 07 11 13", "F7 12 12 0D 05 00 00 00", "7F 07 03 00 00 00 11 12 1C"] {
             assert_eq!(one(nothing), None, "{nothing}");
         }
         // Two with 8 bytes after F7, a stray zero, and one more: in every cut

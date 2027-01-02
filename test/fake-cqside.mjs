@@ -83,6 +83,8 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
     if (part === 0x0a && setting === 0x0c) { if (sub !== 1 || strip > 15) return bad(); state.writeUInt16LE(v, 31248 + 4 * strip); return me.heard.push([strip, 'gain', v]); }
     if (part === 0x0a && setting === 0x0d) { if (sub !== 1 || strip > 15 || v > 1) return bad(); state[31250 + 4 * strip] = v; return me.heard.push([strip, 'phantom', v]); }
     // An input's source: a socket that doesn't count here, 1 for the preamp or 2 for SD card and USB, the input, and 0x17.
+    // What a socket of the headphones gets: the source, its side, the socket from 0x10, and 0x13.
+    if (part === 0x09 && setting === 0x0d && high === 0x13) { if (low < 0x10 || low > 0x13) return bad(); state.writeUInt32LE(strip + sub * 65536, 38392 + 4 * (low - 0x10)); return me.heard.push([low, 'phones', strip, sub]); }
     if (part === 0x09 && setting === 0x0d) { if (high !== 0x17 || low > 15 || ![1, 2].includes(sub)) return bad(); state[STRIP(low) + 26] = sub; return me.heard.push([low, 'source', sub]); }
     // Which pairs are linked: the whole byte, for the inputs or for the outputs.
     if (part === 0x01 && [0x0d, 0x0e].includes(setting)) { if (sub || v) return bad(); state[setting === 0x0d ? 68 : 76] = strip; return me.heard.push([0, setting === 0x0d ? 'input links' : 'output links', strip]); }
