@@ -59,8 +59,14 @@ All numbers are hexadecimal. The desk leaves out a message type that is the same
 | Preamp pad | `S N 09 MP v F7` | `S N 07 MP F7`, answer `08` | `/headamp/000/pad` |
 | Preamp 48 V | `S N 0C MP v F7` | `S N 0A MP F7`, answer `0B` | `/headamp/000/phantom` |
 | Scene 1 to 500 | `BN 00 bank`, `CN SS` | – | |
+| Input in a DCA, **unproven** | `BC 63 CH`, `BC 62 40`, `BC 06 DB`: 40 to 57 puts it in DCA 1 to 24, 00 to 17 takes it out | – | `/ch/01/grp/dca/01` |
+| Input in a mute group, **unproven** | the same: 58 to 5F puts it in mute group 1 to 8, 18 to 1F takes it out | – | `/ch/01/grp/mute/1` |
+| Key of all UFX units, **unproven** | `BN 0C Key`, 00 to 0B is C to B | – | `/config/ufx/key` |
+| Scale of all UFX units, **unproven** | `BN 0D Scale`, 00 major, 01 minor | – | `/config/ufx/scale` |
 
 Strips, as C counted from N and the first CH: inputs 0, 00. Groups 1, auxes 2, matrices 3, each mono from 00 and stereo from 40. On 4: mono FX sends 00, stereo FX sends 10, FX returns 20, mains 30, DCAs 36, mute groups 4E, stereo UFX sends 56 (`ufxsend`), stereo UFX returns 5E (`ufxrtn`). Our `sgrp`, `sbus`, `smtx` and `sfxsend` are the stereo ones.
+
+The four **unproven** rows are messages of D, and the two for DCAs and mute groups are the same in A. But D has no question for them, so the page can't show what the desk has. They are only sent after "Show unproven controls" was switched on. See "Set, but never shown" below.
 
 Not clear in D, so **guesses**:
 
@@ -73,6 +79,8 @@ Not clear in D, so **guesses**:
 - Whether a mute group or DCA changes the mutes of its channels. They are read again after one.
 - That 1.5 seconds is enough for a scene to settle before everything is read again.
 - Whether the desk ignores a scene number that is empty.
+- Whether the desk reports a channel that goes in or out of a DCA or mute group. If it does, in the form of the message above, the page shows it.
+- That only inputs can be put in a DCA or mute group with this message. D says "channel" and no more. We only offer it for inputs.
 
 ## Values
 
@@ -97,6 +105,14 @@ D gives the messages and doesn't say which combinations exist, so these are the 
 - EQ on inputs, groups, auxes, matrices and mains, low cut and the main mix switch on inputs. D's messages would allow more strips.
 - UFX sends and returns have a fader, a mute, a name and a colour. D gives those for every strip in its list, and these two are in it. That they can be sent to or from isn't in D, so no sends.
 
+## Set, but never shown
+
+D can put an input in a DCA or mute group, and set the key and scale of the UFX units. It can't ask for any of them. So these are **unproven** controls, on pages of their own under Routing.
+
+- **DCAs and mute groups**: a switch for each input and each of the 24 DCAs and 8 mute groups. Every switch starts as off, and only shows what was sent from OpenFOH since it connected or since the last scene. It is not what the desk has. To take a channel out that was put in at the desk, switch it on and then off.
+- After a scene, and after connecting again, all these switches are off again, because the scene may have changed them.
+- **UFX key and scale**: a list each, which starts at "Not shown". Picking an entry sends it, and the list goes back to "Not shown". The key and scale of a single UFX unit are something else, and are not offered: they use a MIDI channel and controller numbers that the user chooses on the desk.
+
 ## Preamps
 
 They are numbered by socket, and the desk doesn't tell which channel plays which socket. So they are on pages of their own under Routing, by socket, and never on a channel. 48 V asks first.
@@ -120,8 +136,8 @@ The desk's own MIDI strips can send anything. As the maker sets them up they use
 
 | What | Why |
 |---|---|
-| Which channels are in a DCA or mute group | Can be set but not asked for, so the page couldn't show it |
-| UFX key, scale and units | Can only be set, not asked for |
+| The settings of one UFX unit | Sent on a MIDI channel and with controller numbers that are chosen on the desk, and the desk doesn't tell them |
+| Other strips than inputs in a DCA or mute group | D doesn't say which strips the message is for |
 | Cues, Go, Next, Previous | Only at the surface's own port |
 | MIDI transport | For recording software |
 | Buses beyond the numbers above | No room |
@@ -129,6 +145,8 @@ The desk's own MIDI strips can send anything. As the maker sets them up they use
 ## What this connection can't do at all
 
 An EQ on/off switch, pan, polarity, gates, compressors, delay, input patching, solo, meters, effect settings, saving or naming scenes. Whether an EQ is switched on isn't told either, so the page has no switch for it and always draws the curve.
+
+The maker's own programs talk to the desk in another way than D, with messages of their own (FW). Gates, compressors, delay, both filters and the rest can all be set that way. How those messages are packed is only half known: the start and end marks and a length are read, the rest isn't, and nothing of it was ever seen on a network. So OpenFOH sends none of it. The level meters come over a second connection (UDP), and where each meter sits in it is not known either.
 
 ## To try first on a real desk
 
@@ -139,3 +157,5 @@ With the speakers off:
 3. Which strips fill in for buses that aren't set up?
 4. Compare a send, the low cut's frequency, a width and a preamp gain.
 5. Turn on a mute group and a DCA mute, and recall a scene.
+6. Switch on "Show unproven controls". Put input 1 in DCA 1 and in mute group 1 from the page, and take it out again. Does the desk follow? Then do it at the desk: does the page follow? (That would mean the desk reports it.)
+7. Send a UFX key and a scale from the page and look at a UFX unit on the desk.

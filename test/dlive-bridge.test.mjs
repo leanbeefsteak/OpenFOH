@@ -83,6 +83,25 @@ test('OpenFOH and a dLive stay in step', { timeout: 120000 }, async (t) => {
     await until(() => pages.every((p) => p.v['/ch/02/config/color'] === 4 && p.v[NAME] === 'ABC l'), 'what the desk took');
     assert.deepEqual(desk.strange, []);
   });
+  await t.test('DCAs, mute groups and the UFX key are only sent with the unproven switch, and the key goes back to “Not shown”', async () => {
+    const DCA3 = '/ch/01/grp/dca/03', GROUP8 = '/ch/128/grp/mute/8', KEY = '/config/ufx/key', before = desk.heard.length;
+    const asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    page.send({ get: [DCA3, GROUP8, KEY] });
+    await until(() => [DCA3, GROUP8, KEY].every((a) => page.v[a] === 0) && page.status.unproven === false, 'they start as off and not shown');
+    page.press(DCA3, 1); page.press(KEY, 3);
+    await sleep(400);
+    assert.equal(desk.heard.length, before);
+    await asks(true);
+    page.press(DCA3, 1); page.press(GROUP8, 1); page.press(KEY, 3);
+    await until(() => desk.heard.length === before + 3, 'the three');
+    assert.deepEqual(desk.heard.slice(before), [['member: Input 1 > DCA 3', 1], ['member: Input 128 > Mute Group 8', 1], ['UFX key', 2]]);
+    await until(() => page.v[KEY] === 0, 'the key is “Not shown” again');
+    page.press(DCA3, 0);
+    await until(() => desk.heard.length === before + 4, 'taking it out');
+    assert.deepEqual(desk.heard.at(-1), ['member: Input 1 > DCA 3', 0]);
+    await asks(false);
+    assert.deepEqual(desk.strange, []);
+  });
   await t.test('what isn’t set up stays empty, and nothing else can be written', async () => {
     const before = desk.heard.length;
     for (const a of ABSENT) page.press(a, 1);

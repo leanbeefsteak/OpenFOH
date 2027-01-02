@@ -47,6 +47,10 @@ const PREAMP: u8 = 0x19;
 const EQ: u8 = 0x1a;
 const HPF: u8 = 0x30;
 const HPF_ON: u8 = 0x31;
+/// Which DCAs and mute groups an input is in. One parameter for all of them: the value says which one, and whether it goes in or out.
+const MEMBER: u8 = 0x40;
+const DCAS: u8 = 24;
+const GROUPS: u8 = 8;
 /// The types of the first and the last band as the page counts them, by the desk's numbers. The two in the middle are always bells.
 const LOW: [u8; 3] = [0, 1, 4];
 const HIGH: [u8; 3] = [0, 2, 3];
@@ -73,6 +77,11 @@ enum What {
     Gain,
     Pad,
     Phantom,
+    /// In a DCA (0 to 23) or a mute group (24 to 31). Can be set and not asked for.
+    Member(u8),
+    /// The key and scale that all UFX units share. Can be set and not asked for: 0 is "not shown" and sends nothing.
+    UfxKey,
+    UfxScale,
 }
 use What::*;
 
@@ -93,6 +102,9 @@ pub struct Dlive {
     knocked: Cell<Option<Instant>>,
     /// What we last sent. The desk only keeps the nearest step, and reading that back would move a fader that someone is holding.
     sent: RefCell<HashMap<String, f32>>,
+    /// What can't be asked for has to be told to the page as "not known": all of it once everything was forgotten, and the UFX key and scale after one was sent.
+    forgot: Cell<bool>,
+    keyed: Cell<bool>,
 }
 
 impl Desk for Dlive {
@@ -113,6 +125,7 @@ impl Desk for Dlive {
     fn read_all(&self) -> Vec<Vec<u8>> {
         let Some(base) = self.base else { return vec![] };
         self.knocked.set(Some(Instant::now()));
+        self.forgot.set(true);
         OPTIONAL.iter().filter(|id| !self.there.contains(id)).map(|&id| knock(base, id)).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
@@ -121,7 +134,7 @@ impl Desk for Dlive {
         if !exists(id) || matches!(what, SendLevel(to) | SendOn(to) if !exists(to)) {
             return None;
         }
-        Some(question(base, id, what))
+        Some(question(base, id, what)).filter(|q| !q.is_empty())
     }
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
         let (Some(base), Some((id, what))) = (self.base, setting(addr)) else { return vec![] };
@@ -137,6 +150,11 @@ impl Desk for Dlive {
         vec![match what {
             Mute | MuteGroup => vec![0x90 | c, n, b, 0x90 | c, n, 0],
             Nrpn(p) => vec![0xb0 | c, 0x63, n, 0xb0 | c, 0x62, p, 0xb0 | c, 0x06, b],
+            Member(_) => vec![0xb0 | c, 0x63, n, 0xb0 | c, 0x62, MEMBER, 0xb0 | c, 0x06, b],
+            UfxKey | UfxScale => {
+                self.keyed.set(true);
+                vec![0xb0 | c, if what == UfxKey { 0x0c } else { 0x0d }, b]
+            }
             SendLevel(to) => sysex(c, &[0x0d, n, place(base, to).0, place(base, to).1, b]),
             SendOn(to) => sysex(c, &[0x0e, n, place(base, to).0, place(base, to).1, b]),
             Colour => sysex(c, &[0x06, n, b]),
@@ -178,11 +196,18 @@ impl Desk for Dlive {
                 }
             }
         }
+        if self.base.is_some() && (self.forgot.get() || self.keyed.get()) {
+            events.extend(blanks(self.forgot.replace(false)));
+            self.keyed.set(false);
+        }
         Some(events)
     }
-    /// Which channels are in a DCA or mute group can be set but not asked for, so it isn't offered.
     fn writable(&self, addr: &str) -> bool {
         setting(addr).is_some()
+    }
+    /// The maker's document has these messages. But the desk can't be asked what they are set to, so the page only shows what it sent itself.
+    fn unproven(&self, addr: &str) -> bool {
+        matches!(setting(addr), Some((_, Member(_) | UfxKey | UfxScale)))
     }
     /// {"snap": ["load", 156]}: a bank change and then a program change.
     fn order(&self, v: &Value) -> Option<Order> {
@@ -225,6 +250,8 @@ impl Dlive {
                 match (controller, n, p) {
                     (0x63, ..) => self.chosen = (channel, Some(v), None),
                     (0x62, Some(_), None) if at == channel => self.chosen = (at, n, Some(v)),
+                    // 00 to 1F takes out and 40 to 5F puts in. The document doesn't say that the desk reports these.
+                    (0x06, Some(n), Some(MEMBER)) if at == channel && v & 0x20 == 0 => self.value(self.strip(channel, n), Member(v & 0x1f), v, events),
                     (0x06, Some(n), Some(p)) if at == channel => self.value(self.strip(channel, n), Nrpn(p), v, events),
                     _ => {}
                 }
@@ -312,6 +339,7 @@ fn question(base: u8, id: u16, what: What) -> Vec<u8> {
         Gain => sysex(c, &[0x05, 0x0b, PREAMP, n]),
         Pad => sysex(c, &[0x07, n]),
         Phantom => sysex(c, &[0x0a, n]),
+        Member(_) | UfxKey | UfxScale => vec![], // the document has no question for these
     }
 }
 /// Every strip has a mute and every socket has 48 V, so an answer to that shows that it exists.
@@ -340,6 +368,8 @@ fn to_byte(what: What, v: &Val) -> Option<u8> {
         (MuteGroup, Val::Int(on)) => Some(if *on != 0 { ON } else { HALF - 1 }),
         (Colour, Val::Int(c)) => Some((c & 7) as u8), // the page has eight more, and the desk doesn't
         (Nrpn(TO_MAIN | HPF_ON) | SendOn(_) | Pad | Phantom, Val::Int(on)) => Some(if *on != 0 { ON } else { 0 }),
+        (Member(k), Val::Int(on)) => Some(if *on != 0 { HALF + k } else { k }),
+        (UfxKey, Val::Int(i @ 1..=12)) | (UfxScale, Val::Int(i @ 1..=2)) => Some((*i - 1) as u8),
         (_, Val::Int(i)) => types(what)?.get(usize::try_from(*i).ok()?).copied(),
         (Nrpn(FADER) | SendLevel(_), Val::Float(f)) => Some((UNITY + 2.0 * level_to_db(*f)).round().clamp(0.0, 127.0) as u8),
         (_, Val::Float(f)) => top(what).map(|top| (f.clamp(0.0, 1.0) * top).round() as u8),
@@ -350,7 +380,8 @@ fn from_byte(what: What, b: u8) -> Option<Val> {
     Some(match what {
         Mute => Val::Int(i32::from(b < HALF)),
         Colour => Val::Int(Some(i32::from(b)).filter(|c| *c < 8)?),
-        MuteGroup | Nrpn(TO_MAIN | HPF_ON) | SendOn(_) | Pad | Phantom => Val::Int(i32::from(b >= HALF)),
+        MuteGroup | Nrpn(TO_MAIN | HPF_ON) | SendOn(_) | Pad | Phantom | Member(_) => Val::Int(i32::from(b >= HALF)),
+        UfxKey | UfxScale => return None,
         Nrpn(FADER) | SendLevel(_) => Val::Float(if b == 0 { 0.0 } else { db_to_level((f32::from(b) - UNITY) / 2.0) }),
         _ => match types(what) {
             Some(types) => Val::Int(types.iter().position(|t| *t == b)? as i32),
@@ -386,7 +417,17 @@ fn goes(from: &str, to: &str, switch: bool) -> bool {
         _ => false,
     }
 }
+/// What can be set and not asked for, as the page has to show it before anything was sent: off, or "not shown".
+fn blanks(all: bool) -> Vec<Event> {
+    let members = (0..INPUTS).flat_map(|id| (0..DCAS + GROUPS).filter_map(move |k| address(id, Member(k))));
+    UFX.iter().map(|a| a.to_string()).chain(members.take(if all { usize::MAX } else { 0 })).map(|a| Event::Value(a, Val::Int(0))).collect()
+}
+/// The key and the scale. They are sent on the desk's own MIDI channel.
+const UFX: [&str; 2] = ["/config/ufx/key", "/config/ufx/scale"];
 fn setting(addr: &str) -> Option<(u16, What)> {
+    if let Some(i) = UFX.iter().position(|a| *a == addr) {
+        return Some((0, [UfxKey, UfxScale][i]));
+    }
     let cut = if STRIPS.contains_key(addr) { addr.len() } else { addr.match_indices('/').nth(2)?.0 };
     let (strip, rest) = addr.split_at(cut);
     let &(id, kind) = STRIPS.get(strip)?;
@@ -406,6 +447,11 @@ fn setting(addr: &str) -> Option<(u16, What)> {
         ("ch", "/mix/st") => Nrpn(TO_MAIN),
         ("ch", "/preamp/hpon") => Nrpn(HPF_ON),
         ("ch", "/preamp/hpf") => Nrpn(HPF),
+        ("ch", _) if rest.starts_with("/grp/") => match rest["/grp/".len()..].split_once('/')? {
+            ("dca", n) => Member((1..=DCAS).find(|k| format!("{k:02}") == n)? - 1),
+            ("mute", n) => Member(DCAS + (1..=GROUPS).find(|k| k.to_string() == n)? - 1),
+            _ => return None,
+        },
         _ => {
             if let Some((to, what)) = rest.strip_prefix("/to").and_then(|r| r.rsplit_once('/')) {
                 let &(to, other) = STRIPS.get(to)?;
@@ -443,6 +489,9 @@ fn address(id: u16, what: What) -> Option<String> {
         Gain => "/gain".into(),
         Pad => "/pad".into(),
         Phantom => "/phantom".into(),
+        Member(k) if k < DCAS => format!("/grp/dca/{:02}", k + 1),
+        Member(k) => format!("/grp/mute/{}", k - DCAS + 1),
+        UfxKey | UfxScale => return None,
     };
     Some(format!("{strip}{rest}")).filter(|a| setting(a) == Some((id, what)))
 }
@@ -505,6 +554,13 @@ mod tests {
             (1, "/ch/01/eq/4/g", Val::Float(0.5), hex("B0 63 00 B0 62 29 B0 06 3F")),
             (1, "/ch/01/preamp/hpf", Val::Float(0.0), hex("B0 63 00 B0 62 30 B0 06 00")),
             (1, "/ch/01/preamp/hpon", Val::Int(1), hex("B0 63 00 B0 62 31 B0 06 7F")),
+            (1, "/ch/01/grp/dca/01", Val::Int(1), hex("B0 63 00 B0 62 40 B0 06 40")),
+            (12, "/ch/128/grp/dca/24", Val::Int(1), hex("BB 63 7F BB 62 40 BB 06 57")),
+            (1, "/ch/02/grp/dca/24", Val::Int(0), hex("B0 63 01 B0 62 40 B0 06 17")),
+            (1, "/ch/01/grp/mute/1", Val::Int(1), hex("B0 63 00 B0 62 40 B0 06 58")),
+            (1, "/ch/01/grp/mute/8", Val::Int(1), hex("B0 63 00 B0 62 40 B0 06 5F")),
+            (1, "/ch/01/grp/mute/1", Val::Int(0), hex("B0 63 00 B0 62 40 B0 06 18")),
+            (1, "/ch/01/grp/mute/8", Val::Int(0), hex("B0 63 00 B0 62 40 B0 06 1F")),
         ] {
             let sent = on(channel).write(a, &v).concat();
             assert_eq!(sent, bytes, "{a}");
@@ -541,7 +597,8 @@ mod tests {
         }
         for bad in ["/ch/129/mix/on", "/ch/1/mix/on", "/ch/01", "/ch/01/", "/ch/01/eq/on", "/ch/01/eq/2/type", "/ch/01/eq/5/f", "/ch/01/mix/pan", "/ch/01/to/fxsend/01/on", "/ch/01/to/mtx/01/level", "/ch/01/to/ch/02/level", "/ch/01/to/bus/01", "/ch/01/tobus/01/on",
             "/grp/01/mix/st", "/grp/01/to/bus/01/on", "/bus/01/to/bus/02/level", "/mtx/01/to/mtx/02/level", "/fxrtn/01/eq/1/f", "/ufxrtn/01/eq/1/f", "/ufxrtn/01/to/bus/01/level", "/ch/01/to/ufxsend/01/level", "/ufxsend/09/mix/on", "/dca/01/mix/on", "/dca/25/on", "/config/mute/9", "/config/mute/1/config/name", "/headamp/128/gain", "/headamp/000/config/name",
-            "/ch/01/grp/dca", "/ch/01/grp/mute", "", "/", "//", "///"] {
+            "/ch/01/grp/dca", "/ch/01/grp/mute", "/ch/01/grp/dca/1", "/ch/01/grp/dca/00", "/ch/01/grp/dca/25", "/ch/01/grp/mute/01", "/ch/01/grp/mute/9", "/ch/01/grp/mute/+1", "/ch/01/grp/dca/01/x", "/fxrtn/01/grp/dca/01", "/dca/01/grp/dca/02",
+            "/config/ufx", "/config/ufx/key/1", "/config/ufx/type", "", "/", "//", "///"] {
             assert!(!d.writable(bad), "{bad}");
         }
     }
@@ -549,8 +606,8 @@ mod tests {
     #[test]
     fn no_value_makes_a_byte_that_midi_doesnt_have() {
         let d = on(12);
-        let ends = ["config/name", "config/color", "mix/on", "mix/fader", "mix/st", "preamp/hpf", "eq/1/type", "eq/1/q", "eq/4/g", "to/sbus/24/level", "to/sbus/24/on"].map(|a| format!("/ch/128/{a}"));
-        for a in ends.iter().map(String::as_str).chain(["/headamp/127/gain", "/headamp/127/pad"]) {
+        let ends = ["config/name", "config/color", "mix/on", "mix/fader", "mix/st", "preamp/hpf", "eq/1/type", "eq/1/q", "eq/4/g", "to/sbus/24/level", "to/sbus/24/on", "grp/dca/24", "grp/mute/8"].map(|a| format!("/ch/128/{a}"));
+        for a in ends.iter().map(String::as_str).chain(["/headamp/127/gain", "/headamp/127/pad", "/config/ufx/key", "/config/ufx/scale"]) {
             for v in [Val::Int(i32::MIN), Val::Int(-1), Val::Int(i32::MAX), Val::Float(-1.0), Val::Float(9.0), Val::Float(f32::NAN), Val::Text("ü\u{7f}\n~".into())] {
                 for m in d.write(a, &v) {
                     let count = m.iter().filter(|b| **b >= 0x80).count();
@@ -605,7 +662,7 @@ mod tests {
 
     #[test]
     fn half_messages_and_the_desks_midi_strips_say_nothing() {
-        for bad in ["B0 06 6B", "B0 63 00 06 6B", "B0 62 17 06 6B", "B0 63 00 62 17 63 01 06 6B", "B0 63 00 B1 62 17 B0 06 6B", "B0 63 00 62 17 07 01 06 6B", "00 7F", "95 00 7F", "B0 63 00 62 16 06 01", "B0 63 00 62 40 06 41", "F0 00 00 1A 50 10 01 00 00 05 00 90", "B0 0C 01 0D 01", "E1 00 7F"] {
+        for bad in ["B0 06 6B", "B0 63 00 06 6B", "B0 62 17 06 6B", "B0 63 00 62 17 63 01 06 6B", "B0 63 00 B1 62 17 B0 06 6B", "B0 63 00 62 17 07 01 06 6B", "00 7F", "95 00 7F", "B0 63 00 62 16 06 01", "B0 63 00 62 40 06 21", "B0 63 00 62 40 06 7F", "B4 63 00 62 40 06 41", "F0 00 00 1A 50 10 01 00 00 05 00 90", "B0 0C 01 0D 01", "E1 00 7F"] {
             assert_eq!(on(1).decode(&hex(bad)), Some(vec![]), "{bad}");
         }
         // The fader of the desk's MIDI strip 7, after a real change on the same channel
@@ -656,6 +713,34 @@ mod tests {
             d.decode(&[sys("00 02 7F 41"), sys("01 02 7F 41")].concat());
         }
         assert_eq!((d.base, d.probe().len()), (None, 12));
+    }
+
+    #[test]
+    fn what_cant_be_asked_for_is_unproven_and_starts_as_not_known() {
+        let mut d = on(3);
+        for a in ["/ch/01/grp/dca/01", "/ch/128/grp/mute/8", "/config/ufx/key", "/config/ufx/scale"] {
+            assert!(d.writable(a) && d.unproven(a) && d.read(a).is_none(), "{a}");
+        }
+        assert!(!d.unproven("/ch/01/mix/fader") && !d.unproven("/ch/01/to/grp/01/on") && !d.unproven("/ch/01/grp/dca"));
+        // The document's key and scale: C to B is 00 to 0B, major and minor are 00 and 01. Our first entry is "not shown", and sends nothing.
+        for (a, v, bytes) in [("/config/ufx/key", 1, "B2 0C 00"), ("/config/ufx/key", 12, "B2 0C 0B"), ("/config/ufx/scale", 1, "B2 0D 00"), ("/config/ufx/scale", 2, "B2 0D 01")] {
+            assert_eq!(d.write(a, &Val::Int(v)).concat(), hex(bytes), "{a} {v}");
+        }
+        for (a, v) in [("/config/ufx/key", 0), ("/config/ufx/key", 13), ("/config/ufx/key", -1), ("/config/ufx/scale", 0), ("/config/ufx/scale", 3)] {
+            assert!(d.write(a, &Val::Int(v)).is_empty(), "{a} {v}");
+        }
+        assert!(d.write("/config/ufx/key", &Val::Float(0.5)).is_empty() && d.write("/ch/01/grp/dca/01", &Val::Float(0.5)).is_empty());
+        // Once one was sent, both go back to "not shown" with whatever the desk says next.
+        assert_eq!(d.decode(&hex("FE")), Some(vec![int("/config/ufx/key", 0), int("/config/ufx/scale", 0)]));
+        assert_eq!(d.decode(&hex("FE")), Some(vec![]));
+        // After everything was forgotten, every switch is told as off once: 128 inputs in 24 DCAs and 8 mute groups, and the two of the UFX.
+        let _ = d.read_all();
+        let told = d.decode(&hex("FE")).unwrap();
+        assert_eq!(told.len(), 2 + 128 * 32);
+        assert!(told.contains(&int("/ch/01/grp/dca/01", 0)) && told.contains(&int("/ch/128/grp/dca/24", 0)) && told.contains(&int("/ch/128/grp/mute/8", 0)) && told.iter().all(|e| matches!(e, Event::Value(a, Val::Int(0)) if d.unproven(a))));
+        assert_eq!(d.decode(&hex("FE")), Some(vec![]));
+        // If the desk does report one, it shows. The other four MIDI channels have no inputs.
+        assert_eq!(d.decode(&hex("B2 63 01 62 40 06 41 63 01 62 40 06 1F")), Some(vec![int("/ch/02/grp/dca/02", 1), int("/ch/02/grp/mute/8", 0)]));
     }
 
     #[test]

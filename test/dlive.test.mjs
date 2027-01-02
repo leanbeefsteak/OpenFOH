@@ -11,8 +11,9 @@ const KINDS = { ch: 'Input', grp: 'Mono Group', sgrp: 'Stereo Group', bus: 'Mono
 function keyOf(a) {
   const [, kind, id, part, x, y, z] = a.split('/');
   if (kind === 'headamp') return `${part}: Socket ${+id + 1}`;
-  if (kind === 'config') return `mute: Mute Group ${part}`;
+  if (kind === 'config') return id === 'ufx' ? `UFX ${part}: desk` : `mute: Mute Group ${part}`;
   const of = `${KINDS[kind]} ${+id}`;
+  if (part === 'grp') return `member: ${of} > ${x === 'dca' ? 'DCA' : 'Mute Group'} ${+y}`;
   if (part === 'to') return `${z === 'level' ? 'send' : 'assign'}: ${of} > ${KINDS[x]} ${+y}`;
   if (part === 'eq') return `Band ${x - 1} ${{ type: 'Type', f: 'Frequency', q: 'Width', g: 'Gain' }[y]}: ${of}`;
   return `${{ name: 'name', color: 'colour', on: 'mute', fader: 'level', st: 'main', hpon: 'HPF', hpf: 'HPF frequency' }[x ?? part]}: ${of}`;
@@ -37,8 +38,8 @@ test('every setting on the screens is one that the document has, and no two are 
   assert.equal(new Set(keys).size, keys.length);
   for (const key of keys) {
     const [what, of] = key.split(': ');
-    for (const s of of.split(' > ')) if (!s.startsWith('Socket')) assert.equal(strip(...noteOf(s)), s, key);
-    assert.ok(['mute', 'name', 'colour', 'send', 'assign', 'gain', 'pad', 'phantom'].includes(what) || PARAMETERS.has(what), key);
+    for (const s of of.split(' > ')) if (!/^Socket|^desk$/.test(s)) assert.equal(strip(...noteOf(s)), s, key);
+    assert.ok(['mute', 'name', 'colour', 'send', 'assign', 'gain', 'pad', 'phantom', 'member', 'UFX key', 'UFX scale'].includes(what) || PARAMETERS.has(what), key);
   }
   assert.equal(S.ALL.filter((s) => s.type === 'ch').length, 128);
 });
@@ -86,4 +87,14 @@ test('no two send targets share a number, and offline mode starts at values the 
     if (/^\/headamp|\/to\/.*level$|\/to\/s?grp/.test(a)) assert.equal(v, 0, a);
   }
   assert.equal(new Set([1, 2, 3, 4].map((i) => S.start(`/ch/01/eq/${i}/f`))).size, 4);
+});
+
+test('what the desk can’t be asked for is unproven, says so, and is every DCA and mute group of every input', () => {
+  const pages = S.ROUTING.filter((g) => /DCAs and mute groups|UFX key/.test(g.title)), rows = pages.flatMap((g) => g.rows);
+  assert.equal(rows.length, 128 * 32 + 2);
+  for (const g of pages) assert.ok(g.note.startsWith('Unproven'), g.title);
+  for (const [a, , spec, more] of rows) assert.ok(S.unproven(a) && (spec.kind === 'toggle' || (more.blind && spec.names[0] === 'Not shown')), a);
+  assert.deepEqual([pages[0].rows[0][0], pages[0].rows[23][0], pages[0].rows[24][0], pages[3].rows.at(-1)[0]], ['/ch/01/grp/dca/01', '/ch/01/grp/dca/24', '/ch/01/grp/mute/1', '/ch/128/grp/mute/8']);
+  assert.deepEqual(pages[4].rows.map(([, , spec]) => spec.names.length), [13, 3]); // the document's 12 keys and 2 scales, after "Not shown"
+  for (const a of ['/ch/01/mix/fader', '/ch/01/to/grp/01/on', '/headamp/000/phantom', '/config/mute/1']) assert.ok(!S.unproven(a), a);
 });
