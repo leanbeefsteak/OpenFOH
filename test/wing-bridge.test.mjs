@@ -30,7 +30,7 @@ function settingsOf(list) {
   }
   return out;
 }
-const common = () => [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SOLO, ...S.RECORDERS.flatMap((r) => r.settings), ...S.TALKBACK, ...[...S.TALKS].flatMap((x) => [[`/-stat/talk/${x}`, '', S.toggle()], ...S.TALK.map(([a, l, spec]) => [`/config/talk/${x}/${a}`, l, spec]), [`/config/talk/${x}/destmap`, '', { kind: 'bits' }]]),
+const common = () => [...S.ROUTING.flatMap((g) => g.rows), ...S.MONITOR, ...S.SOLO, ...S.PANELS.flatMap(([, rows]) => rows), ...S.RECORDERS.flatMap((r) => r.settings), ...S.TALKBACK, ...[...S.TALKS].flatMap((x) => [[`/-stat/talk/${x}`, '', S.toggle()], ...S.TALK.map(([a, l, spec]) => [`/config/talk/${x}/${a}`, l, spec]), [`/config/talk/${x}/destmap`, '', { kind: 'bits' }]]),
   ...S.range(S.MUTES, (n) => [`/config/mute/${n}`, '', S.toggle()]), ...S.range(168, (n) => [[`${S.ampPath(n - 1)}/gain`, ...S.gainOf(0)], [`${S.ampPath(n - 1)}/phantom`, '', S.toggle()]]).flat()].map(([a, , spec]) => [a, spec]);
 
 test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
@@ -118,6 +118,8 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     assert.deepEqual([real('/io/out/LCL/3/grp'), real('/io/out/LCL/3/in'), real('/io/out/A/48/grp'), real('/io/out/A/48/in')], ['BUS', 4, 'LCL', 1]);
     assert.ok(Math.abs(real('/ch/1/fdr') + 2) < 0.1 && Math.abs(real('/ch/1/gate/thr') + 64) < 0.6 && Math.abs(real('/ch/1/in/set/dly') - 350) < 1);
     assert.equal(real('/ch/1/in/set/dlymode'), 'MS');
+    // A send's pan link, which starts on for sends 9 to 16 and off to the matrices, and the switch for the DCAs' mutes.
+    assert.deepEqual([real('/ch/40/send/16/plink'), real('/ch/40/send/1/plink'), real('/aux/8/send/MX8/plink'), real('/cfg/dcamgrp')], [0, 1, 1, 0]);
   });
 
   await t.test('every tool filter gets its own controls, and never those of another', async () => {
@@ -500,6 +502,7 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
       }
       await sleep(600);
       for (const [a, , name, to] of list) if (!near(page.v[a], to, 0.02)) wrong.push(`${c} ${name}: ${to} became ${page.v[a]}`);
+      if (c === 'HALL') assert.ok(Math.abs(real('/fx/1/mult') - 0.5 * 4 ** 0.4) < 0.03, `Bass multi at ${real('/fx/1/mult')}`); // 0.5 to 2 on a curve
     }
     assert.deepEqual(wrong, []);
     page.press(type(1), 0);
@@ -518,6 +521,32 @@ test('OpenFOH and a WING stay in step', { timeout: 240000 }, async (t) => {
     await sleep(900);
     assert.deepEqual([mixer.wrote.slice(wrote), [...mixer.unknown]], [[], []]);
     await until(() => page.v[ON] === 1 - real('/ch/1/mute'), 'the page is right');
+  });
+
+  await t.test('the analyser is pointed at a strip only with the unproven switch on, and never at 0', async () => {
+    const SRC = '/-stat/rta/source', was = real('/cfg/rta/$src'), to = was === 49 ? 50 : 49;
+    const asks = (on) => { page.send({ unproven: on }); return until(() => page.status.unproven === on && other.status.unproven === on, `unproven ${on}`); };
+    const seen = () => until(() => page.v[SRC] !== undefined, 'what the analyser listens to');
+    page.watch = [FADER, ON, NAME, COLOUR, SRC];
+    await page.see([SRC]);
+    const before = mixer.wrote.length;
+    await asks(true);
+    await seen(); // a status message empties this page's values, and it asks for what it watches again
+    assert.equal(page.v[SRC], was);
+    page.press(SRC, to);
+    await until(() => real('/cfg/rta/rtasrc') === to && real('/cfg/rta/$src') === to, 'pointed');
+    await sleep(600);
+    assert.equal(page.v[SRC], to);
+    for (const bad of [0, 77]) page.press(SRC, bad);
+    await sleep(700);
+    assert.deepEqual([mixer.wrote.slice(before), real('/cfg/rta/$src')], [[['/cfg/rta/rtasrc', to]], to]);
+    await asks(false);
+    await seen();
+    page.press(SRC, was);
+    await sleep(700);
+    assert.deepEqual([mixer.wrote.length, real('/cfg/rta/$src'), [...mixer.unknown]], [before + 1, to, []]);
+    mixer.desk['/cfg/rta/$src'].v = was; mixer.desk['/cfg/rta/rtasrc'].v = 0;
+    page.watch = [FADER, ON, NAME, COLOUR];
   });
 
   await t.test('a desk that is locked against OSC puts the controls back', async () => {

@@ -111,7 +111,7 @@ const NEXT_SCENE: &str = "/$ctl/lib/$actionidx";
 const WANTED: &str = "/-snap/wanted";
 /// The file of the snapshot that was loaded last, also one that isn't in a show. Saving can change it too.
 const ACTIVE: &str = "/$ctl/lib/$active";
-/// Which strip the desk's one analyser listens to, and where in it. Only read: how the strips after channel 40 are counted isn't certain.
+/// Which strip the desk's one analyser listens to, and where in it. Read here; the strip is written at `POINT`, as an unproven control.
 const ANALYSER: [&str; 2] = ["/cfg/rta/$src", "/cfg/rta/$tap"];
 /// Where the analyser is told which strip to listen to. Unproven: nobody has checked on a desk which strip a number gives.
 const POINT: &str = "/cfg/rta/rtasrc";
@@ -398,6 +398,8 @@ fn table() -> Table {
     for n in 1..=8 {
         at(format!("/config/mute/{n}"), format!("/mgrp/{n}/mute"), Switch);
     }
+    // For the whole desk: whether a DCA's mute also mutes the strips in it.
+    at("/config/dcamute".into(), "/cfg/dcamgrp".into(), Switch);
     let mut amp = 0;
     for (group, n) in &SOURCES[..5] {
         for i in (1..=*n).filter(|_| *group != "AUX") {
@@ -1248,6 +1250,14 @@ mod tests {
         for bad in [Val::Int(0), Val::Int(77), Val::Int(-1), Val::Float(0.5)] {
             assert!(w.write(POINTED, &bad).is_empty(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn whether_a_dcas_mute_mutes_its_strips_is_one_switch_for_the_desk() {
+        let mut w = Wing::default();
+        assert_eq!(hear(&mut w, "/cfg/dcamgrp", vec![osc::text("1"), OscType::Float(1.0), OscType::Int(1)]), value("/config/dcamute", Val::Int(1)));
+        assert_eq!(sent(&w, "/config/dcamute", Val::Int(0)), [msg("/cfg/dcamgrp", OscType::Int(0))]);
+        assert!(w.writable("/config/dcamute") && !w.unproven("/config/dcamute"));
     }
 
     #[test]

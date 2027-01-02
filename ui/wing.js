@@ -237,7 +237,7 @@ function start(a, get) {
   if (kind === 'outputs') return id === 'LCL' ? 448 + +part : 0;
   if (kind === 'headamp') return last === 'gain' ? 3 / 48.5 : 0;
   if (a.startsWith('/config/mon')) return { source: 1, level: 0.375, srclevel: 0.75, dim: 0.5, pfldim: 0.3, pan: 0.5, limit: 1 }[last] ?? 0;
-  if (kind === 'config' || kind === '-stat') return ['busmode', 'resolution'].includes(last) ? 1 : 0;
+  if (kind === 'config' || kind === '-stat') return ['busmode', 'resolution', 'dcamute'].includes(last) ? 1 : 0;
   if (part === 'combo') return sub === 'thr' ? 0.75 : 0;
   const whole = { 'mix/width': 250 / 300, 'preamp/balance': 0.5, 'eq/mix': 0.8, 'eq/tilt': 0.5, 'preamp/maxlow': 0, 'preamp/maxproc': 0, 'preamp/ap1f': 0.5, 'preamp/ap2f': 0.5, 'preamp/ap2q': EQ.q.from(1) }[p.slice(3).join('/')];
   if (whole !== undefined) return whole;
@@ -311,6 +311,8 @@ function tablesFor(full) {
     TALK: [['mode', 'Desk button', pick('Automatic', 'Push', 'Latch')], ['mondim', 'Dim monitors', DIM], ['busdim', 'Dim buses', DIM], ['indiv', 'Individual sends', toggle()]],
     TALKDEST: [...range(16, (i) => `${i}`), ...range(8, (i) => `Mtx ${i}`), ...range(4, (i) => `Main ${i}`)],
 
+    // For the whole desk. With it off, a muted DCA leaves its channels open.
+    PANELS: [['DCAs', [['/config/dcamute', 'A DCA’s mute', toggle('Mutes its channels', 'Leaves them open')]]]],
     EFFECTS, KINDS, effectsFor: (slot) => (slot < 9 ? MODELS : SMALL), rackIn: () => 'insert', start,
   };
 }
