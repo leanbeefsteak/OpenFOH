@@ -102,7 +102,7 @@ Search the network finds an SQ, a CQ and the older Qu, if they answer the way ot
 - **CQ**: everything but the mix, from names and preamps to EQ and meters, takes the one place that the mixer has for CQ-MixPad. Whoever connects first keeps it, so close CQ-MixPad first. Without that place the mix still works.
 - **DiGiCo**: the least certain of all. The desk must first be told about this computer; the steps are in the menu. OpenFOH takes the place of the iPad app. A change made at the desk can take several seconds to show. Not for the S21 and S31.
 - **DM7**: tap **Solo to cue B**, and the Solo buttons press cue B instead of cue A. Clear solo clears both.
-- **DM5 and DM7**: mic gains appear once at least one of them isn't at 0 dB, because only that shows which unit the desk counts in. Which sends are before the fader rests on the name of that setting in Yamaha's DM Editor, so listen before you rely on it for a singer's monitor.
+- **DM5 and DM7**: mic gains appear once at least one of them isn't at 0 dB, because only that shows which unit the desk counts in. Which sends are before the fader is a guess on these desks, so listen before you rely on it for a singer's monitor.
 
 The Avantis and GLD are left out because they don't tell other programs where their faders are, and for the Midas HD nothing is published.
 

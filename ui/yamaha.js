@@ -51,7 +51,7 @@ function tablesFor(model) {
 
   const hasAmp = (s) => (big && s.type === 'ch') || (clql && ['ch', 'auxin'].includes(s.type));
   const processed = (s) => big && ['ch', 'bus', 'mtx'].includes(s.type), eqBands = (s) => (processed(s) ? (s.type === 'ch' ? 4 : 8) : dm3 && ['ch', 'bus', 'mtx'].includes(s.type) ? 4 : 0);
-  // The low cut and EQ of a DM3's inputs are only read in its firmware 3.10 and its editor: a real DM3 doesn't list them for other programs. Which band is which, and the scales, are guesses.
+  // The low cut and EQ of a DM3's inputs are only read in its firmware 3.10: a real DM3 doesn't list them for other programs. Which band is which, and the scales, are guesses.
   // Nobody gives the frequency of the high cut, on inputs or on mixes and matrices, so that is a switch only. A real DM3 lists the two switches of its mixes and matrices.
   const guessed = (s) => dm3 && s.type === 'ch', GUESSED = [FILTERS[0], ['preamp/hpf', 'Frequency', { ...log(20, 600, 'Hz'), step: 0.02 }], FILTERS[3]], SWITCHES = [FILTERS[0], FILTERS[3]];
   // What kind of EQ a strip has, in the desk's own words. Only to look at.
@@ -109,7 +109,7 @@ function tablesFor(model) {
     targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, fxrtn: NOFX, bus: MTX, main: MTX, mono: MTX })[s.type],
     sendOf: (s, t) => {
       const at = `${s.base}/${{ bus: 'mix', mtx: 'mtx', fxsend: 'fx', mono: 'mono' }[t.type]}/${t.base.split('/')[2]}`;
-      // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF, and on the DM5 and DM7 from the name in the DM Editor's list. None of it was seen on a desk. The TF has no such switch to Mono and the matrices.
+      // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF, and on the DM5 and DM7 it is taken to be the same. None of it was seen on a desk. The TF has no such switch to Mono and the matrices.
       const taps = dm3 || big || (tf && ['bus', 'fxsend'].includes(t.type));
       // On the CL and QL the address has two sources: the desk’s own list and the firmware. Which of 0 and 1 is before the fader has one, a CL5’s firmware. So it asks, and only shows with the unproven controls.
       const doubt = (to) => `Unproven: set this send ${to} the fader? Nobody has seen this work on a CL or QL. It may do nothing. Check on the desk.`;

@@ -239,7 +239,7 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                     put(format!("{at}/{what}"), format!("{desk}/{path}"), x, 0, 1, kind);
                 }
             }
-            // On the DM3's inputs these are only read in its firmware and editor, so they are unproven: see `unproven` below.
+            // On the DM3's inputs these are only read in its firmware, so they are unproven: see `unproven` below.
             if dm3 && page == "ch" {
                 put(format!("{at}/preamp/hpon"), format!("{desk}/HPF/On"), x, 0, 1, Kind::Switch);
                 put(format!("{at}/preamp/hpf"), format!("{desk}/HPF/Freq"), x, 0, 1, Kind::Log(200.0, 6000.0));
