@@ -77,12 +77,12 @@ const KINDOF = { ...Object.fromEntries(PRESETNAMES.map((_, i) => [`q${i}`, parse
 // In the order of quoldside.rs: the presets, then what isn't one of them by its kind (a preset of the user's), then what we don't know at all.
 // ---- The USB recorder ----
 const DRIVE = '/-stat/qudrive';
-const drive = (k, title, note, settings = []) => ({ id: k, title, play: false, state: `${DRIVE}/${k}/state`, states: ['Stopped', '', '', 'Recording', 'Starting…', 'Stopping…'], rec: 3, ready: [`${DRIVE}/on`],
+const drive = (k, title, note, settings = [], play = false) => ({ id: k, title, play, state: `${DRIVE}/${k}/state`, states: ['Stopped', 'Paused', 'Playing', 'Recording', 'Starting…', 'Stopping…'], rec: 3, ready: [`${DRIVE}/on`],
   none: 'Not following the recorder yet', time: `${DRIVE}/${k}/time`, perSecond: 1, details: [`${DRIVE}/note`], note, settings });
 const RECORDERS = [
   drive('st', 'USB stereo recorder', 'Records to the stick in the desk. Playing it back isn’t here. Not tried on a real desk yet.', [[`${DRIVE}/on`, 'Follow the recorder', toggle('Following', 'Off'),
     { confirmOn: 'The desk only tells an app about its recorder if the app says that it is Qu-Pad. It takes few of those: it may close this connection for a moment, or push a tablet with Qu-Pad out. Go on?' }]]),
-  drive('mt', 'USB multitrack recorder', 'Starting takes a few seconds, because the desk has to make a new track first. If it doesn’t, nothing is started, so that it can’t play the last recording into the room.'),
+  drive('mt', 'USB multitrack recorder', 'Starting takes a few seconds, because the desk has to make a new track first. If it doesn’t, nothing is started, so that it can’t play the last recording into the room. Play and Pause are unproven controls: they do nothing until “Show unproven controls” is on, on the Connect page. They play the multitrack recording that is open on the desk, into every input that is set to USB.', [], true),
 ];
 const EFFECTS = { ...Object.fromEntries(Object.entries(KINDOF).map(([code, kind]) => [code, [code[0] === 'q' ? PRESETNAMES[code.slice(1)] : `${KINDNAMES[kind]}, not one of the maker’s presets`, controlsOf(kind), glyphOf(kind)]])), other: ['Another effect', [], ''] };
 const CODES = Object.keys(EFFECTS), fxPar = (n, code, i) => `/fx/${n}/par/${KINDOF[code]}/${nn(SETTINGS[KINDOF[code]][i][0])}`;

@@ -23,10 +23,10 @@ export function fakeQuSide({ host = '127.0.0.1', port = 51326, size = 25888, clo
     p.writeUInt32LE(drive.st.rec, 61); p.writeUInt32LE(drive.st.armed || drive.st.on ? 48000 : 0, 65);
     return p;
   };
-  /** 4 arms, 3 starts and 2 stops. Starting a multitrack that is not armed plays what is on the stick. */
+  /** 4 arms, 3 starts and 2 stops. Starting a multitrack that is not armed plays what is on the stick, or pauses it if it plays. */
   const record = (r, what) => {
     if (what === 4) { if (drive.stick && !r.on) { r.armed = true; if (r === drive.mt) r.number++; } }
-    else if (what === 3) { if (r.armed) { r.on = true; r.armed = false; } else if (r === drive.mt && r.length) r.plays = true; }
+    else if (what === 3) { if (r.armed) { r.on = true; r.armed = false; } else if (r === drive.mt && r.length) r.plays = !r.plays; }
     else if (what === 2) { if (r.on && r === drive.mt) r.length += r.rec; r.on = r.armed = false; if (r === drive.mt) { r.plays = false; r.place = 0; } }
     else return false;
     return true;

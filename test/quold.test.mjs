@@ -73,6 +73,12 @@ test('48 V and gain are only shown for a preamp the desk has named', () => {
   assert.deepEqual([S.start('/ch/16/config/amp'), S.start('/ch/17/config/amp'), S.start('/st/01/config/amp')], [16, -1, -3]);
 });
 
+test('only the multitrack recorder can play, and both can record', () => {
+  S.use('quold', 'Qu-32');
+  assert.deepEqual(S.RECORDERS.map((r) => [r.id, r.play, r.rec, r.states[1], r.states[2], r.state]), [['st', false, 3, 'Paused', 'Playing', '/-stat/qudrive/st/state'], ['mt', true, 3, 'Paused', 'Playing', '/-stat/qudrive/mt/state']]);
+  assert.match(S.RECORDERS[1].note, /unproven/);
+});
+
 test('the pretend desk counts like the document', () => {
   assert.deepEqual(Object.keys(MODELS).map((m) => metersOf(m).length), [590, 830, 790, 790, 790]);
   assert.deepEqual(pack([0x7c, 0x80]), [0b00100000, 0x7c, 0x00]); // its own example
