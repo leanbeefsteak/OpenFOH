@@ -64,16 +64,23 @@ test('no two send targets share a number, faders can be switched to sends, and o
 test('what only the second connection has: which strip has what, and scales as cq.md has them', () => {
   S.use('cq');
   assert.deepEqual([S.CH[15], S.AUX[1], S.AUX[2], S.BUS[5], S.MAIN, S.FXR[0], S.DCA[0]].map((s) => [!!S.hasName(s), S.gateFor(s).length, S.compFor(s).length, S.eqBands(s), !!S.eqTypes(s, 1), S.extrasFor(s).length, S.rtaAt(s).length]),
-    [[true, 6, 8, 4, true, 0, 1], [true, 6, 8, 4, true, 0, 0], [false, 6, 8, 4, true, 0, 0], [true, 0, 8, 4, false, 5, 0], [false, 0, 8, 4, false, 3, 1], [false, 0, 0, 0, false, 0, 0], [true, 0, 0, 0, false, 0, 0]]);
+    [[true, 6, 8, 4, true, 0, 1], [true, 6, 8, 4, true, 0, 0], [false, 6, 8, 4, true, 0, 0], [true, 0, 8, 4, false, 6, 0], [false, 0, 8, 4, false, 4, 1], [false, 0, 0, 0, false, 0, 0], [true, 0, 0, 0, false, 0, 0]]);
   // The mixer's width 1, 6, 16 and 25
   assert.deepEqual([1, 6, 16, 25].map((n) => S.show(S.EQ.q, (n - 1) / 24)), ['1.50 oct', '1.00 oct', '0.50 oct', '0.11 oct']);
   assert.ok(Math.abs(S.EQ.q.to(5 / 24) - Math.SQRT2) < 0.001); // an octave wide is a Q of 1.41
   assert.deepEqual([S.RATIOS.length, S.RATIOS[20], S.RATIOS[40]], [41, 3, Infinity]);
   for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/main/st/dyn/knee', '/ch/01/gate/on', '/ch/01/preamp/invert']) assert.ok(S.checked(a) && !S.fixedAt(a) && !S.unproven(a), a);
   for (const a of ['/ch/01/automix/on', '/ch/01/automix/weight', '/config/automix/follow', '/ch/01/preamp/autogain', '/ch/01/config/color', '/bus/01/delay/time', '/bus/01/limiter/on', '/fx/1/par/PHS/02', '/config/automix/on', '/bus/01/fba/on', '/ch/01/config/source', '/bus/01/config/point', '/config/chlink/1-2', '/config/buslink/5-6', '/bus/01/eq/mode', '/main/st/geq/on', '/bus/01/geq/20', '/config/phones/a']) assert.ok(S.checked(a), a);
+  // What the review of 2 January 2027 added: the model, the feedback assistant's filters and "Detect", an output's limiter meter, scenes up to 128, and a compressor's attack from 0.03 ms
+  assert.deepEqual([S.PANELS[1][1].map(([a, , spec]) => [a, spec.names.length, spec.look]), S.fixedAt('/config/model'), S.fixedAt('/bus/01/fba/03/g'), S.fixedAt('/bus/01/fba/on'), S.unproven('/main/st/fba/detect'), S.unproven('/bus/01/fba/on')],
+    [[['/config/model', 4, true], ['/config/firmware', 3, true]], true, true, false, true, false]);
+  const filters = S.extrasFor(S.BUS[0]).find(([title]) => title === 'Feedback filters');
+  assert.deepEqual([filters[1].length, filters[1][3][0], filters[2], S.show(filters[1][1][2], 0.8), S.extrasFor(S.MAIN)[2][1].map(([a]) => a)], [48, 'fba/02/f', ['eq/mode', 0], '−6.0 dB', ['fba/on', 'fba/detect']]);
+  assert.deepEqual([S.gateMeterOf(S.BUS[0]), S.gateMeterOf(S.BUS[5]), S.gateMeterOf(S.MAIN), S.SNAPSHOTS.load.max, S.show(S.compFor(S.CH[0])[6][2], 0)], [[5, 7], [5, 12], null, 128, '0.03 ms']);
+  assert.deepEqual(['/fx/1/load', '/fx/library', '/fx/library/ask', '/config/model', '/config/firmware', '/bus/01/fba/detect', '/bus/01/fba/02/f', '/main/st/fba/16/live', '/bus/01/fba/on'].map((a) => S.start(a)), [0, '', 0, 0, 0, 0, 0.5, 0, 0]);
   assert.deepEqual(S.PANELS[0][1].map(([a, , spec]) => [a, spec.kind]), [1, 2, 3, 4].map((i) => [`/config/mutename/${i}`, 'text']));
   assert.deepEqual([S.MONITOR.map(([a]) => a), S.MONITOR[1][2].names.length, S.start('/config/phones/b')], [['/config/phones/a', '/config/phones/b'], 9, 7]);
-  assert.deepEqual([S.start('/config/automix/on'), S.start('/main/st/fba/on'), S.extrasFor(S.MAIN).length], [1, 0, 3]);
+  assert.deepEqual([S.start('/config/automix/on'), S.start('/main/st/fba/on'), S.extrasFor(S.MAIN).length], [1, 0, 4]);
   // What run 16 added: an input's source, links, an output's kind of EQ with 20 graphic bands, where its socket is taken, and how far gates and compressors turn down
   assert.deepEqual([S.inputOf(S.CH[0]).source[0][0], S.linkOf(S.CH[2]), S.linkOf(S.CH[3]), S.linkOf(S.BUS[4]), S.linkOf(S.MAIN), S.geqFor(S.BUS[0]).length, S.geqFor(S.MAIN)[12][1], S.geqFor(S.CH[0]).length],
     ['config/source', '/config/chlink/3-4', '/config/chlink/3-4', '/config/buslink/5-6', undefined, 21, '1k', 0]);

@@ -1,5 +1,5 @@
-//! The second connection of an Allen & Heath CQ, on TCP port 51326, the one that CQ-MixPad uses: names, preamps, low cut, gate, EQ, compressor, LR's limiter, groups, links, meters and the analyser. The mix itself goes over MIDI, in sq.rs and cq.rs.
-//! Allen & Heath publishes nothing about it. The facts come from markoboskoauroville/cq_mixpad_protocol (MIT), measured on a real CQ-12T, from DigiMixer (Apache 2.0), used on a real CQ-20B, and from watching what another remote app sends to a pretend desk.
+//! The second connection of an Allen & Heath CQ, on TCP port 51326, the one that CQ-MixPad uses: names, colours, preamps, low cut, gate, EQ, compressor, limiters, delays, the graphic EQ, the feedback assistant, the automixer, the effects, the scenes' names, groups, links, meters and the analyser. The mix itself goes over MIDI, in sq.rs and cq.rs.
+//! Allen & Heath publishes nothing about it. The facts come from markoboskoauroville/cq_mixpad_protocol (MIT), measured on a real CQ-12T, from DigiMixer (Apache 2.0), used on a real CQ-20B, from watching what another remote app sends to a pretend desk, and from watching what CQ-MixPad itself sends to one and draws for it.
 //! What is certain, what is a guess and what is left out is in docs/desks/cq.md. The pretend desk is test/fake-cqside.mjs. It is a cousin of the SQ's in sqside.rs, with other parts, places and scales.
 
 use super::{
@@ -120,7 +120,8 @@ const COMP: &[Setting] = &[
     ("dyn/thr", 0x10, 0x0e, 192, Kind::Db(-46., 18.)),
     ("dyn/ratio", 0x10, 0x0f, 196, Kind::Ratio),
     ("dyn/mgain", 0x10, 0x10, 194, Kind::Db(0., 18.)),
-    ("dyn/attack", 0x10, 0x11, 188, Kind::Ms(0.3, 300.)),
+    // From 0.03 ms: the other remote app and CQ-MixPad itself both go that far down.
+    ("dyn/attack", 0x10, 0x11, 188, Kind::Ms(0.03, 300.)),
     ("dyn/release", 0x10, 0x12, 190, Kind::Ms(50., 2000.)),
     ("dyn/det", 0x10, 0x0d, 225, Kind::Switch),
     ("dyn/knee", 0x10, 0x13, 197, Kind::Switch),
@@ -145,6 +146,11 @@ const DELAY: &[Setting] = &[("delay/time", 0x1e, 0x0d, 258, Kind::Delay(682.)), 
 /// and at 245 the switch of the graphic EQ or of the feedback assistant, whichever of the two the output has.
 const STACK: usize = 31_380;
 const GEQ_BANDS: u8 = 20;
+/// With the feedback assistant, the same bytes are its 16 filters, 8 bytes each: the cut, the frequency, and at 7 a 1 for "Live". How deep a cut can be isn't known: 30 dB is a guess that only decides what is still shown.
+const FILTERS: u8 = 16;
+const FILTER: [(&str, usize, Kind); 3] = [("g", 0, Kind::Db(-30., 0.)), ("f", 2, Kind::Hz(20., 20000.)), ("live", 7, Kind::Switch)];
+/// The sends: 168 bytes for each strip, 6 for each mix in those, and bit 0 of the byte at 4 is 1 for a send that is taken before the fader. Output 1 is mix 8.
+const SENDS: usize = 19_820;
 /// A strip's colour in its record: 4 bytes, and it only counts if the 4 after them aren't 0. Ours are off, red, green, yellow, blue, purple and orange.
 const COLOUR: (usize, Kind) = (16, Kind::Code(&[0, 1, 4, 3, 5, 6, 2]));
 /// The DCAs' and the mute groups' masters: 4 of each, 24 bytes each, and where the name is in one.
@@ -152,7 +158,7 @@ const DCA_NAMES: (usize, usize) = (19_428, 11);
 const MUTE_NAMES: (usize, usize) = (19_632, 1);
 /// The automixer: a bit for each input that is in it, the same bits again for those that are on, each input's priority, and whether it follows the faders.
 const AUTOMIX: (usize, usize, usize, usize) = (41_616, 41_624, 41_632, 41_686);
-/// The feedback assistant's switch of the output with strip number 0x28. CQ-MixPad drew it for output 1.
+/// Where the page finds the desk's list of factory effects.
 const LIBRARY_AT: &str = "/fx/library";
 const SCENE_COUNT: usize = 100;
 /// Asks for the names of the scenes.
@@ -223,8 +229,16 @@ enum What {
     Link(usize, u8),
     /// An output has a graphic EQ and not the other one with the feedback assistant: the strip. The message counts the other way round.
     Graphic(u8),
-    /// Whether every send to an output is taken before the fader: the output's number for the desk. CQ-MixPad sends this message. It draws no state for it, so where the state has it isn't known.
+    /// Whether every send to an output is taken before the fader: the output's number for the desk, which is also its mix in SENDS. CQ-MixPad sends this message and draws no state for it.
+    /// What is shown comes from the inputs' sends in the state: 2 if all are before the fader, 1 if none is, 0 if they differ. Only one source has that place.
     Taps(u8),
+    /// One number of a filter of the feedback assistant, which only the desk sets: where the state says which EQ the output has, where the number is, and how it counts.
+    Filter(usize, usize, Kind),
+    /// Starts the feedback assistant's search on an output: the strip. Unproven: CQ-MixPad sends it, and nothing is known that could show what it did.
+    Detect(u8),
+    /// Which model the desk says it is, 1 to 3 for the CQ-12T, 18T and 20B, and whether its firmware is 1.2 (1) or another (2). Both are 0 as long as nobody knows, and come with the state.
+    Model,
+    Firmware,
     Analyser,
     Colour(u8, usize),
     /// The name of a DCA (1) or a mute group (2): which of the two, its number from 0, and where it is.
@@ -268,6 +282,10 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
                 all.insert(format!("{base}/fba/on"), What::Set(Place { at: stack + 245, ..place(&("", 0x28, 0x18, 0, Kind::Switch), 0) }));
                 all.insert(format!("{base}/geq/on"), What::Set(Place { at: stack + 245, ..place(&("", 0x28, 0x17, 0, Kind::Switch), 0) }));
                 all.insert(format!("{base}/eq/mode"), What::Graphic(strip));
+                all.insert(format!("{base}/fba/detect"), What::Detect(strip));
+                for filter in 0..FILTERS {
+                    all.extend(FILTER.iter().map(|&(p, at, kind)| (format!("{base}/fba/{:02}/{p}", filter + 1), What::Filter(stack + 244, stack + 8 * usize::from(filter) + at, kind))));
+                }
                 all.extend((0..GEQ_BANDS).map(|band| (format!("{base}/geq/{:02}", band + 1), What::Set(Place { at: stack + 6 * usize::from(band), ..place(&("", 0x28, 0x10, 0, Kind::Db(-12., 12.)), band) }))));
                 all.insert(format!("{base}/eq/on"), What::Set(place(&("", OUT_EQ, 0x16, EQ_ON, Kind::Switch), 0)));
             } else {
@@ -318,6 +336,8 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
     all.insert("/config/automix/on".into(), What::AutomixIn);
     all.insert("/config/phones/a".into(), What::Phones(0));
     all.insert("/config/phones/b".into(), What::Phones(1));
+    all.insert(MODEL_AT.into(), What::Model);
+    all.insert(FIRMWARE_AT.into(), What::Firmware);
     all.insert(LIBRARY_AT.into(), What::Library);
     all.insert(format!("{LIBRARY_AT}/ask"), What::Ask);
     all.extend((1..=SCENE_COUNT).map(|i| (super::sqside::scene(i), What::Scene)));
@@ -334,11 +354,11 @@ pub fn has(addr: &str) -> bool {
 }
 /// CQ-MixPad was seen sending every message that this file sends. Loading an effect is still a guess: the pretend desk it was watched on loads nothing, so nobody has seen what follows.
 pub fn unproven(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask))
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Detect(_)))
 }
 /// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Linked(..) | What::EffectKind(_) | What::Scene | What::Library))
+    matches!(ALL.get(addr), Some(What::Linked(..) | What::EffectKind(_) | What::Scene | What::Library | What::Filter(..) | What::Model | What::Firmware))
 }
 /// The state has every strip of the biggest model. Only what MIDI has answered for is there. Every model has the DCAs, the mute groups, the effects and the scenes.
 pub fn told_by(addr: &str) -> Option<String> {
@@ -373,6 +393,8 @@ pub fn write(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
         (Some(What::Automix(i)), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x0e, *i as u8, 0, *on as u16)],
         // The desk takes a place below 128. CQ-MixPad has a leftover where the part goes twice elsewhere.
         (Some(What::Load(slot)), _, Val::Int(i @ 1..=128)) => vec![short(0x04, 0x0f, *slot, 1, (*i - 1) as u16)],
+        // As CQ-MixPad sent it for "Detect".
+        (Some(What::Detect(strip)), _, Val::Int(1)) => vec![short(0x1f, 0x0c, *strip, 1, 0)],
         (Some(What::Ask), _, Val::Int(1)) => vec![vec![0xf7, 4, 4, 0x2a, 0xff, 0xff, 0xff, 0xff]],
         (Some(What::AutomixIn), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x0c, 0, 0, 1 - *on as u16)],
         (Some(What::Follow), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x12, *on as u8, 0, 0)],
@@ -403,6 +425,13 @@ const PHONES_AT: usize = 38_392;
 fn phones(source: u8, side: u8) -> i32 {
     PHONES.iter().position(|(s, sides)| (*s, sides[0]) == (source, side)).map_or(0, |i| i as i32 + 1)
 }
+/// The same for a pair of sockets as the state has them, 4 bytes each. 0 also if the right one gets something else than the list has next to the left one.
+fn phones_pair(p: &[u8]) -> i32 {
+    let &[source, 0, left, _, again, 0, right, _] = p else { return 0 };
+    PHONES.iter().position(|(s, sides)| (*s, *s, *sides) == (source, again, [left, right])).map_or(0, |i| i as i32 + 1)
+}
+const MODEL_AT: &str = "/config/model";
+const FIRMWARE_AT: &str = "/config/firmware";
 /// The number of the message that links inputs, or outputs: by where the state has them.
 fn link_number(at: usize) -> u8 {
     if at == 68 { 0x0d } else { 0x0e }
@@ -436,6 +465,8 @@ struct Side {
     beats: u32,
     /// Which pairs of inputs and of outputs are linked, as the desk last said: the state's bytes 68 and 76.
     links: Option<[u8; 2]>,
+    /// The model and the firmware, as What::Model and What::Firmware count them.
+    who: [i32; 2],
 }
 impl super::Side for Side {
     fn open(&self) -> Vec<u8> {
@@ -495,7 +526,10 @@ impl super::Side for Side {
                 let reduced = (0..16).flat_map(|i| [taken(i * 20 + 4, format!("/ch/{:02}/gate/on", i + 1)), taken(i * 20 + 12, format!("/ch/{:02}/dyn/on", i + 1))]).collect();
                 set(LEVELS, (0..16).map(|i| level(i * 20 + 14)).collect()).into_iter().chain(set(REDUCTIONS, reduced)).collect()
             }
-            0x09 if p.len() >= 8 * 16 => set(OUTPUTS, (0..8).map(|i| level(i * 16 + 14)).collect()).into_iter().chain(set(OUT_REDUCTIONS, (0..7).map(|i| taken(i * 16 + 4, format!("{}/dyn/on", output(i)))).collect())).collect(),
+            0x09 if p.len() >= 8 * 16 => {
+                let limited = (0..6).map(|i| taken(i * 16 + 12, format!("{}/limiter/on", output(i))));
+                set(OUTPUTS, (0..8).map(|i| level(i * 16 + 14)).collect()).into_iter().chain(set(OUT_REDUCTIONS, (0..7).map(|i| taken(i * 16 + 4, format!("{}/dyn/on", output(i)))).chain(limited).collect())).collect()
+            }
             // The page has 100 points for the same three decades, so each of the 31 bands is there about three times.
             0x17 if p.len() >= BANDS + 62 => set(SPECTRUM, (0..100).map(|i| level(BANDS + 2 * ((i * 60 + 99) / 198))).collect()),
             _ => vec![],
@@ -505,7 +539,7 @@ impl super::Side for Side {
 /// Sets of levels for the page: the inputs, outputs 1 to 6 with LR's left and right, and the spectrum.
 const LEVELS: u8 = 1;
 const OUTPUTS: u8 = 3;
-/// How far each input's gate and compressor turn it down, and then the compressors of outputs 1 to 6 and LR.
+/// How far each input's gate and compressor turn it down, and then the compressors of outputs 1 to 6 and LR, followed by the limiters of outputs 1 to 6.
 const REDUCTIONS: u8 = 2;
 const OUT_REDUCTIONS: u8 = 5;
 const SPECTRUM: u8 = 4;
@@ -519,12 +553,17 @@ impl Side {
                 self.theirs = u16::from_le_bytes([*low, *high]);
                 frame(1, &[])
             }
-            (1, 0x02, _) => frame(0x0c, &[2, 0]),
+            (1, 0x02, _) => {
+                // The model, then the version in 3 bytes. CQ-MixPad takes 4, 5 and 6 for the three models, and wants 1.2.
+                self.who = [p.first().map_or(0, |m| if (4..=6).contains(m) { i32::from(*m) - 3 } else { 0 }), p.get(1..3).map_or(0, |v| if v == [1, 2] { 1 } else { 2 })];
+                frame(0x0c, &[2, 0])
+            }
             (2, 0x0d, [0, ..]) => return Some(Said::Full),
             (2, 0x0d, _) => [&SCENES[..], &ASK[..]].concat(), // the state doesn't have the scenes' names
             (3, 0x04, _) => {
                 self.links = p.get(76).map(|outputs| [p[68], *outputs]);
-                return Some(Said::State(state(p)));
+                let who = [(MODEL_AT.to_string(), Val::Int(self.who[0])), (FIRMWARE_AT.to_string(), Val::Int(self.who[1]))];
+                return Some(Said::State(state(p).map(|all| all.into_iter().chain(who).collect())));
             }
             (_, 0x07, [_, 1, number @ 0x0d..=0x0e, map, 0, 0, 0]) => {
                 if let Some(links) = &mut self.links {
@@ -551,6 +590,11 @@ fn told(p: &[u8]) -> Option<Said> {
         [_, 0x23, 0x0c, of @ 1..=2, i @ 0..4, _, _, name @ ..] if !name.is_empty() => Said::Value(if *of == 1 { format!("/dca/{}/config/name", i + 1) } else { format!("/config/mutename/{}", i + 1) }, Val::Text(text(name))),
         [_, 0x2a, 0x0c, 0, 0, out @ 0..2, 0] => Said::Value("/config/automix/on".into(), Val::Int((1 - *out).into())),
         [2, 2, 0x1b, ..] => Said::Values(scenes(p)?),
+        // One scene was stored, named or emptied at the desk: a flag that is 1 if it is there, its number from 0, and its name.
+        [_, 2, 0x13, _, there, low, high, name @ ..] if name.len() >= 16 => {
+            let n = usize::from(u16::from_le_bytes([*low, *high]));
+            Said::Values(vec![(super::sqside::scene(Some(n + 1).filter(|n| *n <= SCENE_COUNT)?), Val::Text(scene_name(*there, &name[..16])))])
+        }
         // The factory effects: 40 bytes each, first if the place is used, then two bytes we don't need, then 18 of name.
         [4, 4, 0x2b, _, _, _, _, list @ ..] => Said::Values(vec![(LIBRARY_AT.into(), Val::Text(list.chunks_exact(40).map(|r| if r[0] == 0 { String::new() } else { text(&r[3..21]) }).collect::<Vec<_>>().join("\n")))]),
         [_, 0x23, 0x0d, 0, strip, _, _, c, _, _, _, on, ..] => Said::Value(NAMES.get(strip)?.replace("/name", "/color"), if *on == 0 { Val::Int(0) } else { COLOUR.1.read((*c).into())? }),
@@ -593,16 +637,21 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
             What::Name(strip) => Val::Text(text(&p[RECORDS + usize::from(*strip) * RECORD..][..NAME])),
             What::Groups(.., at) => Val::Int((p[*at] & 15).into()),
             What::Source(_, at) => Val::Int(if p[*at] <= 2 { p[*at].into() } else { 0 }),
-            What::Phones(pair) => {
-                let at = PHONES_AT + 8 * usize::from(*pair);
-                Val::Int(if *p.get(at + 1)? == 0 { phones(p[at], p[at + 2]) } else { 0 })
-            }
+            What::Phones(pair) => Val::Int(phones_pair(p.get(PHONES_AT + 8 * usize::from(*pair)..)?.get(..8)?)),
             What::Linked(..) | What::Link(..) => linked(what, |at| p.get(at).copied())?,
             What::Graphic(strip) => Val::Int((*p.get(STACK + 248 * usize::from(*strip - 0x28) + 244)? == 1).into()),
-            What::Taps(_) => Val::Int(0),
+            What::Taps(mix) => {
+                let before = (0..16).filter(|input| p[SENDS + 168 * input + 6 * usize::from(*mix) + 4] & 1 == 1).count();
+                Val::Int(match before { 16 => 2, 0 => 1, _ => 0 })
+            }
+            // The graphic EQ has its bands in these bytes.
+            What::Filter(mode, ..) if *p.get(*mode)? != 0 => return None,
+            What::Filter(_, at, kind) => kind.read(if kind.is_byte() { (*p.get(*at)?).into() } else { number(*at)? })?,
+            What::Detect(_) => Val::Int(0),
             // Nothing is loaded or asked until the page says so, and the desk never says which entry a slot has.
             What::Load(_) | What::Ask => Val::Int(0),
-            What::Analyser | What::Scene | What::Library => return None,
+            // The model and the firmware are added by the one who heard them.
+            What::Analyser | What::Scene | What::Library | What::Model | What::Firmware => return None,
         };
         Some((addr.clone(), val))
     };
@@ -622,9 +671,11 @@ fn effect_slot(what: &What) -> u8 {
 /// The list of scenes: 18 bytes each, first if there is one, then its name. None: not that list.
 fn scenes(p: &[u8]) -> Option<Vec<(String, Val)>> {
     let list = p.get(7..7 + SCENE_COUNT * 18)?;
-    // One without a name still has to show.
-    let name = |r: &[u8]| if r[0] == 0 { String::new() } else { Some(text(&r[1..17])).filter(|n| !n.trim().is_empty()).unwrap_or("No name".into()) };
-    Some(list.chunks(18).zip(1..).map(|(r, i)| (super::sqside::scene(i), Val::Text(name(r)))).collect())
+    Some(list.chunks(18).zip(1..).map(|(r, i)| (super::sqside::scene(i), Val::Text(scene_name(r[0], &r[1..17])))).collect())
+}
+/// The name of a scene that is there. One without a name still has to show.
+fn scene_name(there: u8, name: &[u8]) -> String {
+    if there & 1 == 0 { String::new() } else { Some(text(name)).filter(|n| !n.trim().is_empty()).unwrap_or("No name".into()) }
 }
 fn text(b: &[u8]) -> String {
     b.iter().take_while(|c| **c != 0).filter(|c| (b' '..=b'~').contains(c)).map(|c| char::from(*c)).collect()
@@ -851,10 +902,10 @@ mod tests {
         let says = |s: &mut Side, bytes: &str| s.decode(&hex(bytes)).unwrap();
         assert_eq!(says(&mut s, "7F 04 01 00 00 00 00"), []); // nobody asked
         assert_eq!(says(&mut s, "7F 00 02 00 00 00 7C C8"), [Said::Reply(hex("7F 01 00 00 00 00"))]);
-        assert_eq!(says(&mut s, "7F 02 06 00 00 00 01 01 02 03 A8 10"), [Said::Reply(hex("7F 0C 02 00 00 00 02 00"))]);
+        assert_eq!(says(&mut s, "7F 02 06 00 00 00 04 01 02 03 A8 10"), [Said::Reply(hex("7F 0C 02 00 00 00 02 00"))]);
         assert_eq!(says(&mut s, "7F 0D 02 00 00 00 01 00"), [Said::Reply([&SCENES[..], &ASK[..]].concat())]);
         assert_eq!(says(&mut s, "7F 04 01 00 00 00 00"), [Said::State(None)]);
-        assert_eq!(says(&mut s, "7F 00 02 00 00 00 7C C8 7F 02 06 00 00 00 01 01 02 03 A8 10 7F 0D 02 00 00 00 00 00"), []);
+        assert_eq!(says(&mut s, "7F 00 02 00 00 00 7C C8 7F 02 06 00 00 00 04 01 02 03 A8 10 7F 0D 02 00 00 00 00 00"), []);
         assert_eq!(s.alive(), (hex("7F 01 00 00 00 00 7F 00 02 00 00 00 96 CF"), Some((51_324, hex("7F 05 00 00 00 00")))));
         assert_eq!(s.alive(), (hex("7F 01 00 00 00 00"), None));
         assert_eq!(Side { opened: 2, ..Side::default() }.decode(&hex("7F 0D 02 00 00 00 00 00")), Some(vec![Said::Full]));
@@ -955,6 +1006,64 @@ mod tests {
         (p[25], p[33]) = (0x7a, 0x7d);
         let reduced = |p: &[u8], on: bool| match Side::default().meters(&frame(8, p), &|_| on).pop() { Some(Said::Meters(m)) => (m[0], m[4..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]]) / 256).collect::<Vec<_>>()), _ => panic!() };
         assert_eq!((reduced(&p, true), reduced(&p, false).1[2..4].to_vec()), ((REDUCTIONS, [vec![0, 0, -6, -3], vec![0; 28]].concat()), vec![0, 0]));
+    }
+
+    /// The desk's model, the feedback assistant's filters, sends before the fader as the state has them, "Detect", the outputs' limiters and a scene that the desk tells about.
+    #[test]
+    fn what_the_review_of_2_january_2027_added() {
+        let mut s = Side { opened: 1, ..Side::default() };
+        s.decode(&hex("7F 02 06 00 00 00 05 01 02 03 A8 10")).unwrap();
+        s.opened = 3;
+        let Some(Said::State(Some(all))) = s.decode(&frame(4, &pretend())).unwrap().pop() else { panic!() };
+        assert_eq!((find(&all, MODEL_AT), find(&all, FIRMWARE_AT)), (Some(Val::Int(2)), Some(Val::Int(1))));
+        let mut s = Side { opened: 1, ..Side::default() };
+        s.decode(&hex("7F 02 06 00 00 00 01 01 03 00 A8 10")).unwrap();
+        assert_eq!(s.who, [0, 2]);
+        assert!(fixed(MODEL_AT) && fixed(FIRMWARE_AT) && send(MODEL_AT, Val::Int(1)).is_empty() && state(&pretend()).is_some_and(|all| find(&all, MODEL_AT).is_none()));
+
+        // Filter 2 of output 1 takes 6 dB off and is "Live". Filter 1 isn't used. With the graphic EQ the same bytes are bands.
+        let mut p = pretend();
+        let stack = STACK + 248 * 8;
+        p[stack + 8..stack + 12].copy_from_slice(&[0, 0x7a, 0xa4, 0x5e]);
+        p[stack + 15] = 1;
+        let all = state(&p).unwrap();
+        assert!(matches!(find(&all, "/bus/01/fba/02/g"), Some(Val::Float(f)) if (f - 0.8).abs() < 0.001) && matches!(find(&all, "/bus/01/fba/02/f"), Some(Val::Float(_))));
+        assert_eq!((find(&all, "/bus/01/fba/02/live"), find(&all, "/bus/01/fba/01/live"), find(&all, "/bus/01/fba/01/g"), find(&all, "/main/st/fba/16/g")), (Some(Val::Int(1)), Some(Val::Int(0)), None, None));
+        p[stack + 244] = 1;
+        assert_eq!(find(&state(&p).unwrap(), "/bus/01/fba/02/g"), None);
+        assert!(fixed("/bus/01/fba/02/g") && !unproven("/bus/01/fba/02/g") && send("/bus/01/fba/02/g", Val::Float(0.5)).is_empty() && !has("/bus/01/fba/17/g") && !has("/ch/01/fba/01/g"));
+
+        // Every input's send to output 1 is before the fader, none to output 2, and one to output 3
+        let mut p = pretend();
+        for input in 0..16 {
+            p[SENDS + 168 * input + 6 * 8 + 4] = 1;
+        }
+        p[SENDS + 168 * 4 + 6 * 10 + 4] = 0xff;
+        let all = state(&p).unwrap();
+        assert_eq!((find(&all, "/bus/01/config/pre"), find(&all, "/bus/02/config/pre"), find(&all, "/bus/03/config/pre")), (Some(Val::Int(2)), Some(Val::Int(1)), Some(Val::Int(0))));
+
+        assert_eq!((send("/main/st/fba/detect", Val::Int(1)), send("/bus/02/fba/detect", Val::Int(1))), (hex("F7 1F 1F 0C 38 01 00 00"), hex("F7 1F 1F 0C 31 01 00 00")));
+        assert!(unproven("/bus/01/fba/detect") && !fixed("/bus/01/fba/detect") && send("/bus/01/fba/detect", Val::Int(0)).is_empty() && !has("/ch/01/fba/detect") && find(&all, "/bus/01/fba/detect") == Some(Val::Int(0)));
+
+        // The limiter of output 3 takes 3 dB off: after the 7 compressors
+        let mut p = [0, 0x80].repeat(404);
+        p[2 * 16 + 13] = 0x7d;
+        let Some(Said::Meters(m)) = Side::default().meters(&frame(9, &p), &|_| true).pop() else { panic!() };
+        assert_eq!((m[0], m[4..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]]) / 256).collect::<Vec<_>>()), (OUT_REDUCTIONS, [vec![0; 9], vec![-3], vec![0; 3]].concat()));
+
+        // The desk tells that scene 4 was stored, and that it is gone again
+        let scene = |there: u8| told(&[&[0x15, 2, 0x13, 0, there, 3, 0][..], &b"Chorus\0\0\0\0\0\0\0\0\0\0\0"[..]].concat());
+        assert_eq!((scene(1), scene(0)), (Some(Said::Values(vec![("/-snap/04/name".into(), Val::Text("Chorus".into()))])), Some(Said::Values(vec![("/-snap/04/name".into(), Val::Text(String::new()))]))));
+        assert_eq!((told(&hex("15 02 13 00 01 64 00 41 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00")), told(&hex("15 02 13 00 01 03 00 41"))), (None, None));
+
+        // Headphones: LR on both sockets of A, then another right one, and a state that stops in the middle of them
+        let mut p = pretend();
+        p[PHONES_AT..PHONES_AT + 8].copy_from_slice(&[0x38, 0, 7, 0, 0x38, 0, 8, 0]);
+        assert_eq!(find(&state(&p).unwrap(), "/config/phones/a"), Some(Val::Int(7)));
+        p[PHONES_AT + 4] = 0x32;
+        assert_eq!((find(&state(&p).unwrap(), "/config/phones/a"), find(&state(&p[..PHONES_AT + 2]).unwrap(), "/config/phones/a")), (Some(Val::Int(0)), None));
+        // A compressor's attack goes down to 0.03 ms
+        assert_eq!(send("/ch/01/dyn/attack", Val::Float(0.0)), hex("F7 10 10 11 00 00 60 22"));
     }
 
     #[test]
