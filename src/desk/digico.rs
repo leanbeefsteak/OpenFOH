@@ -3,9 +3,11 @@
 //!
 //! How many strips there are depends on the session, so that is asked first, and nothing else counts until it is known.
 //! It isn't known whether the desk reports changes by itself, so whatever was read once is read again and again.
+//! Preamp, trim, polarity, delay, filters, EQ, gate, compressor and loading a snapshot have one source only: they are unproven, see `unproven`.
 
-use super::{Desk, Event, Port, Val, db_to_level, level_to_db, osc};
+use super::{Desk, Event, Order, Port, Then, Val, db_to_level, level_to_db, osc};
 use rosc::OscType;
+use serde_json::Value;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
@@ -39,6 +41,7 @@ const KINDS: [Kind; 5] = [
 const INPUT: usize = 0;
 const AUX: usize = 1;
 const GROUP: usize = 2;
+const MATRIX: usize = 3;
 const CONTROL: usize = 4;
 type Sizes = [u16; KINDS.len()];
 
@@ -48,6 +51,120 @@ const SNAPSHOT: &str = "/Snapshots/Current_Snapshot";
 /// One of these tells the counts. Which one isn't clear, so all are asked.
 const ABOUT: [&str; 7] =
     [SESSION, "/Console/Channels", "/Console/Input_Channels", "/Console/Aux_Outputs", "/Console/Group_Outputs", "/Console/Matrix_Outputs", "/Console/Control_Groups"];
+
+/// The list of snapshots: the first asks how many there are, the second makes the desk send one `LISTED` for each.
+const LIST: [&str; 2] = ["/Snapshots/count", "/Snapshots/names"];
+const LISTED: &str = "/Snapshots/name";
+/// The list is asked for again after this many probes, so every 10 seconds: a lost answer is never repeated, and the desk may not say that the list changed.
+const RELIST: u8 = 25;
+/// So many snapshots the page has room for.
+const SHOWN: u16 = 200;
+/// Not a setting: what `unproven` is asked to learn whether a snapshot may be loaded.
+const LOAD: &str = "/-snap/load";
+
+/// How the page's value becomes the desk's number. The ranges are the desk's, so times are in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Scale {
+    Switch,
+    /// A switch that is on here when it is off there.
+    Not,
+    Lin(f32, f32),
+    Log(f32, f32),
+    /// The page has the place in this list. Another number from the desk isn't shown.
+    Pick(&'static [f32]),
+    /// The same, but the desk can have any number, and the page shows the nearest.
+    Near(&'static [f32]),
+}
+impl Scale {
+    fn to_desk(self, v: &Val) -> Option<f32> {
+        Some(match (self, v) {
+            (Scale::Switch, Val::Int(on)) => f32::from(u8::from(*on != 0)),
+            (Scale::Not, Val::Int(on)) => f32::from(u8::from(*on == 0)),
+            (Scale::Lin(a, b), Val::Float(f)) => a + (b - a) * *f,
+            (Scale::Log(a, b), Val::Float(f)) => a * (b / a).powf(*f),
+            (Scale::Pick(list) | Scale::Near(list), Val::Int(i)) => *list.get(usize::try_from(*i).ok()?)?,
+            _ => return None,
+        })
+    }
+    fn to_page(self, x: f32) -> Option<Val> {
+        Some(match self {
+            Scale::Switch => Val::Int(i32::from(x != 0.0)),
+            Scale::Not => Val::Int(i32::from(x == 0.0)),
+            Scale::Lin(a, b) => Val::Float(((x - a) / (b - a)).clamp(0.0, 1.0)),
+            Scale::Log(a, b) => Val::Float(((x.max(a) / a).ln() / (b / a).ln()).clamp(0.0, 1.0)),
+            Scale::Pick(list) => Val::Int(list.iter().position(|y| (x - y).abs() < 0.01)? as i32),
+            Scale::Near(list) => Val::Int(list.iter().enumerate().min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))?.0 as i32),
+        })
+    }
+}
+
+const IN: u8 = 1 << INPUT;
+const OUT: u8 = 1 << AUX | 1 << GROUP | 1 << MATRIX;
+const ANY: u8 = IN | OUT;
+/// The list has no working switch for a group's filters, so a group gets neither filter.
+const FILTERED: u8 = ANY & !(1 << GROUP);
+const HZ: Scale = Scale::Log(20.0, 20000.0);
+const GAIN: Scale = Scale::Lin(-18.0, 18.0);
+const Q: Scale = Scale::Log(0.1, 20.0);
+const TRIM: Scale = Scale::Lin(-40.0, 60.0);
+const THRESHOLD: Scale = Scale::Lin(-60.0, 0.0);
+/// Bands 1 and 2 can be a bell (1) or a high shelf (4), bands 3 and 4 a bell or a low shelf (3). What 2 is isn't said.
+const HIGH: Scale = Scale::Pick(&[1.0, 4.0]);
+const LOW: Scale = Scale::Pick(&[1.0, 3.0]);
+/// The desk takes any ratio from 1 to 50. The same list is in ui/digico.js.
+const RATIOS: Scale = Scale::Near(&[1.0, 1.1, 1.2, 1.3, 1.5, 1.7, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0, 30.0, 50.0]);
+
+/// The unproven settings of a strip: the page's name, the desk's, the scale, and which kinds of strip have it.
+struct More(&'static str, &'static str, Scale, u8);
+const MORE: &[More] = &[
+    More("preamp/gain", "Channel_Input/analog_gain", Scale::Lin(-20.0, 60.0), IN),
+    More("preamp/phantom", "Channel_Input/phantom", Scale::Switch, IN),
+    More("preamp/trim", "Channel_Input/trim", TRIM, IN),
+    More("preamp/invert", "Channel_Input/phase", Scale::Switch, IN),
+    More("preamp/trim", "Buss_Trim/trim", TRIM, OUT),
+    More("preamp/invert", "Buss_Trim/phase", Scale::Switch, OUT),
+    More("delay/on", "Channel_Delay/delay_on", Scale::Switch, ANY),
+    More("delay/time", "Channel_Delay/delay", Scale::Lin(0.0, 1.3), ANY),
+    More("preamp/hpon", "Filters/hi_filter_in", Scale::Switch, FILTERED),
+    More("preamp/hpf", "Filters/hi_filter_freq", HZ, FILTERED),
+    More("preamp/lpon", "Filters/lo_filter_in", Scale::Switch, FILTERED),
+    More("preamp/lpf", "Filters/lo_filter_freq", HZ, FILTERED),
+    More("eq/on", "EQ/eq_in", Scale::Switch, ANY),
+    More("eq/1/type", "EQ/eq_curve_1", HIGH, ANY),
+    More("eq/1/f", "EQ/eq_freq_1", HZ, ANY),
+    More("eq/1/g", "EQ/eq_gain_1", GAIN, ANY),
+    More("eq/1/q", "EQ/eq_Q_1", Q, ANY),
+    More("eq/1/bypass", "EQ/eq_on_1", Scale::Not, ANY),
+    More("eq/2/type", "EQ/eq_curve_2", HIGH, ANY),
+    More("eq/2/f", "EQ/eq_freq_2", HZ, ANY),
+    More("eq/2/g", "EQ/eq_gain_2", GAIN, ANY),
+    More("eq/2/q", "EQ/eq_Q_2", Q, ANY),
+    More("eq/2/bypass", "EQ/eq_on_2", Scale::Not, ANY),
+    More("eq/3/type", "EQ/eq_curve_3", LOW, ANY),
+    More("eq/3/f", "EQ/eq_freq_3", HZ, ANY),
+    More("eq/3/g", "EQ/eq_gain_3", GAIN, ANY),
+    More("eq/3/q", "EQ/eq_Q_3", Q, ANY),
+    More("eq/3/bypass", "EQ/eq_on_3", Scale::Not, ANY),
+    More("eq/4/type", "EQ/eq_curve_4", LOW, ANY),
+    More("eq/4/f", "EQ/eq_freq_4", HZ, ANY),
+    More("eq/4/g", "EQ/eq_gain_4", GAIN, ANY),
+    More("eq/4/q", "EQ/eq_Q_4", Q, ANY),
+    More("eq/4/bypass", "EQ/eq_on_4", Scale::Not, ANY),
+    More("gate/on", "Dynamics/gate_in", Scale::Switch, ANY),
+    More("gate/thr", "Dynamics/gate_thresh", THRESHOLD, ANY),
+    More("gate/range", "Dynamics/gate_range", Scale::Lin(0.0, 90.0), ANY),
+    More("gate/attack", "Dynamics/gate_attack", Scale::Log(0.00005, 0.1), ANY),
+    More("gate/hold", "Dynamics/gate_hold", Scale::Log(0.002, 2.0), ANY),
+    More("gate/release", "Dynamics/gate_release", Scale::Log(0.005, 10.0), ANY),
+    More("dyn/on", "Dynamics/comp_in", Scale::Switch, ANY),
+    More("dyn/thr", "Dynamics/comp_all_thresh", THRESHOLD, ANY),
+    More("dyn/mgain", "Dynamics/comp_all_gain", Scale::Lin(0.0, 40.0), ANY),
+    // That band 1 is the one of a plain compressor is a guess: the list doesn't say.
+    More("dyn/ratio", "Dynamics/comp_ratio_1", RATIOS, ANY),
+    More("dyn/attack", "Dynamics/comp_attack_1", Scale::Log(0.00002, 0.1), ANY),
+    More("dyn/release", "Dynamics/comp_release_1", Scale::Log(0.001, 10.0), ANY),
+    More("dyn/knee", "Dynamics/comp_knee_1", Scale::Pick(&[0.0, 1.0, 2.0]), ANY),
+];
 
 /// Counts the probes of every Digico, because until one is connected each probe comes from a new one.
 static PROBES: AtomicUsize = AtomicUsize::new(0);
@@ -74,6 +191,10 @@ pub struct Digico {
     probed: Cell<Option<Instant>>,
     answered: Cell<bool>,
     asked: Cell<Option<Instant>>,
+    /// The places in the desk's list of snapshots that it has told, counted as the desk counts them.
+    snapshots: BTreeSet<u16>,
+    /// How many probes ago the list was asked for.
+    listed: Cell<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +207,8 @@ enum What {
     SendLevel(u16),
     SendOn(u16),
     SendPan(u16),
+    /// A row of `MORE`.
+    More(u8),
 }
 /// Which kind of strip, its number from 1, and what of it.
 type Setting = (usize, u16, What);
@@ -129,6 +252,10 @@ impl Desk for Digico {
             (What::Mute, Val::Int(on)) => switch(*on == 0),
             (What::Solo | What::SendOn(_), Val::Int(on)) => switch(*on != 0),
             (What::Name, Val::Text(name)) => osc::text(name),
+            (What::More(i), v) => match MORE[usize::from(i)].2.to_desk(v) {
+                Some(x) if !fixed(setting) => OscType::Float(x),
+                _ => return vec![],
+            },
             _ => return vec![],
         };
         vec![osc::message(&to_desk(setting), vec![arg])]
@@ -137,8 +264,14 @@ impl Desk for Digico {
         // Some programs leave out the type list if there are no values.
         let msg = osc::parse(bytes).or_else(|| osc::parse(&[bytes, b",\0\0\0"].concat()))?;
         if let Some(base) = msg.addr.strip_suffix("/!") {
+            if base == "/Snapshots" {
+                return Some(self.relist());
+            }
             self.is_stale(base);
             return Some(vec![]);
+        }
+        if msg.addr == LISTED {
+            return Some(self.snapshot(&msg.args).into_iter().collect());
         }
         let (number, text) = match msg.args.into_iter().next() {
             Some(OscType::Float(f)) if f.is_finite() => (Some(f), None),
@@ -166,6 +299,10 @@ impl Desk for Digico {
             (What::Mute, Some(x), _) => Val::Int(i32::from(x == 0.0)),
             (What::Solo | What::SendOn(_), Some(x), _) => Val::Int(i32::from(x != 0.0)),
             (What::Name, _, Some(name)) => Val::Text(name),
+            (What::More(i), Some(x), _) => match MORE[usize::from(i)].2.to_page(x) {
+                Some(v) => v,
+                None => return Some(vec![]),
+            },
             _ => return Some(vec![]),
         };
         self.seen[usize::from(!matches!(setting.2, What::Fader | What::Mute))].insert(msg.addr);
@@ -173,7 +310,22 @@ impl Desk for Digico {
     }
 
     fn writable(&self, addr: &str) -> bool {
-        self.from_page(addr).is_some()
+        self.from_page(addr).is_some_and(|s| !fixed(s))
+    }
+    fn readable(&self, addr: &str) -> bool {
+        self.from_page(addr).is_some() || addr.strip_prefix("/-snap/").and_then(|a| a.strip_suffix("/name")).and_then(|n| number(n, 2)).is_some_and(|n| n <= SHOWN)
+    }
+    /// Everything in `MORE` and loading a snapshot: one program's list says it, and nobody has seen it work.
+    fn unproven(&self, addr: &str) -> bool {
+        addr == LOAD || self.from_page(addr).is_some_and(|s| matches!(s.2, What::More(_)))
+    }
+    /// Loads a snapshot by its place in the desk's own list, and only one that the desk has listed: whether that list counts from 0 or 1 isn't known.
+    fn order(&self, v: &Value) -> Option<Order> {
+        let a = v["snap"].as_array()?;
+        let place = a.get(1)?.as_u64().filter(|_| a[0] == "load" && a.len() == 2).and_then(|n| u16::try_from(n).ok())?;
+        let index = place.checked_sub(1).filter(|i| self.snapshots.contains(i))?;
+        self.listed.set(0); // the program forgets the names when it reads everything again
+        Some(Order { first: vec![], send: vec![osc::message(&format!("/Snapshots/Recall_Snapshot/{index}"), vec![])], only_if: vec![], then: Then::Reload { hold: true } })
     }
     fn longest_name(&self) -> usize {
         16
@@ -232,6 +384,26 @@ impl Digico {
     fn forget(&mut self) {
         self.seen = Default::default();
         self.stale.get_mut().clear();
+        self.snapshots.clear();
+        self.listed.set(0);
+    }
+    /// One line of the list of snapshots: its place in the list, its number × 100, its group and its name. The page's scene is the place + 1.
+    fn snapshot(&mut self, args: &[OscType]) -> Option<Event> {
+        let whole = |a: &OscType| match a {
+            OscType::Int(i) => Some(*i),
+            OscType::Float(f) if f.fract() == 0.0 => Some(*f as i32),
+            _ => None,
+        };
+        let [index, number, _, OscType::String(name)] = args else { return None };
+        let index = u16::try_from(whole(index)?).ok().filter(|i| *i < SHOWN && self.sizes.is_some())?;
+        let number = whole(number).filter(|n| *n >= 0)?;
+        self.snapshots.insert(index);
+        Some(Event::Value(snapshot_name(index), Val::Text(format!("{}.{:02} {name}", number / 100, number % 100))))
+    }
+    /// The desk says that its list of snapshots changed: the old names go, and it is asked for again.
+    fn relist(&mut self) -> Vec<Event> {
+        self.listed.set(0);
+        std::mem::take(&mut self.snapshots).into_iter().map(|i| Event::Value(snapshot_name(i), Val::Text(String::new()))).collect()
     }
     /// The desk says that something changed: one setting, or everything that starts like this.
     fn is_stale(&mut self, base: &str) {
@@ -249,6 +421,11 @@ impl Digico {
         } else {
             list.extend([SNAPSHOT.into(), ABOUT[self.about.get()].into()]);
             self.about.set((self.about.get() + 1) % ABOUT.len());
+            let n = self.listed.get();
+            self.listed.set((n + 1) % RELIST);
+            if let Some(a) = LIST.get(usize::from(n)) {
+                list.push((*a).into());
+            }
             let mut stale = self.stale.borrow_mut();
             if stale.is_empty() {
                 list.extend((0..2).flat_map(|i| self.next(i)));
@@ -289,6 +466,9 @@ impl Digico {
         let (kind, n, part) = split(addr)?;
         let kind = KINDS.iter().position(|k| k.0 == kind)?;
         let n = number(n, 2).filter(|n| *n <= sizes[kind])?;
+        if let Some(i) = MORE.iter().position(|m| m.0 == part && m.3 & (1 << kind) != 0) {
+            return Some((kind, n, What::More(i as u8)));
+        }
         let what = match (kind, part) {
             (CONTROL, "fader") => What::Fader,
             (CONTROL, "on") => What::Mute,
@@ -323,6 +503,7 @@ impl Digico {
             What::SendLevel(aux) => format!("{mix}/{aux:02}/level"),
             What::SendOn(aux) => format!("{mix}/{aux:02}/on"),
             What::SendPan(aux) => format!("{mix}/{aux:02}/pan"),
+            What::More(i) => format!("{base}/{}", MORE[usize::from(i)].0),
         }
     }
     /// "/Input_Channels/3/Aux_Send/12/send_level" -> input 3, send to aux 12.
@@ -331,6 +512,9 @@ impl Digico {
         let (kind, n, part) = split(addr)?;
         let kind = KINDS.iter().position(|k| k.1 == kind)?;
         let n = number(n, 1).filter(|n| *n <= sizes[kind])?;
+        if let Some(i) = MORE.iter().position(|m| m.1 == part && m.3 & (1 << kind) != 0) {
+            return Some((kind, n, What::More(i as u8)));
+        }
         let what = match part {
             "fader" => What::Fader,
             "mute" => What::Mute,
@@ -364,7 +548,15 @@ fn to_desk((kind, n, what): Setting) -> String {
         What::SendLevel(aux) => format!("{base}/Aux_Send/{aux}/send_level"),
         What::SendOn(aux) => format!("{base}/Aux_Send/{aux}/send_on"),
         What::SendPan(aux) => format!("{base}/Aux_Send/{aux}/send_pan"),
+        What::More(i) => format!("{base}/{}", MORE[usize::from(i)].1),
     }
+}
+/// The list doesn't mark the curves of an aux's bands 2 and 3 as something that can be set. They are only shown.
+fn fixed((kind, _, what): Setting) -> bool {
+    kind == AUX && matches!(what, What::More(i) if matches!(MORE[usize::from(i)].0, "eq/2/type" | "eq/3/type"))
+}
+fn snapshot_name(index: u16) -> String {
+    format!("/-snap/{:02}/name", index + 1)
 }
 fn question(addr: &str) -> Vec<u8> {
     osc::message(&format!("{addr}/?"), vec![])
@@ -383,6 +575,7 @@ fn number(s: &str, width: usize) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn msg(addr: &str, arg: impl Into<OscType>) -> Vec<u8> {
         osc::message(addr, vec![arg.into()])
@@ -468,10 +661,10 @@ mod tests {
             assert!(matches!(&events.iter().chain(&texts).collect::<Vec<_>>()[..], [Event::Value(a, _)] if a == ours), "{theirs}");
         }
         for bad in ["/ch/11/mix/fader", "/ch/00/mix/on", "/ch/1/mix/on", "/ch/001/mix/on", "/ch/01/mix/05/level", "/ch/01/mix/00/level", "/bus/01/mix/pan", "/grp/01/mix/pan", "/grp/01/mix/05/level", "/mtx/01/mix/01/level", "/bus/01/mix/01/level", "/dca/01/mix/fader", "/ch/01/fader", "/ch/01", "/mtx/03/mix/on",
-            "/-stat/solosw/21", "/-stat/solosw/00", "/Input_Channels/1/fader", "/ch/01/preamp/gain", "/Console/Name", "/main/st/mix/fader"] {
+            "/-stat/solosw/21", "/-stat/solosw/00", "/Input_Channels/1/fader", "/ch/01/preamp/pad", "/Console/Name", "/main/st/mix/fader"] {
             assert!(!d.writable(bad) && d.write(bad, &Val::Float(1.0)).is_empty(), "{bad}");
         }
-        for bad in ["/Input_Channels/11/fader", "/Input_Channels/01/fader", "/sd/Input_Channels/1/fader", "/Aux_Outputs/1/Panner/pan", "/Input_Channels/1/hard_mute", "/Input_Channels/1/Channel_Input/phantom", "/Input_Channels/1/Aux_Send/5/send_on"] {
+        for bad in ["/Input_Channels/11/fader", "/Input_Channels/01/fader", "/sd/Input_Channels/1/fader", "/Aux_Outputs/1/Panner/pan", "/Input_Channels/1/hard_mute", "/Input_Channels/1/Channel_Input/pad", "/Input_Channels/1/Aux_Send/5/send_on"] {
             assert_eq!(hear(&mut d, bad, 1.0_f32), vec![], "{bad}");
         }
     }
@@ -499,6 +692,93 @@ mod tests {
         assert_eq!(hear(&mut d, "/Input_Channels/3/mute", 1), vec![Event::Value("/ch/03/mix/on".into(), Val::Int(0))]);
         assert_eq!(hear(&mut d, "/Input_Channels/3/solo", true), vec![Event::Value("/-stat/solosw/03".into(), Val::Int(1))]);
         assert_eq!(hear(&mut d, "/Input_Channels/3/fader", f32::NAN), vec![]);
+    }
+
+    #[test]
+    fn the_unproven_settings_are_scaled_as_the_list_says() {
+        let mut d = desk();
+        for (a, v, theirs, arg) in [
+            ("/ch/03/preamp/gain", Val::Float(0.25), "/Input_Channels/3/Channel_Input/analog_gain", 0.0_f32),
+            ("/ch/03/preamp/phantom", Val::Int(1), "/Input_Channels/3/Channel_Input/phantom", 1.0),
+            ("/ch/03/preamp/trim", Val::Float(0.5), "/Input_Channels/3/Channel_Input/trim", 10.0),
+            ("/ch/03/preamp/invert", Val::Int(1), "/Input_Channels/3/Channel_Input/phase", 1.0),
+            ("/bus/02/preamp/trim", Val::Float(0.5), "/Aux_Outputs/2/Buss_Trim/trim", 10.0),
+            ("/bus/02/preamp/invert", Val::Int(1), "/Aux_Outputs/2/Buss_Trim/phase", 1.0),
+            ("/mtx/01/delay/time", Val::Float(0.5), "/Matrix_Outputs/1/Channel_Delay/delay", 0.65), // 650 ms goes as seconds
+            ("/grp/01/delay/on", Val::Int(1), "/Group_Outputs/1/Channel_Delay/delay_on", 1.0),
+            ("/ch/03/preamp/hpon", Val::Int(1), "/Input_Channels/3/Filters/hi_filter_in", 1.0),
+            ("/ch/03/preamp/hpf", Val::Float(0.0), "/Input_Channels/3/Filters/hi_filter_freq", 20.0),
+            ("/bus/01/preamp/lpf", Val::Float(1.0), "/Aux_Outputs/1/Filters/lo_filter_freq", 20000.0),
+            ("/ch/03/eq/on", Val::Int(0), "/Input_Channels/3/EQ/eq_in", 0.0),
+            ("/ch/03/eq/2/g", Val::Float(0.75), "/Input_Channels/3/EQ/eq_gain_2", 9.0),
+            ("/ch/03/eq/4/f", Val::Float(0.0), "/Input_Channels/3/EQ/eq_freq_4", 20.0),
+            ("/ch/03/eq/1/q", Val::Float(0.0), "/Input_Channels/3/EQ/eq_Q_1", 0.1),
+            ("/ch/03/eq/1/type", Val::Int(1), "/Input_Channels/3/EQ/eq_curve_1", 4.0),
+            ("/grp/01/eq/4/type", Val::Int(1), "/Group_Outputs/1/EQ/eq_curve_4", 3.0),
+            ("/mtx/02/eq/3/type", Val::Int(0), "/Matrix_Outputs/2/EQ/eq_curve_3", 1.0),
+            ("/ch/03/eq/3/bypass", Val::Int(1), "/Input_Channels/3/EQ/eq_on_3", 0.0),
+            ("/ch/03/gate/on", Val::Int(1), "/Input_Channels/3/Dynamics/gate_in", 1.0),
+            ("/ch/03/gate/thr", Val::Float(0.5), "/Input_Channels/3/Dynamics/gate_thresh", -30.0),
+            ("/ch/03/gate/range", Val::Float(0.5), "/Input_Channels/3/Dynamics/gate_range", 45.0),
+            ("/ch/03/gate/attack", Val::Float(0.0), "/Input_Channels/3/Dynamics/gate_attack", 0.00005), // 0.05 ms
+            ("/ch/03/gate/hold", Val::Float(0.0), "/Input_Channels/3/Dynamics/gate_hold", 0.002),
+            ("/ch/03/gate/release", Val::Float(0.0), "/Input_Channels/3/Dynamics/gate_release", 0.005),
+            ("/bus/01/dyn/on", Val::Int(1), "/Aux_Outputs/1/Dynamics/comp_in", 1.0),
+            ("/ch/03/dyn/thr", Val::Float(0.5), "/Input_Channels/3/Dynamics/comp_all_thresh", -30.0),
+            ("/ch/03/dyn/mgain", Val::Float(0.5), "/Input_Channels/3/Dynamics/comp_all_gain", 20.0),
+            ("/ch/03/dyn/ratio", Val::Int(8), "/Input_Channels/3/Dynamics/comp_ratio_1", 3.0),
+            ("/ch/03/dyn/attack", Val::Float(0.0), "/Input_Channels/3/Dynamics/comp_attack_1", 0.00002),
+            ("/ch/03/dyn/release", Val::Float(0.0), "/Input_Channels/3/Dynamics/comp_release_1", 0.001),
+            ("/ch/03/dyn/knee", Val::Int(2), "/Input_Channels/3/Dynamics/comp_knee_1", 2.0),
+        ] {
+            assert!(d.unproven(a) && d.writable(a), "{a}");
+            assert_eq!(d.read(a), Some(question(theirs)), "{a}");
+            assert_eq!(d.write(a, &v), vec![msg(theirs, arg)], "{a}");
+            assert_eq!(hear(&mut d, theirs, arg), vec![Event::Value(a.into(), v)], "{a}"); // and back
+        }
+        assert!(!d.unproven("/ch/03/mix/fader") && !d.unproven("/ch/03/mix/01/on") && !d.unproven("/-stat/solosw/03") && !d.unproven("/ch/03/config/name"));
+        // The desk can have any ratio, and the page shows the nearest. A curve without a name isn't shown.
+        assert_eq!(hear(&mut d, "/Input_Channels/3/Dynamics/comp_ratio_1", 2.2_f32), vec![Event::Value("/ch/03/dyn/ratio".into(), Val::Int(6))]);
+        assert_eq!(hear(&mut d, "/Input_Channels/3/EQ/eq_curve_1", 2.0_f32), vec![]);
+        assert_eq!(hear(&mut d, "/Input_Channels/3/EQ/eq_curve_1", 3.0_f32), vec![]); // a low shelf is for bands 3 and 4
+        assert_eq!(hear(&mut d, "/Input_Channels/3/Channel_Input/analog_gain", 99.0_f32), vec![Event::Value("/ch/03/preamp/gain".into(), Val::Float(1.0))]);
+        // The curves of an aux's bands 2 and 3 are only shown.
+        assert!(!d.writable("/bus/01/eq/2/type") && d.readable("/bus/01/eq/3/type") && d.write("/bus/01/eq/2/type", &Val::Int(1)).is_empty() && d.writable("/bus/01/eq/1/type") && d.writable("/grp/01/eq/2/type"));
+        for bad in ["/grp/01/preamp/hpon", "/grp/01/preamp/lpf", "/bus/01/preamp/gain", "/mtx/01/preamp/phantom", "/dca/01/eq/on", "/dca/01/preamp/trim", "/ch/03/eq/5/f", "/ch/03/dyn/mode", "/ch/11/eq/on"] {
+            assert!(!d.readable(bad) && !d.unproven(bad) && d.write(bad, &Val::Int(1)).is_empty(), "{bad}");
+        }
+        for (a, v) in [("/ch/03/dyn/ratio", Val::Int(19)), ("/ch/03/dyn/ratio", Val::Int(-1)), ("/ch/03/eq/1/type", Val::Int(2)), ("/ch/03/eq/on", Val::Float(1.0)), ("/ch/03/eq/1/g", Val::Int(1))] {
+            assert!(d.write(a, &v).is_empty(), "{a} {v:?}");
+        }
+        for bad in ["/Group_Outputs/1/Filters/hi_filter_in", "/Aux_Outputs/1/Channel_Input/phantom", "/Control_Groups/1/EQ/eq_in", "/Input_Channels/3/Buss_Trim/trim", "/Input_Channels/3/Dynamics/comp_ratio_2"] {
+            assert_eq!(hear(&mut d, bad, 1.0_f32), vec![], "{bad}");
+        }
+    }
+
+    #[test]
+    fn snapshots_are_listed_and_only_a_listed_one_is_loaded() {
+        let mut d = desk();
+        let list = |d: &mut Digico, index: i32, number: i32, name: &str| d.decode(&osc::message(LISTED, vec![OscType::Int(index), OscType::Int(number), OscType::Int(0), osc::text(name)])).unwrap();
+        let load = |d: &Digico, n: i32| d.order(&json!({"snap": ["load", n]})).map(|o| (o.send, o.then));
+        assert!(asked(&mut d).contains(&LIST[0].to_string()) && asked(&mut d).contains(&LIST[1].to_string()) && !asked(&mut d).iter().any(|a| LIST.contains(&a.as_str())));
+        assert_eq!(list(&mut d, 0, 100, "Intro"), vec![Event::Value("/-snap/01/name".into(), Val::Text("1.00 Intro".into()))]);
+        assert_eq!(list(&mut d, 4, 250, "Song 2"), vec![Event::Value("/-snap/05/name".into(), Val::Text("2.50 Song 2".into()))]);
+        assert_eq!((list(&mut d, 200, 100, "Too far"), list(&mut d, -1, 100, "x"), list(&mut d, 1, -5, "x")), (vec![], vec![], vec![]));
+        assert_eq!(d.decode(&osc::message(LISTED, vec![OscType::Int(1), osc::text("short")])), Some(vec![]));
+        // The desk gets the place in its own list back, and never a place it didn't list.
+        assert_eq!(load(&d, 5), Some((vec![osc::message("/Snapshots/Recall_Snapshot/4", vec![])], Then::Reload { hold: true })));
+        assert_eq!(load(&d, 1).map(|o| o.0), Some(vec![osc::message("/Snapshots/Recall_Snapshot/0", vec![])]));
+        assert!(load(&d, 2).is_none() && load(&d, 0).is_none() && load(&d, -1).is_none() && load(&d, 70000).is_none());
+        assert!(d.order(&json!({"snap": ["save", 5]})).is_none() && d.order(&json!({"snap": ["load"]})).is_none() && d.order(&json!({"snap": ["load", 5, "A"]})).is_none() && d.order(&json!({"scene": ["load", 5]})).is_none());
+        assert!(d.unproven(LOAD) && d.readable("/-snap/05/name") && d.readable("/-snap/200/name") && !d.readable("/-snap/201/name") && !d.readable("/-snap/5/name") && !d.writable("/-snap/05/name") && !d.writable(LOAD));
+        // The desk says that the list changed: the old names go, nothing can be loaded, and the list is asked for again.
+        assert_eq!(d.decode(b"/Snapshots/!\0\0\0\0"), Some(vec![Event::Value("/-snap/01/name".into(), Val::Text(String::new())), Event::Value("/-snap/05/name".into(), Val::Text(String::new()))]));
+        assert!(load(&d, 5).is_none() && asked(&mut d).contains(&LIST[0].to_string()) && asked(&mut d).contains(&LIST[1].to_string()));
+        // Another snapshot is loaded: everything is read again, the list too.
+        list(&mut d, 4, 250, "Song 2");
+        hear(&mut d, SNAPSHOT, 3);
+        assert_eq!(hear(&mut d, SNAPSHOT, 4), vec![Event::Reload { hold: true }]);
+        assert!(load(&d, 5).is_none() && asked(&mut d).contains(&LIST[0].to_string()));
     }
 
     #[test]
@@ -559,7 +839,7 @@ mod tests {
         assert_eq!(d.decode(b"/Input_Channels/1/!\0"), Some(vec![])); // no type list, and not channel 10
         assert_eq!(asked(&mut d).iter().filter(|a| a.starts_with("/Input_Channels/")).collect::<Vec<_>>(), ["/Input_Channels/1/Panner/pan", "/Input_Channels/1/fader"]);
         d.decode(&osc::message("/Input_Channels/!", vec![]));
-        assert_eq!((asked(&mut d).len(), asked(&mut d).len()), (14, 3 + 9));
+        assert_eq!((asked(&mut d).len(), asked(&mut d).len()), (15, 3 + 9)); // the first also asks for the list of snapshots
         d.decode(&osc::message("/Console/Session/!", vec![]));
         let next = asked(&mut d);
         assert!(ABOUT.iter().all(|a| next.iter().any(|n| n == a)));
@@ -573,7 +853,8 @@ mod tests {
             hear(&mut d, &format!("/Input_Channels/{}/solo", n), 0.0_f32);
         }
         for (d, all) in [(Digico::default(), 8), (d, 1 + 1 + 7 + 16)] {
-            let first: BTreeSet<_> = (0..400).flat_map(|_| d.probe().into_iter().take(3)).collect();
+            // The list of snapshots is only asked for now and then, so it can take long to come first.
+            let first: BTreeSet<_> = (0..400).flat_map(|_| d.probe().into_iter().take(3)).filter(|b| !b.starts_with(b"/Snapshots/count") && !b.starts_with(b"/Snapshots/names")).collect();
             assert_eq!(first.len(), all);
         }
     }

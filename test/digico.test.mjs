@@ -38,11 +38,32 @@ test('the smallest and the largest session', () => {
   assert.deepEqual(big.sendOf(big.CH[383], big.BUS[191]), { level: '/ch/384/mix/192/level', on: '/ch/384/mix/192/on', pan: ['/ch/384/mix/192/pan', 'Aux 192'] });
 });
 
-test('nothing is shown that isn’t certain', () => {
+test('what has one source only is unproven, and what nobody describes isn’t there at all', () => {
   S.use('digico', 'Quantum 338');
-  const s = S.CH[0];
-  assert.deepEqual([S.RACKS, S.eqBands(s), S.gateFor(s).length, S.compFor(s).length, S.filterFor(s).length, S.ROUTING.length, S.LEVELS.length, S.MUTES], Array(8).fill(0));
-  assert.deepEqual([S.inputOf(s), S.ampOf(s, []), S.SNAPSHOTS, S.SHOWFILE, S.meterOf(s), S.mainsOf(s)], [undefined, -1, undefined, false, undefined, undefined]);
+  const s = S.CH[0], aux = S.BUS[0], grp = S.MAIN, cg = S.DCA[0];
+  assert.deepEqual([S.RACKS, S.ROUTING.length, S.LEVELS.length, S.MUTES, S.geqFor(s).length, S.insertFor(s).length], Array(6).fill(0));
+  assert.deepEqual([S.SHOWFILE, S.meterOf(s), S.mainsOf(s), S.sendOf(s, aux).tap], [false, undefined, undefined, undefined]);
+  for (const strip of [s, aux, grp, S.MTX[0]]) {
+    const all = [...S.filterFor(strip), ...S.gateFor(strip), ...S.compFor(strip), ...S.extrasFor(strip).flatMap(([, rows]) => rows), ...(S.inputOf(strip)?.pre ?? []), ['eq/on'], ...S.range(S.eqBands(strip), (i) => S.eqBand(strip, i).map(([p]) => [`eq/${i}/${p}`])).flat()];
+    assert.equal(all.length, strip === grp ? 38 : 42, strip.short); // and an input has its gain and 48 V besides
+    assert.ok(all.every(([a]) => S.unproven(`${strip.base}/${a}`)) && S.doubtOf(strip), strip.short);
+  }
+  assert.deepEqual([S.ampOf(s, []), S.ampPath(3), S.unproven('/ch/03/preamp/gain'), S.unproven('/ch/03/preamp/phantom'), S.hasPhantom(3), S.inputOf(aux), S.ampOf(aux, [])], [1, '/ch/03/preamp', true, true, true, undefined, -1]);
+  // What was there before stays a normal control.
+  for (const a of ['/ch/01/mix/fader', '/ch/01/mix/on', '/ch/01/mix/pan', '/ch/01/config/name', '/ch/01/mix/01/level', '/ch/01/mix/01/on', '/ch/01/mix/01/pan', '/-stat/solosw/01', '/dca/01/fader', '/grp/01/mix/01/on']) assert.ok(!S.unproven(a), a);
+  // A group has no filters, and a control group has nothing of all this.
+  assert.deepEqual([S.filterFor(grp).map(([a]) => a), S.filterFor(s).length, S.eqBands(cg), S.gateFor(cg).length, S.compFor(cg).length, S.filterFor(cg).length, S.extrasFor(cg).length, S.doubtOf(cg)], [['delay/on', 'delay/time'], 6, 0, 0, 0, 0, 0, undefined]);
+  // Bands 1 and 2 can be a high shelf, bands 3 and 4 a low shelf. On an aux the curves of bands 2 and 3 are only shown.
+  assert.deepEqual(S.range(4, (i) => [S.eqTypes(s, i).names.join(), S.eqShape(1, i), S.eqShape(0, i)]), [['Bell,High shelf', 4, 2], ['Bell,High shelf', 4, 2], ['Bell,Low shelf', 1, 2], ['Bell,Low shelf', 1, 2]]);
+  assert.ok(S.fixedAt('/bus/01/eq/2/type') && S.fixedAt('/bus/12/eq/3/type') && !S.fixedAt('/bus/01/eq/1/type') && !S.fixedAt('/grp/01/eq/2/type') && !S.fixedAt('/ch/01/eq/2/type') && S.EQBYPASS);
+  // The ranges of the list, with times in ms here.
+  const spec = (list, a) => list.find(([x]) => x === a)[2], ends = (x) => [x.to(0), x.to(1)].map((n) => +n.toPrecision(6));
+  assert.deepEqual([ends(S.gainOf(1)[1]), ends(spec(S.inputOf(s).pre, 'preamp/trim')), ends(spec(S.filterFor(s), 'preamp/hpf')), ends(spec(S.filterFor(s), 'delay/time')), ends(S.EQ.f), ends(S.EQ.g), ends(S.EQ.q)], [[-20, 60], [-40, 60], [20, 20000], [0, 1300], [20, 20000], [-18, 18], [0.1, 20]]);
+  assert.deepEqual(['thr', 'range', 'attack', 'hold', 'release'].map((a) => ends(spec(S.gateFor(s), `gate/${a}`))), [[-60, 0], [0, 90], [0.05, 100], [2, 2000], [5, 10000]]);
+  assert.deepEqual(['thr', 'mgain', 'attack', 'release'].map((a) => ends(spec(S.compFor(s), `dyn/${a}`))), [[-60, 0], [0, 40], [0.02, 100], [1, 10000]]);
+  assert.deepEqual([S.RATIOS.length, S.RATIOS[0], S.RATIOS.at(-1), spec(S.compFor(s), 'dyn/ratio').names.length, spec(S.compFor(s), 'dyn/knee').names], [19, 1, 50, 19, ['Hard', 'Medium', 'Soft']]);
+  // Loading a snapshot is unproven too. Nothing can be saved, renamed or deleted.
+  assert.deepEqual([S.SNAPSHOTS.load.max, S.SNAPSHOTS.names, S.SNAPSHOTS.silent, S.SNAPSHOTS.edit, S.SNAPSHOTS.count, S.unproven('/-snap/load'), S.unproven('/-snap/01/name')], [200, 200, true, undefined, undefined, true, false]);
 });
 
 test('the menu says how to set up the desk', () => {

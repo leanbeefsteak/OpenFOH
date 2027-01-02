@@ -1139,7 +1139,12 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
             app.send(&to, bytes).await;
         }
     }
-    let order = app.lock().desk.order(v).filter(|_| !late);
+    let order = {
+        let m = app.lock();
+        // A desk where loading a scene is unproven says so under this name.
+        let allowed = !late && (m.unproven || !m.desk.unproven("/-snap/load"));
+        m.desk.order(v).filter(|_| allowed)
+    };
     if let Some(Order { first, send, only_if, then }) = order {
         let two = !first.is_empty();
         let mut go = true;

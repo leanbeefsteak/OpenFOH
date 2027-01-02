@@ -168,7 +168,7 @@ function bind(a, f) {
   if (vals.has(a)) f(vals.get(a)); else ask([a]);
 }
 function set(a, v) {
-  if (!online() || !vals.has(a) || vals.get(a) === v || S.fixedAt(a)) return;
+  if (!online() || !vals.has(a) || vals.get(a) === v || S.fixedAt(a) || !proven(a)) return;
   learn(a, v);
   if (offline) {
     // Inputs and routing decide which preamp a channel shows. A real mixer works this out itself.
@@ -448,7 +448,7 @@ function stripTop(s) {
     k.classList.add('badge', area);
     return k;
   };
-  if (S.inputOf(s)) {
+  if (inputOf(s)) {
     const src = h('div', { class: 'src' }, S.sourceAt(s).length ? '–' : '');
     let amp = -1;
     const label = () => { src.textContent = S.sourceName(s, amp, (a) => vals.get(`${b}/${a}`)); };
@@ -464,9 +464,9 @@ function stripTop(s) {
     });
     el.append(src, gain, power);
   }
-  if (S.gateFor(s).length) el.append(badge(`${b}/gate/on`, 'Gate', 'G', 'gt'), mini(s, 'Gate', 'g1'));
+  if (gateFor(s).length) el.append(badge(`${b}/gate/on`, 'Gate', 'G', 'gt'), mini(s, 'Gate', 'g1'));
   if (eqBands(s)) el.append(...(S.EQSWITCH ? [badge(`${b}/eq/on`, 'EQ', 'EQ', 'eqb')] : []), mini(s, 'EQ', 'g2'));
-  if (S.compFor(s).length) el.append(badge(`${b}/dyn/on`, 'Compressor', 'C', 'cp'), mini(s, 'Compressor', 'g3'));
+  if (compFor(s).length) el.append(badge(`${b}/dyn/on`, 'Compressor', 'C', 'cp'), mini(s, 'Compressor', 'g3'));
   return el;
 }
 function strip(s, bus = 0) {
@@ -589,8 +589,8 @@ function layersPage() {
 const bindText = (el, a, t) => { bind(a, () => { el.textContent = t; }); el.textContent = t; return el; };
 
 // ---- One strip in detail ----
-const stagesOf = (s) => (!eqBands(s) ? [...(S.hasName(s) || S.hasColour(s) || !S.targetsOf(s) ? ['Config'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])] : ['Overview', 'Config', ...(S.gateFor(s).length ? ['Gate'] : []), 'EQ', ...(S.geqFor(s).length ? ['Graphic EQ'] : []),
-  ...(S.compFor(s).length ? ['Compressor'] : []), ...(S.insertFor(s).length ? ['Insert'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])]);
+const stagesOf = (s) => (!eqBands(s) ? [...(S.hasName(s) || S.hasColour(s) || !S.targetsOf(s) ? ['Config'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])] : ['Overview', 'Config', ...(gateFor(s).length ? ['Gate'] : []), 'EQ', ...(S.geqFor(s).length ? ['Graphic EQ'] : []),
+  ...(compFor(s).length ? ['Compressor'] : []), ...(S.insertFor(s).length ? ['Insert'] : []), ...(S.targetsOf(s) ? ['Sends'] : []), ...(S.mainsOf(s) ? ['Main'] : [])]);
 const stageOf = (s) => (stagesOf(s).includes(view.stage) ? view.stage : stagesOf(s)[0]);
 const SWITCH = ({ Gate: 'gate/on', EQ: 'eq/on', Compressor: 'dyn/on', Insert: 'insert/on', 'Graphic EQ': 'geq/on' });
 
@@ -612,7 +612,7 @@ function stageTab(s, name) {
   if (name === 'Config') {
     const el = h('button', open, h('i', { class: 'lamp' }, 'Config'));
     for (const [a, name] of [['delay/on', 'Delay'], ['preamp/hpon', 'Low cut']]) if (canFilter(s, a)) el.append(lamp(`${b}/${a}`, name));
-    if (S.inputOf(s)) { const p48 = h('i', { style: 'display:contents' }); el.append(p48); preamp(s, (n, p) => p48.replaceChildren(...(n < 0 || !S.hasPhantom(n) ? [] : [lamp(`${p}/phantom`, '+48', 'hot')]))); }
+    if (inputOf(s)) { const p48 = h('i', { style: 'display:contents' }); el.append(p48); preamp(s, (n, p) => p48.replaceChildren(...(n < 0 || !S.hasPhantom(n) ? [] : [lamp(`${p}/phantom`, '+48', 'hot')]))); }
     return el;
   }
   if (name === 'Insert' || name === 'Graphic EQ') return h('button', open, lamp(`${b}/${SWITCH[name]}`, name));
@@ -736,7 +736,7 @@ function ampTiles(s) {
   return box;
 }
 function overviewPage(s) {
-  const b = s.base, to = S.targetsOf(s), input = S.inputOf(s);
+  const b = s.base, to = S.targetsOf(s), input = inputOf(s);
   const col = (cls, ...kids) => h('div', { class: `col ${cls}` }, ...kids);
   const block = (stage, ...kids) => col(stage.toLowerCase(), stage === 'EQ' && !S.EQSWITCH ? null : control(`${b}/${SWITCH[stage]}`, stage, S.toggle(`${stage} on`, `${stage} off`)), mini(s, stage, 'big'), ...kids);
   /** Controls for the settings that this mixer has. */
@@ -744,16 +744,16 @@ function overviewPage(s) {
   return h('div', { class: 'overview' },
     col('config', h('button', { onclick: () => go({ stage: 'Config' }) }, 'Config'), input ? ampTiles(s) : null,
       ...at(tile, input?.pre ?? [], 'preamp/invert'), linkTile(s)),
-    S.gateFor(s).length ? block('Gate', ...at(line, S.gateFor(s), 'gate/thr', 'gate/range')) : null,
+    gateFor(s).length ? block('Gate', ...at(line, gateFor(s), 'gate/thr', 'gate/range')) : null,
     eqBands(s) ? block('EQ', ...at(tile, filterFor(s), 'preamp/hpon')) : null,
-    S.compFor(s).length ? block('Compressor', ...at(line, S.compFor(s), 'dyn/thr'), ...at(row, S.compFor(s), 'dyn/ratio')) : null,
+    compFor(s).length ? block('Compressor', ...at(line, compFor(s), 'dyn/thr'), ...at(row, compFor(s), 'dyn/ratio')) : null,
     to ? col('sends', ...to.map((t) => line(S.sendOf(s, t).level, named(h('span'), t), S.level))) : null);
 }
 function configPage(s) {
   const b = s.base, at = `${b}/`, titles = S.labelFixed(s) ? [] : [S.hasName(s) && 'Name', S.hasColour(s) && 'Colour'].filter(Boolean);
   const name = titles.length ? panel(titles[0], S.hasName(s) ? tile(`${b}/config/name`, 'Name', S.text) : null, S.hasColour(s) ? tile(`${b}/config/color`, 'Colour',
     S.pick(S.COLOURNAMES)) : null) : null;
-  const from = S.inputOf(s), input = from ? [panel('Source', ...tiles(at, from.source), ampTiles(s))] : [];
+  const from = inputOf(s), input = from ? [panel('Source', ...tiles(at, from.source), ampTiles(s))] : [];
   if (from?.pre.length) input.push(panel('Input', ...tiles(at, from.pre.filter(([a]) => proven(at + a)))));
   for (const [title, part] of [['Low cut', 'preamp'], ['Delay', 'delay']]) { const list = filterFor(s).filter(([a]) => a.startsWith(part)); if (list.length) input.push(panel(title, ...tiles(at, list))); }
   const groups = S.groupsOf(s), el = h('div', { class: 'panels' }, ...input, name,
@@ -946,7 +946,7 @@ function eqBody(s, graphic) {
 /** Everything the gate or compressor drawing needs. */
 function dynamics(s, stage) {
   const comp = stage === 'Compressor', part = comp ? 'dyn' : 'gate', span = comp ? 60 : 80; // span: the graph runs from -span to 0 dB
-  const list = (comp ? S.compFor : S.gateFor)(s), at = (p) => `${s.base}/${part}/${p}`;
+  const list = (comp ? compFor : gateFor)(s), at = (p) => `${s.base}/${part}/${p}`;
   const specOf = (p) => list.find(([a]) => a === `${part}/${p}`)?.[2], usual = { mode: comp ? 0 : 3, thr: 0, mgain: 0, range: span }; // for a mixer without that control
   const v = (p) => { const spec = specOf(p), x = vals.get(at(p)); return !spec ? usual[p] : spec.to ? spec.to(x) : x; };
   const out = comp ? (x) => S.compOut(v('mode'), v('thr'), v('ratio'), v('mgain'), x) : (x) => S.gateOut(v('mode'), v('thr'), v('range'), x);
@@ -1051,6 +1051,10 @@ const proven = (a) => !S.unproven(a) || (!offline && !!status.unproven);
 /** The same for a strip's EQ and filters. */
 function eqBands(s) { return proven(`${s.base}/eq/on`) ? S.eqBands(s) : 0; }
 function filterFor(s) { return S.filterFor(s).filter(([a]) => proven(`${s.base}/${a}`)); }
+/** And for its gate, compressor and input, each by the one setting that stands for it. */
+function gateFor(s) { return proven(`${s.base}/gate/on`) ? S.gateFor(s) : []; }
+function compFor(s) { return proven(`${s.base}/dyn/on`) ? S.compFor(s) : []; }
+function inputOf(s) { return proven(`${s.base}/preamp/gain`) ? S.inputOf(s) : undefined; }
 /** Dials can't each ask, so their page asks once, and again after a no. */
 let doubted = false;
 function doubt(s) {
@@ -1614,6 +1618,7 @@ function loadPage() {
   const { load: { lists, ...limits }, note, silent, names, edit: seen, more } = S.SNAPSHOTS, edit = more && !offline && status.unproven ? more : seen; // more: how far with the unproven controls on
   const number = h('input', { type: 'number', ...limits, required: true, 'aria-label': 'Scene number' }), list = lists && h('select', { 'aria-label': 'Scene list' }, ...lists.map((x) => h('option', { value: x }, x)));
   const load = async (n, from, name) => {
+    if (!proven('/-snap/load')) return say('Loading a scene is unproven on this desk. Turn on “Show unproven controls” on the Connect page first.', 10000);
     const what = `scene ${from ? `${from} ` : ''}${n}${name ? ` “${name}”` : ''}`;
     if (await sure(`Load ${what}? It changes the mixer at once.`)) command({ snap: ['load', n, ...(from ? [from] : [])] }, silent && !name ? `Asked for ${what}. The mixer doesn’t say whether it has that one.` : `Loading ${what}…`, silent);
   };
@@ -1792,7 +1797,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls are guesses: they have one source only, or the page can’t show what the desk has. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack, the tube stage, the Opto compressor’s recovery and taking an input out of a gang on the SQ, sends before or after the fader on the Yamaha CL and QL, loading another effect on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack, the tube stage, the Opto compressor’s recovery and taking an input out of a gang on the SQ, sends before or after the fader on the Yamaha CL and QL, loading another effect on the CQ, the low cut and EQ of a DM3’s inputs, and on a DiGiCo everything but faders, mutes, names, pan, solo and sends: preamp, trim, polarity, delay, filters, EQ, gate, compressor and loading a snapshot. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;
