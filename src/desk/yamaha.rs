@@ -5,7 +5,7 @@ use super::{Desk, Event, Order, Port, Then, Val, db_to_level, level_to_db};
 use serde_json::Value;
 use std::{
     cell::RefCell,
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -30,6 +30,8 @@ pub struct Yamaha {
     /// and none can be changed before that. Those at 0 dB mean the same in both and wait here.
     per_db: Option<i32>,
     zero: BTreeSet<String>,
+    /// The scenes whose names were asked for and not answered yet, in that order: an error doesn't say which scene it is about.
+    asked: RefCell<VecDeque<String>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,6 +82,8 @@ enum Kind {
     Link,
     /// The kind of dynamics a CL or QL has in a place, as a number in `DYNA`. Only to look at.
     Dyna,
+    /// One of these words, as its place in the list. Only to look at.
+    Word(&'static [&'static str]),
     /// The name of a scene. Its cell is the desk's list and number, and it is asked for with `ssinfo_ex`.
     Scene,
 }
@@ -91,6 +95,9 @@ const PATCH: &str = "/config/patch";
 const OFF: i32 = -32768;
 /// What a CL or QL can have in a place for dynamics: the long word and the short one. Which of them it sends isn't known, so both are read.
 const DYNA: [(&str, &str); 7] = [("GATE", "GATE"), ("DUCKING", "DUCK"), ("COMPRESSOR", "COMP"), ("EXPANDER", "EXP"), ("COMPANDER-H", "CPDH"), ("COMPANDER-S", "CPDS"), ("DE-ESSER", "DeES")];
+/// The kinds of EQ, by the desks' own words. Another word shows nothing.
+const DM3_EQ: &[&str] = &["BOLD", "CLASSIC", "LEGACY"];
+const DM_EQ: &[&str] = &["PRECISE", "AGGRESSIVE", "SMOOTH", "LEGACY"];
 const LONGEST_LINE: usize = 4096;
 /// This long after our own change, only the read-back decides whether two halves are still the same: they can be reported one at a time.
 const OURS: Duration = Duration::from_secs(1);
@@ -181,7 +188,7 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                 for y in 0..n {
                     put(format!("{at}/{to}/{:02}/level", y + 1), format!("{desk}/{path}/Level"), x, y, halves, Kind::Level);
                     put(format!("{at}/{to}/{:02}/on", y + 1), format!("{desk}/{path}/On"), x, y, halves, Kind::Switch);
-                    // The TF has none on its sends to Mono and the matrices. On the CL and QL the address is only read in firmware 5.91, and which of 0 and 1 is pre is a guess: unproven.
+                    // The TF has none on its sends to Mono and the matrices. On the CL and QL the address has two sources, the desk's own list and firmware 5.91, but which of 0 and 1 is pre has one, the CL5's firmware: unproven.
                     if dm3 || z.series == Series::Dm || tf && matches!(path, "ToMix" | "ToFx") || cl && matches!(path, "ToMix" | "ToMtrx") {
                         put(format!("{at}/{to}/{:02}/pre", y + 1), format!("{desk}/{path}/PrePost"), x, y, halves, Kind::Switch);
                     }
@@ -236,8 +243,14 @@ fn spots(z: Size) -> HashMap<String, Spot> {
             if dm3 && page == "ch" {
                 put(format!("{at}/preamp/hpon"), format!("{desk}/HPF/On"), x, 0, 1, Kind::Switch);
                 put(format!("{at}/preamp/hpf"), format!("{desk}/HPF/Freq"), x, 0, 1, Kind::Log(200.0, 6000.0));
+                put(format!("{at}/preamp/lpon"), format!("{desk}/LPF/On"), x, 0, 1, Kind::Switch); // only the switch: nobody gives its frequency
                 put(format!("{at}/eq/1/type"), format!("{desk}/PEQ/LowShelving/On"), x, 0, 1, Kind::Switch);
                 put(format!("{at}/eq/4/type"), format!("{desk}/PEQ/HighShelving/On"), x, 0, 1, Kind::Switch);
+            }
+            // A DM3's own list has these two switches for its mixes and matrices, and no frequency for them.
+            if dm3 && matches!(page, "bus" | "mtx") {
+                put(format!("{at}/preamp/hpon"), format!("{desk}/HPF/On"), x, 0, 1, Kind::Switch);
+                put(format!("{at}/preamp/lpon"), format!("{desk}/LPF/On"), x, 0, 1, Kind::Switch);
             }
             // The inputs of a CL or QL have two places for dynamics, and a threshold of −72 dB in the first. Everything else has one, from −54 dB. In tenths of a dB.
             if cl && page != "dca" {
@@ -251,6 +264,7 @@ fn spots(z: Size) -> HashMap<String, Spot> {
             let bands = if processed { if page == "ch" { 4 } else { 8 } } else if dm3 && matches!(page, "ch" | "bus" | "mtx") { 4 } else { 0 };
             if bands > 0 {
                 put(format!("{at}/eq/on"), format!("{desk}/PEQ/On"), x, 0, 1, Kind::Switch);
+                put(format!("{at}/eq/model"), format!("{desk}/PEQ/Type"), x, 0, 1, Kind::Word(if dm3 { DM3_EQ } else { DM_EQ }));
             }
             for y in 0..bands {
                 for (what, path, kind) in [
@@ -259,7 +273,8 @@ fn spots(z: Size) -> HashMap<String, Spot> {
                     ("q", "Q", Kind::Log(100.0, 16_000.0)),
                     ("bypass", "Bypass", Kind::Switch),
                 ] {
-                    if processed || what != "bypass" {
+                    // A DM3's mixes and matrices have no bypass in the desk's own list. Its inputs have one in the firmware: unproven, as their whole EQ.
+                    if processed || what != "bypass" || page == "ch" {
                         put(format!("{at}/eq/{}/{what}", y + 1), format!("{desk}/PEQ/Band/{path}"), x, y, 1, kind);
                     }
                 }
@@ -301,6 +316,9 @@ fn spots(z: Size) -> HashMap<String, Spot> {
             put(format!("{at}/dimmer"), "Monitor/DimmerOn".into(), i, 0, 1, Kind::Switch);
             put(format!("/config/cue/{}/on", i + 1), on.into(), i, 0, 1, Kind::Switch);
             put(format!("/config/cue/{}/level", i + 1), level.into(), i, 0, 1, Kind::Level);
+            if cl {
+                put(format!("/config/cue/{}/release", i + 1), "Cue/FaderCueRelease".into(), i, 0, 1, Kind::Switch);
+            }
         }
         if z.series == Series::Dm {
             put(format!("{at}/phones"), "Monitor/PhonesLevelLink".into(), i, 0, 1, Kind::Switch);
@@ -396,6 +414,7 @@ fn to_page(kind: Kind, said: &str) -> Option<Val> {
         Kind::Colour => Some(Val::Int(colour(said))),
         Kind::Link => Some(Val::Int(number()?)),
         Kind::Dyna => Some(Val::Int(DYNA.iter().position(|(long, short)| said.eq_ignore_ascii_case(long) || said.eq_ignore_ascii_case(short))? as i32)),
+        Kind::Word(words) => Some(Val::Int(words.iter().position(|w| said.eq_ignore_ascii_case(w))? as i32)),
         Kind::Bits | Kind::Gain(..) | Kind::Scene => None,
     }
 }
@@ -444,10 +463,22 @@ impl Yamaha {
             ("OK" | "OKm", "get") | ("NOTIFY", "set") => self.setting(rest, told),
             ("NOTIFY", "mtr") => meters(rest, self.size?.series),
             // scene_a 20 "A20" "GAME" "" user: the list, the number, that number as the desk shows it, the name, a comment and the kind.
+            // The name ends at the first `" "` after it starts, so it may have a quote in it.
             ("OK" | "OKm", "ssinfo_ex") => {
-                let mut parts = rest.split('"');
-                let (addr, _) = self.back.get(parts.next()?.trim())?;
-                Some(Event::Value(addr.clone(), Val::Text(parts.nth(2)?.into())))
+                let (key, fields) = rest.split_once(" \"")?;
+                let (addr, _) = self.back.get(key.trim())?;
+                let mut asked = self.asked.borrow_mut();
+                if let Some(i) = asked.iter().position(|k| k == key.trim()) {
+                    asked.drain(..=i); // answers come in the order of the questions, so those before it got none
+                }
+                let name = fields.split_once("\" \"")?.1;
+                Some(Event::Value(addr.clone(), Val::Text(name[..name.find("\" \"").or_else(|| name.rfind('"'))?].into())))
+            }
+            // What a scene that was never stored answers isn't known. An error doesn't name the scene, so it is taken for the oldest question, and for an empty name: asking again wouldn't help.
+            // shortcut: a desk that errors and also answers later than we ask again can blank the wrong name until the next reload; count questions and answers if a real DM3 does that.
+            ("ERROR", "ssinfo_ex") => {
+                let key = self.asked.borrow_mut().pop_front()?;
+                Some(Event::Value(self.back.get(&key)?.0.clone(), Val::Text(String::new())))
             }
             ("OK" | "OKm" | "ERROR", v) if v.starts_with("ssrecall") => Some(Event::Done("load", status != "ERROR")),
             // A scene was recalled. "modified" only says that something was changed since, and mustn't stop the hand that did it.
@@ -552,7 +583,7 @@ impl Desk for Yamaha {
         self.size.is_some_and(|z| match z.series {
             Series::Cl => addr.ends_with("/pre"),
             Series::Dm => addr.ends_with("/preamp/ab"),
-            Series::Dm3 => addr.starts_with("/ch/") && (addr.contains("/eq/") || addr.contains("/preamp/hp")),
+            Series::Dm3 => addr.starts_with("/ch/") && (addr.contains("/eq/") || addr.contains("/preamp/")),
             _ => false,
         })
     }
@@ -561,6 +592,7 @@ impl Desk for Yamaha {
     }
     /// The model comes last, because that answer is what counts as connected and the name must be known by then.
     fn probe(&self) -> Vec<Vec<u8>> {
+        self.asked.borrow_mut().clear(); // a new connection owes no answers
         vec![b"devinfo devicename\ndevinfo productname\n".to_vec()]
     }
     fn keep_alive(&self) -> Vec<Vec<u8>> {
@@ -580,6 +612,9 @@ impl Desk for Yamaha {
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
         let spot = self.spots.get(addr)?;
         let ask = if spot.kind == Kind::Scene { "ssinfo_ex" } else { "get" };
+        if spot.kind == Kind::Scene && !self.asked.borrow().contains(&spot.cells[0]) {
+            self.asked.borrow_mut().push_back(spot.cells[0].clone());
+        }
         Some(spot.cells.iter().rev().map(|c| format!("{ask} {c}\n")).collect::<String>().into_bytes())
     }
     fn write(&self, addr: &str, v: &Val) -> Vec<Vec<u8>> {
@@ -618,7 +653,7 @@ impl Desk for Yamaha {
         Some(events)
     }
     fn writable(&self, addr: &str) -> bool {
-        !addr.starts_with(MUTE_NAME) && !addr.ends_with(PATCH) && self.spots.get(addr).is_some_and(|s| !matches!(s.kind, Kind::Link | Kind::Dyna | Kind::Scene))
+        !addr.starts_with(MUTE_NAME) && !addr.ends_with(PATCH) && self.spots.get(addr).is_some_and(|s| !matches!(s.kind, Kind::Link | Kind::Dyna | Kind::Word(_) | Kind::Scene))
     }
     fn readable(&self, addr: &str) -> bool {
         self.spots.contains_key(addr)
@@ -752,6 +787,13 @@ mod tests {
             ("DM3", "/ch/01/eq/on", Val::Int(0), "InCh/PEQ/On 0 0 0"),
             ("DM3", "/ch/16/eq/1/type", Val::Int(1), "InCh/PEQ/LowShelving/On 15 0 1"),
             ("DM3", "/ch/16/eq/4/type", Val::Int(0), "InCh/PEQ/HighShelving/On 15 0 0"),
+            ("DM3", "/ch/16/eq/4/bypass", Val::Int(1), "InCh/PEQ/Band/Bypass 15 3 1"),
+            ("DM3", "/ch/16/preamp/lpon", Val::Int(1), "InCh/LPF/On 15 0 1"),
+            ("DM3", "/bus/06/preamp/hpon", Val::Int(1), "Mix/HPF/On 5 0 1"),
+            ("DM3", "/bus/06/preamp/lpon", Val::Int(0), "Mix/LPF/On 5 0 0"),
+            ("DM3", "/mtx/02/preamp/hpon", Val::Int(0), "Mtrx/HPF/On 1 0 0"),
+            ("DM3", "/mtx/02/preamp/lpon", Val::Int(1), "Mtrx/LPF/On 1 0 1"),
+            ("CL5", "/config/cue/1/release", Val::Int(1), "Cue/FaderCueRelease 0 0 1"),
             ("DM5", "/ch/60/preamp/trim", Val::Float(0.8), "InCh/DigitalGain 59 0 0"),
             ("DM7", "/ch/120/preamp/trim", Val::Float(0.0), "InCh/DigitalGain 119 0 -9600"),
             ("DM7", "/ch/120/preamp/ab", Val::Int(1), "InCh/PatchSelect 119 0 1"),
@@ -774,7 +816,7 @@ mod tests {
             assert_eq!(sent(&desk(model), a, v), format!("set MIXER:Current/{line}\n"));
         }
         for (model, bad) in [("CL5", "/ch/01/mix/st1"), ("CL5", "/ch/01/eq/on"), ("CL5", "/ch/01/preamp/hpon"), ("CL5", "/ch/01/preamp/invert"), ("CL5", "/config/monitor/1/phones"), ("CL5", "/bus/01/config/patch"), ("CL5", "/mono/01/mix/balance"), ("CL5", "/ch/01/mix/balance"), ("TF1", "/mtx/01/mix/balance"), ("TF1", "/auxin/01/mix/balance"), ("TF1", "/mono/01/mix/balance"), ("DM3", "/fxrtn/01/mix/balance"),
-            ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/auxin/01/eq/on"), ("DM3", "/ch/01/preamp/hpslope"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpon"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
+            ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/bus/01/eq/1/type"), ("DM3", "/bus/01/eq/5/f"), ("DM3", "/auxin/01/eq/on"), ("DM3", "/ch/01/preamp/hpslope"), ("DM3", "/main/01/eq/on"), ("DM3", "/bus/01/preamp/hpf"), ("DM3", "/main/01/preamp/hpon"), ("DM3", "/ch/01/preamp/lpf"), ("DM3", "/bus/01/eq/1/bypass"), ("DM3", "/main/01/eq/model"), ("CL5", "/ch/01/eq/model"), ("DM7", "/config/cue/1/release"), ("TF1", "/config/cue/1/release"), ("TF1", "/ch/01/mono/01/pre"), ("TF1", "/bus/01/mtx/01/pre"), ("TF1", "/ch/01/config/patch"), ("TF1", "/ch/01/link"), ("TF1", "/headamp/01/phantom"), ("CL5", "/main/02/mix/on"), ("CL5", "/dca/01/grp/dca"),
             ("CL5", "/ch/01/mono/01/on"), ("CL5", "/fxrtn/01/mix/on"), ("CL5", "/headamp/01/phantom"), ("TF1", "/-stat/solosw/01"), ("TF1", "/ch/01/preamp/gain"), ("TF1", "/ch/01/grp/dca"), ("TF1", "/ch/01/mtx/01/on"), ("TF1", "/bus/01/mix/pan"), ("TF1", "/bus/01/mtx/01/pan"),
             ("TF1", "/fxrtn/01/fx/01/on"), ("TF1", "/config/monitor/1/on"), ("TF1", "/bus/01/link"), ("TF1", "/ch/01/mix/st1"),
             ("CL5", "/bus/01/dyn2/thr"), ("CL5", "/dca/01/dyn1/thr"), ("TF1", "/ch/01/dyn1/thr"), ("DM7", "/ch/01/dyn1/thr"), ("DM3", "/ch/01/preamp/trim"), ("CL5", "/ch/01/preamp/ab"), ("DM7", "/bus/01/preamp/trim"), ("DM3", "/bus/01/eq/4/type"),
@@ -807,13 +849,39 @@ mod tests {
         assert_eq!(sent(&d, "/ch/72/dyn2/type", Val::Int(1)), "");
         assert_eq!(d.read("/main/01/dyn1/thr").unwrap(), b"get MIXER:Current/St/Dyna1/Threshold 1 0\nget MIXER:Current/St/Dyna1/Threshold 0 0\n");
 
+        // What kind of EQ a strip has, in the desk's own words. An input's is unproven on the DM3, as its whole EQ.
+        for (model, a, line, word, n) in [("DM3", "/bus/06/eq/model", "Mix/PEQ/Type 5 0", "\"CLASSIC\"", 1), ("DM3", "/ch/16/eq/model", "InCh/PEQ/Type 15 0", "Legacy", 2), ("DM7", "/mtx/12/eq/model", "Mtrx/PEQ/Type 11 0", "\"SMOOTH\"", 2)] {
+            let mut d = desk(model);
+            assert_eq!(d.read(a).unwrap(), format!("get MIXER:Current/{line}\n").into_bytes());
+            assert_eq!(said(&mut d, &format!("OK get MIXER:Current/{line} {word}")), value_of(a, Val::Int(n)), "{a}");
+            assert_eq!(said(&mut d, &format!("OK get MIXER:Current/{line} \"VINTAGE\"")), [], "{a}"); // a word we don't know shows nothing
+            assert!(d.readable(a) && !d.writable(a) && sent(&d, a, Val::Int(0)).is_empty() && d.unproven(a) == (model == "DM3" && a.starts_with("/ch/")), "{a}");
+        }
+        let d = desk("DM3");
+        assert!(d.unproven("/ch/01/preamp/lpon") && d.unproven("/ch/01/eq/1/bypass") && !d.unproven("/bus/01/preamp/hpon") && !d.unproven("/bus/01/preamp/lpon") && !desk("CL5").unproven("/config/cue/1/release"));
+
         let mut d = desk("DM3");
         assert_eq!(d.read("/-snap/20/name").unwrap(), b"ssinfo_ex scene_a 20\n");
         assert_eq!(said(&mut d, "OK ssinfo_ex scene_a 20 \"A20\" \"GAME\" \"\" user"), value_of("/-snap/20/name", Val::Text("GAME".into())));
         assert_eq!(said(&mut d, "OK ssinfo_ex scene_a 99 \"A99\" \"\" \"\" user"), value_of("/-snap/99/name", Val::Text(String::new())));
+        // A quote in the name or the comment doesn't cut the name short.
+        for (fields, name) in [("\"12\" tom\" \"\" user", "12\" tom"), ("\"a\"b\"c\" \"x\" user", "a\"b\"c"), ("\"Band\" \"the \"big\" one\" user", "Band"), ("\"\" \"note\" user", "")] {
+            assert_eq!(said(&mut d, &format!("OK ssinfo_ex scene_a 20 \"A20\" {fields}")), value_of("/-snap/20/name", Val::Text(name.into())), "{fields}");
+        }
+        // An error stands for the oldest question without an answer, and means no name. Nothing was asked for now, so this one means nothing.
         for bad in ["OK ssinfo_ex scene_b 20 \"B20\" \"GAME\" \"\" user", "OK ssinfo_ex scene_a 0 \"A00\" \"x\" \"\" user", "OK ssinfo_ex scene_a 20", "OK ssinfo_ex scene_a 20 \"A20\"", "ERROR ssinfo_ex WrongFormat", "OK ssinfo_ex"] {
             assert_eq!(said(&mut d, bad), [], "{bad}");
         }
+        for n in [5, 6, 6, 7, 8] {
+            d.read(&format!("/-snap/{n:02}/name")); // 6 is asked for again before its answer came
+        }
+        assert_eq!(said(&mut d, "ERROR ssinfo_ex WrongFormat"), value_of("/-snap/05/name", Val::Text(String::new())));
+        assert_eq!(said(&mut d, "OK ssinfo_ex scene_a 7 \"A07\" \"Encore\" \"\" user"), value_of("/-snap/07/name", Val::Text("Encore".into()))); // 6 got no answer
+        assert_eq!(said(&mut d, "ERROR ssinfo_ex WrongFormat"), value_of("/-snap/08/name", Val::Text(String::new())));
+        assert_eq!(said(&mut d, "ERROR ssinfo_ex WrongFormat"), []);
+        d.read("/-snap/09/name");
+        d.probe(); // connected again
+        assert_eq!(said(&mut d, "ERROR ssinfo_ex WrongFormat"), []);
         assert!(d.readable("/-snap/99/name") && !d.writable("/-snap/99/name"));
         assert_eq!(sent(&d, "/-snap/20/name", Val::Text("Mine".into())), "");
         assert!(d.unproven("/ch/01/eq/1/type") && desk("DM7").unproven("/ch/01/preamp/ab") && !desk("DM7").unproven("/ch/01/preamp/trim") && !desk("DM7").unproven("/ch/01/eq/1/type"));
@@ -997,7 +1065,7 @@ mod tests {
                     Kind::Level | Kind::Lin(..) | Kind::Gain(..) => Val::Float(0.5),
                     Kind::Log(..) => Val::Float(1.0),
                     Kind::Name => Val::Text("Bass Gtr".into()),
-                    Kind::Link | Kind::Dyna | Kind::Scene => continue,
+                    Kind::Link | Kind::Dyna | Kind::Word(_) | Kind::Scene => continue,
                     _ => Val::Int(1),
                 };
                 d.paired.insert(a.clone(), true);

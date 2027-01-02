@@ -122,8 +122,9 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     await until(() => page.status.unproven, 'unproven controls');
     const touched = await allTheWay(dm3, S.ALL);
     page.send({ unproven: false });
-    // What the desk has and we leave alone: pans of stereo strips, link groups, effect returns into effects, the types of EQ bands and the names of mute groups.
-    const left = Object.keys(dm3.desk).filter((k) => !/(StInCh|FxRtnCh|St)\/\w+\/Pan|InputChLink|FxRtnCh\/ToFx|Band\/Type|MuteGrpCtrl\/Label/.test(k)).length;
+    // What the desk has and we leave alone: pans of stereo strips, link groups, effect returns into effects, the types of EQ bands, the kind of EQ and the names of mute groups.
+    const left = Object.keys(dm3.desk).filter((k) => !/(StInCh|FxRtnCh|St)\/\w+\/Pan|InputChLink|FxRtnCh\/ToFx|Band\/Type|PEQ\/Type|MuteGrpCtrl\/Label/.test(k)).length;
+    assert.ok(['InCh/LPF/On 15 0', 'InCh/PEQ/Band/Bypass 15 3', 'Mix/HPF/On 5 0', 'Mtrx/LPF/On 1 0'].every((k) => dm3.sets.some((x) => x.startsWith(`${k} `))));
     assert.equal(touched, left);
   });
 
@@ -148,6 +149,25 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     await until(() => page.v[named] === 'GAME' && page.v[ON] !== undefined, 'read again', 40000); // the page asks for everything it ever wanted again
     assert.deepEqual([dm3.recalled, dm3.sets.length, dm3.errors], [['a20'], before, []]);
     dm3.recalled.length = 0;
+  });
+  await t.test('DM3: a scene that answers with an error has no name, and is asked for once', async () => {
+    const at = '/-snap/50/name', asked = () => dm3.errors.filter((l) => l === 'ssinfo_ex scene_a 50').length;
+    dm3.unstored = true;
+    page.ask([at]);
+    await until(() => page.v[at] === '', 'an empty name');
+    await sleep(2500); // five tries would have come by now
+    assert.equal(asked(), 1);
+    dm3.unstored = false;
+    dm3.errors.splice(0, dm3.errors.length, ...dm3.errors.filter((l) => !l.startsWith('ssinfo_ex')));
+  });
+  await t.test('DM3: what kind of EQ a mix has is shown, and can’t be changed from here', async () => {
+    const kind = '/bus/06/eq/model', before = dm3.sets.length;
+    dm3.desk['MIXER:Current/Mix/PEQ/Type 5 0'].v = 'LEGACY';
+    page.ask([kind]);
+    await until(() => page.v[kind] === 2, 'the kind');
+    page.press(kind, 0);
+    await sleep(300);
+    assert.deepEqual([dm3.sets.length, dm3.get('Mix/PEQ/Type 5 0')], [before, 'LEGACY']);
   });
   await t.test('a change at the desk shows on both pages, also a fader pulled to −∞', async () => {
     dm3.change('InCh/Fader/Level 0 0', -1000);
@@ -358,8 +378,8 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   const paths = (list) => [...new Set(list.map((k) => k.match(/^(?:MIXER:Current\/)?(\S+)/)[1]))].sort();
   for (const [mixer, ip, name, model, left] of [
     // What each has and we leave alone, or only read.
-    [cl5, CL5, 'Theatre', 'CL5', /Patch|Surr|Dyna\d\/Type|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
-    [ql1, QL1, 'FOH desk', 'QL1', /Patch|Surr|Dyna\d\/Type|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
+    [cl5, CL5, 'Theatre', 'CL5', /Patch|Surr|Dyna\d\/Type|StInCh\/\w+\/Pan|MuteMaster\/Label|ChLink/],
+    [ql1, QL1, 'FOH desk', 'QL1', /Patch|Surr|Dyna\d\/Type|StInCh\/\w+\/Pan|MuteMaster\/Label|ChLink/],
     [tf, TF, 'Pub', 'TF-RACK', /PanLink|PanMode|Role|(StInCh|FxRtnCh)\/\w+\/Pan|ToStereo|MuteMaster\/Label/],
   ]) {
     await t.test(`${model}: connecting only reads, and every kind of setting reaches the desk, over its whole range`, async () => {

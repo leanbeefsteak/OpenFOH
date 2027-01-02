@@ -100,7 +100,9 @@ Paths start with `MIXER:Current/` unless they say `IO:`. X is the strip and Y wh
 | `InCh/PatchSelect` | 0 | 0, 1 (Y7). **Unproven**, see below | DM5, DM7 |
 | `<InCh, Mix, Mtrx>/PEQ/On`, `LowShelving/On`, `HighShelving/On` | 0 | 0, 1. The shelves are the types of the first and last band on the page | DM5, DM7 |
 | `…/PEQ/Band/Freq`, `Gain`, `Q`, `Bypass` | band: 4 on inputs, 8 on the others | Hz × 10, 200 to 200000. dB × 100, ±1800 (Y7 prints 10 as the scale, but that would be ±180 dB). × 1000, 100 to 16000. 0, 1. The matrices' `Freq` is in Y7 and missing in PL | DM5, DM7 |
-| `Mix/PEQ/On`, `Mtrx/PEQ/On`, and `PEQ/Band/Freq`, `Gain`, `Q` | 0, and band: 4 | The same limits as on the DM5 and DM7. PL gives no units for the DM3, and Y3 leaves this EQ out, so the units are taken from Y7. PL's starting values fit: 1250 would be 125 Hz, and 700 a Q of 0.7. **Reported**, not tried. There is no bypass per band | DM3 |
+| `Mix/PEQ/On`, `Mtrx/PEQ/On`, and `PEQ/Band/Freq`, `Gain`, `Q` | 0, and band: 4 | The same limits as on the DM5 and DM7. PL gives no units for the DM3, and Y3 leaves this EQ out, so the units are taken from Y7. PL's starting values fit: 1250 would be 125 Hz, and 700 a Q of 0.7. **Reported**, not tried. The desk's own list has no bypass per band (PL). The firmware has an address for one (FW), which isn't used | DM3 |
+| `Mix/HPF/On`, `Mix/LPF/On`, `Mtrx/HPF/On`, `Mtrx/LPF/On` | 0 | 0, 1. The low cut and high cut of a mix or matrix, as switches only: the desk's own list has no frequency for them (PL), and the firmware has the same addresses (FW). On the page under Config. What the frequency is can only be seen at the desk | DM3 |
+| `<InCh, Mix, Mtrx>/PEQ/Type` | 0 | a word that says what kind of EQ the strip has. Only read, and shown under Config as EQ type. DM5, DM7: PRECISE, AGGRESSIVE, SMOOTH, LEGACY. DM3: BOLD, CLASSIC, LEGACY (FW), and on its inputs **unproven**, as their whole EQ. That the desk writes the words like this is a **guess**. Any other word shows nothing | DM3, DM5, DM7 |
 
 Whether the desk tells us what else moved after a move of ours is unknown. So after each, the neighbouring strip (1 and 2, 3 and 4) and the send to the neighbouring mix or matrix are read again too, in case they are a pair.
 
@@ -119,7 +121,7 @@ Whether the desk tells us what else moved after a move of ours is unknown. So af
 | CL, QL: `ssinfo_ex MIXER:Lib/Scene <number>` | nobody has written one down | **Guess** (CM) |
 | Which scenes exist, without asking for each | | **Unknown**. What an empty place answers isn't known either |
 
-The page's list of named scenes counts from 1 and knows a single list, while the DM3 has 0 to 99 twice. So the page lists the scenes of **list A from 1 to 99** that have a name, and Load there loads from list A. Scene 0 and list B are loaded by their number, without a name. Each name is asked for by itself when the Scenes page opens, 99 questions in all. That a scene without a name answers with an empty name is a **guess**. If it answers with an error, it just isn't listed. Only the name is used, not the comment.
+The page's list of named scenes counts from 1 and knows a single list, while the DM3 has 0 to 99 twice. So the page lists the scenes of **list A from 1 to 99** that have a name, and Load there loads from list A. Scene 0 and list B are loaded by their number, without a name. Each name is asked for by itself when the Scenes page opens, 99 questions in all. That a scene without a name answers with an empty name is a **guess**. If it answers with an error, it isn't listed and isn't asked for again. An error doesn't say which scene it is about, so OpenFOH takes it for the oldest question that has no answer yet. A double quote inside a name is kept: the name ends where the comment starts. Names are read again after a scene is loaded, but not when one is stored or renamed at the desk: use "Reload from mixer" then. Only the name is used, not the comment.
 
 **Muted by a DCA.** A DCA that is off mutes its channels (Yamaha's CL5 manual). Where the desk tells who is in it (DM5, DM7, CL, QL), the page then writes `DCA 1` on the Mute button of a channel that is otherwise open. That the channel's own switch stays on is a **guess**. Who is in a mute group isn't told, so those can't be shown.
 
@@ -169,11 +171,11 @@ It is still a **guess** until somebody tries it, so listen before you rely on it
 
 | Part | Models | Why not |
 |---|---|---|
-| `PEQ/Type` (PRECISE, AGGRESSIVE, SMOOTH, LEGACY), `PEQ/BankSelect` | DM5, DM7 | No place on the page, and the numbers of the types are unknown |
-| Mix and matrix HPF and LPF switches | DM3 | PL has no frequency for them |
-| `InCh/HPF/On`, `InCh/HPF/Freq`, `InCh/PEQ/On`, `InCh/PEQ/Band/Freq`, `Gain`, `Q`, `InCh/PEQ/LowShelving/On`, `HighShelving/On` | DM3 | **Unproven**, so OpenFOH only shows and sends them with **Show unproven controls** on (Connect page); the page says so and asks once. The addresses are in FW and in the DM3 Editor 3.10, but a real DM3 doesn't list them for other programs (PL), so it may refuse them. The desk's own model has a low cut of 20 to 600 Hz at 12 dB per octave and four bands: low, two mids, high. That the address counts them 0 to 3 in that order, and that the values are Hz × 10, dB × 100 and Q × 1000 as for its mixes, are **guesses**: FW passes them through code that wasn't read. In the desk's own model the low band is a bell or a low shelf and the high band a bell, a high shelf or a high cut, and both start as shelves (FW). That the two shelving switches are those types is a **guess**. A high band that is a high cut is drawn as a shelf. Left out: `InCh/HPF/Slope` (fixed), `InCh/LPF/…`, `PEQ/Band/Bypass` and `PEQ/Type` |
+| Choosing `PEQ/Type`, and `PEQ/BankSelect` | DM3, DM5, DM7 | The type is a word and is shown, see above. Choosing one isn't offered: nobody has seen a desk take the words. What `BankSelect` takes is unknown |
+| The frequency of the low cut and high cut of mixes and matrices | DM3 | PL has none for them. The switches are in use, see above |
+| `InCh/HPF/On`, `InCh/HPF/Freq`, `InCh/PEQ/On`, `InCh/PEQ/Band/Freq`, `Gain`, `Q`, `InCh/PEQ/LowShelving/On`, `HighShelving/On` | DM3 | **Unproven**, so OpenFOH only shows and sends them with **Show unproven controls** on (Connect page); the page says so and asks once. The addresses are in FW and in the DM3 Editor 3.10, but a real DM3 doesn't list them for other programs (PL), so it may refuse them. The desk's own model has a low cut of 20 to 600 Hz at 12 dB per octave and four bands: low, two mids, high. That the address counts them 0 to 3 in that order, and that the values are Hz × 10, dB × 100 and Q × 1000 as for its mixes, are **guesses**: FW passes them through code that wasn't read. In the desk's own model the low band is a bell or a low shelf and the high band a bell, a high shelf or a high cut, and both start as shelves (FW). That the two shelving switches are those types is a **guess**. A high band that is a high cut is drawn as a shelf. Also unproven, on the same two sources: `InCh/PEQ/Band/Bypass` (0, 1, a bypass per band, beside the EQ's switch) and `InCh/LPF/On` (0, 1, the high cut, as a switch only). `InCh/PEQ/Type` is only read. Left out: `InCh/HPF/Slope` (fixed), and `InCh/LPF/Freq` and `Slope`, whose limits nobody gives |
 | `PEQ/Band/Type` of mixes and matrices | DM3 | A word of up to 6 letters, of which only `Bell` is known (PL). The desk knows three words (FW), but the other two aren't written down anywhere. The page draws every band as a bell, so the curve is wrong for a band that is something else |
-| Storing scenes | all | The desks have `ssupdate_ex` for it (FW), and it overwrites without asking (CM). How the number is written is only in CM, and no desk's answer to it has been written down. It would have to be an unproven control, and the page and the server have no way yet to hold back an unproven order. There is no command to rename or delete a scene (FW) |
+| Storing scenes | all | The desks have `ssupdate_ex` for it (FW), and it overwrites without asking (CM). How the number is written is only in CM, and no desk's answer to it has been written down. It would have to be an unproven control, and isn't built: a wrong number would overwrite another scene. There is no command to rename or delete a scene (FW) |
 | Scene names | all but the DM3 | See Scenes above |
 | Putting a strip into a link group | all | `InputChLink/…/Assign` and `OutputChLink/…/Assign` take a group number: up to 9 on the DM3 (PL), 52 on the DM5 and DM7 (DE), 40 for inputs and 17 for mixes on the CL and QL (PC, which marks them as read only). Nobody says whether writing a free number makes a new group, or what the desk then copies between the strips. Linking copies settings from one strip to another, so this isn't tried blind |
 | What a link group shares: `InputChLink/LinkParams/…`, `SendParams/…`, and the same for `OutputChLink` | all | The switches are there (FW, DE), but not how they are counted: per group or for the whole desk |
@@ -182,14 +184,14 @@ It is still a **guess** until somebody tries it, so listen before you rely on it
 | `IO:Current/Dev/48VActiveOn`, `SystemStatus`, `SyncStatus` | DM3 | Only to be read (PL), and the page has no place for that |
 | `Cue/CueMode`, `Cue/InCh/Point`, `Monitor/St/SourceSelect` and similar | all | The words or numbers they take are unknown |
 | 5.1 surround pan, monitor and downmix | DM5, DM7 | No place on the page |
-| `InCh/PatchSelect` | DM5, DM7 | **Unproven**, see Input patch A and B above. What is patched to A and to B can't be read or changed |
+| What is patched to input patch A and B | DM5, DM7 | It can't be read or changed. The switch between the two is in use as an unproven control, see Input patch A and B above |
 | Effect masters `Fx/Fader/…` | DM3 | Two numbers, of which one is unclear |
 | Effect return to effect send | DM3 | It exists, but can feed back. Left out on purpose |
 | Icons, categories, `Setup/MonitorMix/Password`, mix-minus | all | No place. The password must stay out |
 
 ## What can't be done this way
 
-Neither Yamaha's documents nor the desks' own lists have: gates, compressors, delays, inserts, effects, a graphic EQ, input EQ and low cut on the DM3 (only in FW, see below), 48 V on the DM5 and DM7, patching, talkback, or a spectrum.
+Neither Yamaha's documents nor the desks' own lists have: gates, compressors, delays, inserts, effects, a graphic EQ, input EQ and low cut on the DM3 (only in FW, see the table above), 48 V on the DM5 and DM7, patching, talkback, or a spectrum.
 
 # CL, QL and TF
 
@@ -250,6 +252,7 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 | `Cue/<strip>/On` | 0 | 0, 1 | CL/QL |
 | `Monitor/On`, `DimmerOn`, `CueInterruption`, `Fader/Level` | 0 | as on the DM | CL/QL |
 | `Cue/Output`, `Cue/OutputLevel` | 0 | PC gives the level no unit, but the same limits as a fader. So dB × 100 is a **guess** | CL/QL |
+| `Cue/FaderCueRelease` | 0 | 0, 1 (PC, FW). On the Monitor page, under the desk's own name for it. What it does isn't written down here: see the desk's manual | CL/QL |
 | `OutputChLink/Mix/Assign` | 0 | read only: linked mixes are read again after a move | CL/QL |
 | `InputChLink/InCh/Assign`, `StInCh/Assign` | 0 | link group, 0 for none. Only read. PC marks these lines with `--` and FW has them, so whether a real desk answers is **unknown**. If not, the page shows a dash for the link | CL/QL |
 | `InCh/Patch`, `StInCh/Patch` | 0 | the name of the socket that the input plays, such as `DANTE1`, up to 8 characters. Only read | CL/QL |
@@ -273,11 +276,11 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 
 | Part | Series | Why not |
 |---|---|---|
-| `PrePost` of every send | CL/QL | **Unproven**, so OpenFOH only sends it with **Show unproven controls** on (Connect page), and asks each time. The addresses are there in FW (`InCh`, `StInCh` to `ToMix` and `ToMtrx`; `Mix` and `St` to `ToMtrx`), and in FW it is a type of its own. The CL5's firmware 5.91 prints 0 as “Post” and 1 as “Pre”, so OpenFOH takes 1 for before the fader. The QL's wasn't read for this. That a desk takes the message from another program is a **guess** |
+| `PrePost` of every send | CL/QL | **Unproven**, so OpenFOH only sends it with **Show unproven controls** on (Connect page), and asks each time. The addresses have two sources: the desk's own list has them as read and write (PC), and they are there in FW (`InCh`, `StInCh` to `ToMix` and `ToMtrx`; `Mix` and `St` to `ToMtrx`), where it is a type of its own. Which of 0 and 1 is before the fader has one source: the CL5's firmware 5.91 prints 0 as “Post” and 1 as “Pre”, so OpenFOH takes 1 for before the fader. The QL's wasn't read for this. So it stays unproven until somebody has heard it on a desk |
 | Mic gain and 48 V | TF | FW has `IO:Current/InCh/HAGain`, `IO:Current/InCh/48VOn` and `IO:Current/Dev/48VMasterOn`, but the desk's own list (PT) has no `IO:` line at all, while the DM3's has. They may be for stage boxes. The range of the gain is unknown, and also whether they count channels or sockets, so 48 V could reach the wrong input. What a real TF answers to `get IO:Current/InCh/48VOn 0 0` would tell more |
 | The rest of the dynamics | CL/QL | The desk only offers the threshold and the kind of each place, see above. There is no switch and no ratio, attack or release (PC, FW). So the page has no Gate or Compressor page for these desks, and doesn't draw a curve. Choosing another kind isn't offered: the words aren't sure |
 | `Mix/PanLink`, pans of stereo strips | both | As on the DM. PC marks `PanLink` with `--` |
-| `Cue/CueMode`, `Cue/FaderCueRelease`, `Surr/Div` | CL/QL | The words are unknown, or there is no place |
+| `Cue/CueMode`, `Surr/Div` | CL/QL | The words are unknown, or there is no place |
 | Changing the patch (`OmniOutPort/Patch` and more), custom faders, icons, categories | both | The words are unknown |
 | Storing scenes, and their names | both | As on the DM |
 | The monitor password | TF | Must stay out |
@@ -289,8 +292,8 @@ As on the DM, with `MIXER:Current/` in front. "Both" is CL/QL and TF. Everything
 1. Speakers off. Connect. If the page says it doesn't know the model, note the name it shows.
 2. Compare names, faders and mutes of the first and last strip of each kind.
 3. Move a fader at the desk: the page must follow without a reload. Then move it on the page. Then the same for a stereo input and an aux pair.
-4. All: the balance of the main strip, under Config. Its direction, and whether both halves follow. DM3: the EQ of a mix, and what `get MIXER:Current/Mix/PEQ/Band/Type 0 0` answers for each type. DM5, DM7: the meters with the oscillator at −20 dB, and Digital gain under Config against the desk.
+4. All: the balance of the main strip, under Config. Its direction, and whether both halves follow. DM3: the EQ of a mix, its low cut and high cut switches and the EQ type under Config, and what `get MIXER:Current/Mix/PEQ/Band/Type 0 0` answers for each type. CL/QL: Fader cue release on the Monitor page against the desk. DM5, DM7: the meters with the oscillator at −20 dB, and Digital gain under Config against the desk.
 5. TF: channel pan, Aux 9 and 10, Sub/Mono, and one send switched between before and after the fader. CL/QL: mic gain against the number on the desk, the socket shown above a channel, a link group, and a DCA assignment of a stereo input. Then Dynamics 1 and 2 under a channel's Config: does the kind show, and does the threshold match the desk?
 6. Meters, then a scene with a number you know. Not scene 0. DM3: the Scenes page should list the named scenes of list A. Note what `ssinfo_ex scene_a 50` answers for a scene that was never stored.
-7. With the unproven controls on, and nothing plugged in that matters. DM3: the low cut and EQ of an input, and whether the first and last band turn into shelves. DM5, DM7: the input patch switch of one channel. Which of A and B does the desk show for 0?
+7. With the unproven controls on, and nothing plugged in that matters. DM3: the low cut, high cut switch and EQ of an input, whether the first and last band turn into shelves, and the bypass of each band. DM5, DM7: the input patch switch of one channel. Which of A and B does the desk show for 0?
 8. To learn more, type these by hand and write down the answers: on a CL or QL `get MIXER:Current/InCh/Dyna1/Type 0 0`, on a DM5 or DM7 `ssinfot_ex scene_a "1.00"`, on a CL or QL `ssinfo_ex MIXER:Lib/Scene 1`.
