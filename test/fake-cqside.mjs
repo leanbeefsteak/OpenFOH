@@ -35,15 +35,16 @@ const EFFECTS = {
 };
 /** The first number of each choice that has a number per option. One of them is on. */
 const CHOICES = { 2: [6, 9], 5: [9], 9: [14] };
+const SENDS = 19820;
 const AMM = { in: 41616, on: 41624, priority: 41632, out: 41685, follow: 41686 }, SCENES = 100;
 const db = (v) => 0x8000 + Math.round(256 * v), hz = (v) => Math.round(4608 * Math.log2(v / 4)), ms = (v) => Math.round(1793.44 * Math.log2(v * 1000));
 
 /** full: answers 0 when asked for a place. closes: hangs up at once, as if another app had it. silent: takes the connection and says nothing. strange: a mark is wrong. cut: only so many bytes of the state. */
-export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, closes = false, silent = false, strange = 0, cut = SIZE, slow = 0 } = {}) {
+export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, closes = false, silent = false, strange = 0, cut = SIZE, slow = 0, model = 4 } = {}) {
   const state = Buffer.alloc(SIZE), udp = dgram.createSocket('udp4'), clients = new Set();
   const frame = (kind, p) => Buffer.from([0x7f, kind, p.length & 255, (p.length >> 8) & 255, 0, 0, ...p]);
   const me = {
-    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, sceneAsks: 0, scenes: {}, reduced: {}, listAsks: 0, library: [['Hall', 10], ['Old', 0], ['Slap', 11], ['Phase', 5]], // "The effects": its name and the kind it loads. A kind of 0 is a place that isn't used.
+    full, closes, silent, slow, model, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, sceneAsks: 0, scenes: {}, reduced: {}, listAsks: 0, library: [['Hall', 10], ['Old', 0], ['Slap', 11], ['Phase', 5]], // "The effects": its name and the kind it loads. A kind of 0 is a place that isn't used.
     beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
     put(strip, what, v) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
     get(strip, what) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; return state.readUIntLE(STRIP(strip) + at, size); },
@@ -60,6 +61,13 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
     control(slot, number) { return state.readUInt16LE(FX + slot * FXSIZE + 22 + 2 * number); },
     /** The name of a DCA or a mute group, both from 0. */
     label(kind, i, name) { state.write(`${name}\0`, kind === 'dca' ? 19428 + 24 * i + 11 : 19632 + 24 * i + 1, 'latin1'); },
+    /** A filter of the feedback assistant, from 0: its cut in dB, its frequency, and whether it is "Live". */
+    filter(strip, i, cut, f, live = 0) { const at = STACK(strip) + 8 * i; state.fill(0, at, at + 8); state.writeUInt16LE(db(cut), at); state.writeUInt16LE(hz(f), at + 2); state[at + 7] = live; },
+    /** Someone stores or names a scene at the mixer, or deletes it (no name). The mixer tells that one scene. */
+    scene(n, name) {
+      if (name === undefined) delete me.scenes[n]; else me.scenes[n] = name;
+      me.tell(frame(7, [0x15, 2, 0x13, 0, +(name !== undefined), n - 1, 0, ...Buffer.from((name ?? '').padEnd(17, '\0'), 'latin1')]));
+    },
     tell(bytes) { for (const c of clients) c.say(bytes); },
     /** Someone does it at the mixer. The sender's byte is another one then. */
     change(strip, what, v) { const [part, setting, sub] = PLACES[what] ?? LOOKS[what]; me.put(strip, what, v); me.tell([0xf7, 0x15, part, setting, strip, sub, v & 255, v >> 8]); },
@@ -99,7 +107,14 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
     if (part === 0x04 && setting === 0x0c) { if (!ENDS.includes(strip) || sub !== 1 || v > 1) return bad(); state[STACK(strip) + 244] = 1 - v; return me.heard.push([strip, 'graphic', 1 - v]); }
     if (part === 0x28 && setting === 0x10) { if (!ENDS.includes(strip) || sub > 19 || v < db(-12) || v > db(12)) return bad(); state.writeUInt16LE(v, STACK(strip) + 6 * sub); return me.heard.push([strip, `geq ${sub + 1}`, v]); }
     if (part === 0x28 && setting === 0x17) { if (!ENDS.includes(strip) || sub || v > 1) return bad(); state[STACK(strip) + 245] = v; return me.heard.push([strip, 'geq on', v]); }
-    if (part === 0x06 && setting === 0x20) return !strip && sub >= 8 && sub < 14 && v < 2 ? me.taps.push([sub, v]) : bad();
+    // Every send to an output before or after the fader: bit 0 of each strip's send to that mix.
+    if (part === 0x06 && setting === 0x20) {
+      if (strip || sub < 8 || sub >= 14 || v > 1) return bad();
+      for (let from = 0; from < 68; from++) { const at = SENDS + 168 * from + 6 * sub + 4; state[at] = (state[at] & ~1) | v; }
+      return me.taps.push([sub, v]);
+    }
+    // "Detect" of the feedback assistant. Nothing is known about what a desk then does.
+    if (part === 0x1f && setting === 0x0c) return ENDS.includes(strip) && sub === 1 && !v ? me.heard.push([strip, 'detect']) : bad();
     if (part === 0x06) {
       const [what, at] = GROUPS[setting] ?? [];
       if (!what || sub > 3 || v > 1 || strip === LR || !STRIPS.includes(strip)) return bad();
@@ -181,7 +196,7 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
         else if (kind === 1) me.beats.version++;
         if (short) set(p);
         else if (kind === 0 && len === 2) { c.levels = p[0] + 256 * p[1]; c.say(frame(0, [udp.address().port & 255, udp.address().port >> 8])); }
-        else if (kind === 1 && !len) c.say(frame(2, [1, 1, 2, 3, 0xa8, 0x10]));
+        else if (kind === 1 && !len) c.say(frame(2, [me.model, 1, 2, 3, 0xa8, 0x10])); // a CQ-12T with firmware 1.2.3
         else if (kind === 0x0c && len === 2 && p[0] === 2 && !p[1] && step === 3) { c.say(frame(0x0d, [me.full ? 0 : 1, 0])); if (me.full) c.end(); }
         else if (kind === 3 && !len) {
           me.asked++;

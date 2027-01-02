@@ -13,10 +13,10 @@ const PORT = 8066, [IP, SMALL, ...BAD] = [100, 101, 102, 103, 104, 105, 106].map
 const FADER = '/ch/01/mix/fader', ON = '/ch/01/mix/on', NAME = '/ch/01/config/name', GAIN = '/headamp/001/gain', EQ = '/ch/01/eq/2/g', GATE = '/ch/02/gate/on', DCAS = '/bus/01/grp/dca', RTA = '/-stat/rta/source';
 const SIDE = [NAME, GAIN, EQ, GATE, DCAS], WATCH = [FADER, ON, ...SIDE];
 const near = (a, b, by = 0.001) => a === b || Math.abs(a - b) < by;
-/** Everything on the page that comes over this connection, for the strips that a model has. */
+/** Everything on the page that comes over this connection, for the strips that a model has. Not the feedback assistant's filters: one that isn't used has no value. */
 const wanted = (strips) => strips.flatMap((s) => [
   ...S.automixFor(s).map(([a]) => a), ...[S.hasName(s) && 'config/name', S.hasColour(s) && 'config/color', S.linkedAt(s) && 'config/linked', ...(S.inputOf(s) ? ['config/source'] : []), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : [])].filter(Boolean),
-  ...[...(S.inputOf(s) ? [S.trimOf(), ...S.inputOf(s).pre] : []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.extrasFor(s).flatMap(([, list]) => list), ...S.geqFor(s)].map(([a]) => a), ...(S.linkOf(s) ? [S.linkOf(s)] : []),
+  ...[...(S.inputOf(s) ? [S.trimOf(), ...S.inputOf(s).pre] : []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.extrasFor(s).flatMap(([, list]) => list).filter(([a]) => !/^fba\/\d/.test(a)), ...S.geqFor(s)].map(([a]) => a), ...(S.linkOf(s) ? [S.linkOf(s)] : []),
   ...(S.eqBands(s) ? ['eq/on', ...[1, 2, 3, 4].flatMap((b) => S.eqBand(s, b).map(([p]) => `eq/${b}/${p}`))] : []),
 ].map((a) => (a.startsWith('/') ? a : `${s.base}/${a}`)).concat(S.inputOf(s) ? ['gain', 'phantom'].map((p) => `${S.ampPath(s.n)}/${p}`) : []));
 
@@ -99,7 +99,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     const want = { [NAME]: ['Snare', 0, 'name', 'Snare'], [GAIN]: [0.25, 0, 'gain', db(15)], [EQ]: [0.25, 0, 'band 2 gain', db(-7.5)], [GATE]: [1, 1, 'gate on', 1], '/ch/16/preamp/trim': [1, 15, 'trim', db(24)], '/ch/16/preamp/invert': [1, 15, 'polarity', 1],
       '/ch/05/preamp/hpon': [1, 4, 'low cut on', 1], '/ch/05/preamp/hpf': [1, 4, 'low cut freq', hz(2000)], '/auxin/03/gate/range': [1, 0x1c, 'gate depth', db(60)], '/auxin/04/gate/attack': [0, 0x1e, 'gate attack', ms(0.05)], '/ch/05/gate/release': [0, 4, 'gate release', ms(10)],
       '/auxin/02/eq/4/type': [2, 0x1a, 'band 4 type', 10], '/ch/05/eq/1/type': [1, 4, 'band 1 type', 6], '/ch/05/eq/on': [0, 4, 'eq on', 0], '/bus/06/eq/4/f': [0, 0x35, 'out band 4 freq', hz(20)], '/main/st/eq/3/q': [1, LR, 'out band 3 width', 25],
-      '/bus/02/dyn/on': [1, 0x31, 'comp on', 1], '/main/st/dyn/ratio': [40, LR, 'comp ratio', 40], '/ch/07/dyn/attack': [0, 6, 'comp attack', ms(0.3)], '/bus/03/dyn/release': [1, 0x32, 'comp release', ms(2000)], '/main/st/dyn/mgain': [1, LR, 'comp gain', db(18)], '/main/st/dyn/thr': [0, LR, 'comp threshold', db(-46)],
+      '/bus/02/dyn/on': [1, 0x31, 'comp on', 1], '/main/st/dyn/ratio': [40, LR, 'comp ratio', 40], '/ch/07/dyn/attack': [0, 6, 'comp attack', ms(0.03)], '/bus/03/dyn/release': [1, 0x32, 'comp release', ms(2000)], '/main/st/dyn/mgain': [1, LR, 'comp gain', db(18)], '/main/st/dyn/thr': [0, LR, 'comp threshold', db(-46)],
       '/headamp/003/phantom': [1, 2, 'phantom', 1], '/bus/01/eq/on': [1, 0x30, 'out eq on', 1], '/main/st/eq/on': [1, LR, 'out eq on', 1], '/ch/06/dyn/det': [1, 5, 'comp detector', 1], '/bus/04/dyn/knee': [1, 0x33, 'comp knee', 1],
       '/bus/01/limiter/on': [1, 0x30, 'limiter on', 1], '/bus/06/limiter/thr': [1, 0x35, 'limiter threshold', db(17.8)], '/bus/03/delay/time': [1, 0x32, 'delay', 96 * 682], '/ch/03/preamp/autogain': [1, 2, 'auto gain', 1],
       '/ch/05/automix/on': [1, 4, 'automix', 1], '/ch/03/automix/on': [0, 2, 'automix', 0], '/ch/05/automix/weight': [0, 4, 'automix priority', db(-15)], '/config/automix/follow': [0, 0, 'automix follow', 0], '/config/automix/on': [0, 0, 'automix out', 1],
@@ -217,7 +217,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
   await t.test('a value that turns into one we can’t read is gone, and can’t be moved from where it was', async () => {
     const [attack, release] = ['/ch/06/dyn/attack', '/ch/06/dyn/release'];
     side.heard.length = 0;
-    side.change(5, 'comp attack', ms(0.03)); // told
+    side.change(5, 'comp attack', ms(0.01)); // told
     await until(() => pages.every((p) => p.v[attack] === undefined && p.v[release] !== undefined), 'gone');
     side.put(5, 'comp release', ms(20)); // only in the next state
     page.press('/ch/06/gate/on', 1);
@@ -253,11 +253,12 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     const level = (s) => { const [id, ...at] = S.meterOf(s); return at.map((i) => Math.round(20 * Math.log10(page.meters[id][i]))); };
     assert.deepEqual([S.CH[0], S.CH[15], S.BUS[5], S.MAIN].map(level), [[-28], [0], [-38], [-21, -22]]);
     // What a gate and a compressor take off, only while they are on. Input 2's gate is on and its compressor off.
-    side.reduced = { 1: [6, 9], 2: [4, 3], 0x31: [5], [LR]: [2] };
-    side.put(2, 'gate on', 0); side.put(2, 'comp on', 1); side.put(0x31, 'comp on', 1); side.put(LR, 'comp on', 0);
+    side.reduced = { 1: [6, 9], 2: [4, 3], 0x31: [5, 2], 0x32: [0, 7], [LR]: [2] }; // an output: its compressor, then its limiter
+    side.put(2, 'gate on', 0); side.put(2, 'comp on', 1); side.put(0x31, 'comp on', 1); side.put(0x31, 'limiter on', 1); side.put(LR, 'comp on', 0);
     const taken = (at) => (at ? Math.round(-20 * Math.log10(page.meters[at[0]][at[1]])) + 0 : null); // + 0: no minus zero
-    page.send({ get: ['/ch/02/gate/on', '/ch/02/dyn/on', '/ch/03/gate/on', '/ch/03/dyn/on', '/bus/02/dyn/on', '/main/st/dyn/on'] });
-    await until(() => page.meters[5] && taken(S.compMeterOf(S.CH[2])) === 3 && taken(S.compMeterOf(S.BUS[1])) === 5, 'the reductions', 40000);
+    page.send({ get: ['/ch/02/gate/on', '/ch/02/dyn/on', '/ch/03/gate/on', '/ch/03/dyn/on', '/bus/02/dyn/on', '/main/st/dyn/on', '/bus/02/limiter/on', '/bus/03/limiter/on'] });
+    await until(() => page.meters[5] && taken(S.compMeterOf(S.CH[2])) === 3 && taken(S.compMeterOf(S.BUS[1])) === 5 && taken(S.gateMeterOf(S.BUS[1])) === 2, 'the reductions', 40000);
+    assert.deepEqual([page.meters[5].length, taken(S.gateMeterOf(S.BUS[2]))], [13, 0]); // output 3's limiter is off
     assert.deepEqual([S.gateMeterOf(S.CH[1]), S.compMeterOf(S.CH[1]), S.gateMeterOf(S.CH[2]), S.compMeterOf(S.CH[2]), S.compMeterOf(S.BUS[1]), S.compMeterOf(S.MAIN), S.compMeterOf(S.BUS[0])].map(taken), [page.v[GATE] ? 6 : 0, page.v['/ch/02/dyn/on'] ? 9 : 0, 0, 3, 5, 0, 0]);
     const loud = page.meters[S.SPECTRUM].map((v, i) => [v, i]).filter(([v]) => v > -30).map(([, i]) => i);
     assert.equal(page.meters[S.SPECTRUM].length, 100);
@@ -276,17 +277,44 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(500);
     assert.deepEqual([side.heard, side.wrong, other.v[RTA]], [[[2, 'analyser']], [], 2]);
   });
-  await t.test('before or after the fader is sent without the unproven switch, as the maker’s app sends it', async () => {
+  await t.test('before or after the fader is sent without the unproven switch, as the maker’s app sends it, and shown from the sends in the state', async () => {
     const pre = '/bus/03/config/pre';
-    page.send({ get: [pre] });
-    await until(() => page.v[pre] === 0 && page.status.unproven === false, 'the control');
+    page.send({ get: [pre] }); other.send({ get: [pre] });
+    await until(() => page.v[pre] === 1 && page.status.unproven === false, 'the control');
     page.press(pre, 2);
     await until(() => side.taps.length === 1, 'the switch');
+    await until(() => other.v[pre] === 2, 'read back');
     page.press(pre, 0); page.press(pre, 3); // nothing, and past the end
     page.press(pre, 1);
     await until(() => side.taps.length === 2, 'back');
     await sleep(300);
     assert.deepEqual([side.taps, side.wrong], [[[10, 1], [10, 0]], []]);
+  });
+  await t.test('the model, the feedback assistant’s filters, “Detect” with the unproven switch only, and a scene stored at the mixer', async () => {
+    const [model, firmware, cut, live, unused, detect] = ['/config/model', '/config/firmware', '/bus/02/fba/03/g', '/bus/02/fba/03/live', '/bus/02/fba/04/f', '/bus/02/fba/detect'];
+    side.heard.length = 0;
+    side.filter(0x31, 2, -6, 1000, 1); side.state.fill(0, 31380 + 248 * 9 + 24, 31380 + 248 * 9 + 32); // filter 4 isn't used
+    page.send({ get: [model, firmware, cut, live, unused, detect] });
+    page.press('/ch/06/gate/on', 0); // a move, so that the state is read again
+    await until(() => page.v[model] === 1 && page.v[firmware] === 1 && near(page.v[cut], 0.8) && page.v[live] === 1 && page.v[detect] === 0, 'model and filters');
+    assert.equal(page.v[unused], undefined);
+    page.press(cut, 0.1); page.press(model, 2); page.press(detect, 1);
+    await sleep(400);
+    assert.deepEqual([side.heard.filter(([, what]) => what !== 'gate on'), side.wrong], [[], []]);
+    page.send({ unproven: true });
+    await until(() => pages.every((p) => p.status.unproven === true), 'unproven on');
+    page.press(detect, 1);
+    await until(() => side.heard.some(([strip, what]) => strip === 0x31 && what === 'detect'), 'detect');
+    page.send({ unproven: false });
+    await until(() => pages.every((p) => p.status.unproven === false), 'unproven off');
+    const name = '/-snap/09/name';
+    page.send({ get: [name] });
+    side.scene(9, 'Encore');
+    await until(() => page.v[name] === 'Encore', 'the scene that the mixer told');
+    side.scene(9);
+    await until(() => page.v[name] === '', 'gone again');
+    assert.deepEqual(side.wrong, []);
+    side.heard.length = 0;
   });
   await t.test('loading an effect from the desk’s own list is only sent with the unproven switch', async () => {
     const load = '/fx/3/load', ask = '/fx/library/ask', names = '/fx/library';
