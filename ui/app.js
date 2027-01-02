@@ -57,7 +57,7 @@ function connect() {
     let again = m.reset;
     if (m.status) {
       const first = !status.found, back = m.status.online && (fresh || !status.online), noted = status.note, same = JSON.stringify(status) === JSON.stringify(m.status);
-      const moved = !offline && (status.ip ?? '') !== (m.status.ip ?? '');
+      const moved = !offline && (status.ip ?? '') !== (m.status.ip ?? ''), switched = !offline && !first && !!status.unproven !== !!m.status.unproven;
       status = m.status;
       again ||= back || (status.online && moved);
       fresh = false;
@@ -68,6 +68,7 @@ function connect() {
         unlocked = false;
         for (const box of document.body.querySelectorAll('dialog')) box.close();
       }
+      if (switched && !status.unproven) for (const box of document.body.querySelectorAll('dialog')) box.close(); // a question about a control that is now held back
       if (moved || emptied) { // emptied: some controls no longer count, so they start grey again
         vals.clear();
         out.clear();
@@ -78,7 +79,7 @@ function connect() {
         $('said').hidden = true;
         go({ page: 'Mix', strip: null, adding: null, joining: null });
       } else if (first || other) render();
-      else if ((moved || emptied) && view.page !== 'Connect') render();
+      else if ((moved || emptied || switched) && view.page !== 'Connect') render(); // switched: someone turned the unproven controls on or off, and every page shows other controls then
       else {
         drawStatus();
         if (view.page === 'Connect' && !same) for (const f of onStatus) f(); // no full redraw: it would wipe an address being typed
@@ -654,7 +655,9 @@ async function known(list) {
   }
   return false;
 }
-const addresses = (s, names) => names.flatMap((p) => S.COPYABLE(s)[p].map(([path]) => `${s.base}/${path}`));
+/** What can be copied from a strip. A part that is unproven on this desk is only there once the user asked for such controls. */
+const copyable = (s) => Object.fromEntries(Object.entries(S.COPYABLE(s)).filter(([p]) => proven(`${s.base}/${SWITCH[p]}`)));
+const addresses = (s, names) => names.flatMap((p) => copyable(s)[p].map(([path]) => `${s.base}/${path}`));
 const modelOf = (s, part) => S.pluginOf(s, { Gate: 'gate', EQ: 'eq', Compressor: 'dyn' }[part]);
 /** Is everything of this part known? Never with another model loaded, because that has other controls. */
 async function allOf(s, part) {
@@ -663,18 +666,18 @@ async function allOf(s, part) {
 }
 /** The settings of these parts, or of all that can be copied: { c, left }, where left says what couldn't be. */
 async function snapshot(s, name, names) {
-  const all = names ?? Object.keys(S.COPYABLE(s)), came = await Promise.all(all.map((p) => allOf(s, p))), got = all.filter((_, i) => came[i]), missing = all.filter((p) => !got.includes(p));
+  const all = names ?? Object.keys(copyable(s)), came = await Promise.all(all.map((p) => allOf(s, p))), got = all.filter((_, i) => came[i]), missing = all.filter((p) => !got.includes(p));
   const why = missing.some((p) => modelOf(s, p)) ? ' It may have another model loaded, and those can’t be copied.' : '';
   if (!got.length || (names && missing.length)) return say(`The mixer didn’t send every setting, so nothing was copied or changed.${why}`, 8000);
-  return { c: { from: s.id, name, family: S.FAMILY, v: Object.fromEntries(got.map((p) => [p, Object.fromEntries(S.COPYABLE(s)[p].map(([path]) => [path, vals.get(`${s.base}/${path}`)]))])) },
+  return { c: { from: s.id, name, family: S.FAMILY, v: Object.fromEntries(got.map((p) => [p, Object.fromEntries(copyable(s)[p].map(([path]) => [path, vals.get(`${s.base}/${path}`)]))])) },
     left: missing.length ? ` Without the ${spoken(missing)}, because not every setting of that arrived.${why}` : '' };
 }
 /** The strip a part came from, or one of its kind if this mixer has fewer of them. */
 const origin = (c) => { const kind = (id) => id.replace(/\d+$/, ''); return S.ALL.find((x) => x.id === c.from) ?? S.ALL.find((x) => kind(x.id) === kind(c.from)); };
 const familyOf = (c) => c.family ?? (c.xair ? 'xair' : 'x32'); // presets saved before there were more than two
 /** A part fits only if it has exactly this strip's settings: another model of the family can have more EQ bands, and half a curve isn't the preset. A preset from before a list was corrected can also point past its end. */
-const inList = (c, s, p) => { const rows = S.COPYABLE(s)[p]; return Object.keys(c.v[p]).length === rows.length && rows.every(([path, , spec]) => { const v = c.v[p][path]; return (typeof v === 'string' || Number.isFinite(v)) && !(v >= spec.names?.length); }); };
-const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && S.fits(p, origin(c), s) && inList(c, s, p)) : []); // the families scale and number things differently
+const inList = (c, s, p) => { const rows = copyable(s)[p]; return Object.keys(c.v[p]).length === rows.length && rows.every(([path, , spec]) => { const v = c.v[p][path]; return (typeof v === 'string' || Number.isFinite(v)) && !(v >= spec.names?.length); }); };
+const fitting = (c, s) => (familyOf(c) === S.FAMILY && origin(c) ? Object.keys(c.v).filter((p) => parts.has(p) && copyable(s)[p] && S.fits(p, origin(c), s) && inList(c, s, p)) : []); // the families scale and number things differently
 const spoken = (names) => names.map((p) => (p === 'EQ' ? p : p.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function paste(c, s) {
   const names = fitting(c, s);
@@ -685,7 +688,8 @@ async function paste(c, s) {
   put(c, s, names, 'Pasted');
 }
 async function put(c, s, names, done) {
-  const all = names.flatMap((p) => S.COPYABLE(s)[p].map(([path, , spec]) => [`${s.base}/${path}`, c.v[p][path], spec])), want = all.filter(([a]) => !S.fixedAt(a));
+  if (names.some((p) => !copyable(s)[p])) return say('Part of that is unproven on this desk, so nothing was changed. Turn on “Show unproven controls” on the Connect page first.', 10000); // an undo from before the switch went off
+  const all = names.flatMap((p) => copyable(s)[p].map(([path, , spec]) => [`${s.base}/${path}`, c.v[p][path], spec])), want = all.filter(([a]) => !S.fixedAt(a));
   // After a dropout everything is forgotten, and set() skips what isn't known.
   if (!await known(want.map(([a]) => a))) return say('The mixer didn’t send every setting, so nothing was changed.');
   for (const [a, v] of want) set(a, v);
@@ -703,7 +707,7 @@ async function put(c, s, names, done) {
   say(lost ? `${lost} of ${want.length} settings differ from what was sent. Try again, or check the desk.` : `${done}. The mixer has every setting.`, lost ? 10000 : 5000);
 }
 function copyPage(s) {
-  const list = presets(), here = Object.keys(S.COPYABLE(s));
+  const list = presets(), here = Object.keys(copyable(s));
   const load = (c, text) => { const names = fitting(c, s); return h('button', { disabled: !names.length, title: names.length ? spoken(names) : 'None of the chosen parts fit this strip', onclick: () => paste(c, s) }, text); };
   const name = h('input', { maxlength: 30, required: true, pattern: '.*\\S.*', title: 'A name for this preset', 'aria-label': 'Preset name', placeholder: 'Lead vocal' });
   return h('div', { class: 'page copying' }, h('div', { class: 'live panels' },
@@ -1065,9 +1069,9 @@ function doubt(s) {
 }
 /** The same for an entry of the desk's own library, where loading one is unproven. In the categories that the maker's own app has. */
 function chooseEntry(n, [at, ours, shelfOf, listAt]) {
-  const groups = new Map(), list = h('div', { class: 'choices' }), own = vals.get(listAt), names = typeof own === 'string' && own ? own.split('\n') : ours;
-  // The desk's own names in the desk's own order. One that we don't know goes under Other, and a place that isn't used is left out.
-  names.forEach((name, i) => { if (!name) return; const k = ours.includes(name) ? shelfOf(ours.indexOf(name)) : 'Other'; groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
+  const groups = new Map(), list = h('div', { class: 'choices' }), own = vals.get(listAt), names = typeof own === 'string' && own ? own.split('\n') : ours, factory = vals.get(`${listAt}/factory`) ?? Infinity; // how many of them are the maker's, where the desk says so
+  // The desk's own names in the desk's own order. One that we don't know goes under Other, as does one of the user's own with a name of ours, and a place that isn't used is left out.
+  names.forEach((name, i) => { if (!name) return; const k = i < factory && ours.includes(name) ? shelfOf(ours.indexOf(name)) : 'Other'; groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
   if (!groups.size) return say('The desk hasn’t sent its list of effects.');
   const cats = [...groups.keys()].map((k) => h('button', { onclick: () => open(k) }, k));
   const open = (kind) => {
@@ -1089,6 +1093,7 @@ function loader(n) {
   if (!load) return null;
   bind(load[0], () => {}); // the server only takes a move for what was asked for
   bind(load[3], () => {});
+  bind(`${load[3]}/factory`, () => {});
   let asked = n !== 1; // once for each time the racks are drawn
   bind(`${load[3]}/ask`, () => { if (!asked && typeof vals.get(load[3]) !== 'string') set(`${load[3]}/ask`, 1); asked = true; });
   return h('button', { class: 'change', title: 'Change effect (unproven)', 'aria-label': `Change the effect in rack ${n}, unproven`, onclick: () => chooseEntry(n, load) }, icon('change'));
@@ -1367,7 +1372,7 @@ function monitorPage() {
     return panel(`Talk ${x}`, on, ...tiles(`/config/talk/${x}/`, S.TALK), h('p', { class: 'dim' }, 'Heard in buses'), bitButtons(`/config/talk/${x}/destmap`, S.TALKDEST));
   };
   return h('div', { class: 'live page' }, h('div', { class: 'panels' }, S.MONITOR.length ? panel('Monitor and headphones', S.MONITORMETER ? levelNow('Level now', S.MONITORMETER, 60) : null, ...tiles('', S.MONITOR)) : null, S.SOLO.length ? panel('Solo', ...tiles('', S.SOLO)) : null, ...S.RECORDERS.map(recorder), ...S.PANELS.map(([title, list]) => panel(title, ...tiles('', list))),
-    ...(!S.TALKS ? [S.TALKBACK.length ? panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Talk itself is only at the desk, because the desk doesn’t tell whether its microphone is open.')) : null] : [panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Tap a Talk button to open the microphone and tap again to close it.')), ...[...S.TALKS].map(talk)])));
+    ...(!S.TALKS ? [S.TALKBACK.length ? panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, S.TALKBACK.some(([a]) => a === '/config/talk/on') && proven('/config/talk/on') ? 'The desk doesn’t tell whether its microphone is open, so the page can’t show it.' : 'Talk itself is only at the desk, because the desk doesn’t tell whether its microphone is open.')) : null] : [panel('Talkback', ...tiles('', S.TALKBACK), h('p', { class: 'dim' }, 'Tap a Talk button to open the microphone and tap again to close it.')), ...[...S.TALKS].map(talk)])));
 }
 
 // ---- Scenes ----
@@ -1622,7 +1627,7 @@ function loadPage() {
     const what = `scene ${from ? `${from} ` : ''}${n}${name ? ` “${name}”` : ''}`;
     if (await sure(`Load ${what}? It changes the mixer at once.`)) command({ snap: ['load', n, ...(from ? [from] : [])] }, silent && !name ? `Asked for ${what}. The mixer doesn’t say whether it has that one.` : `Loading ${what}…`, silent);
   };
-  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, names ? namedScenes(names, load, edit) : null, h('div', { class: 'two' }, card('Load a scene', h('form', { class: 'save', onsubmit: async (e) => {
+  return h('div', { class: 'live page', 'data-keep': 'snapshots' }, h('div', { class: 'show' }, names && proven('/-snap/load') ? namedScenes(names, load, edit) : null, h('div', { class: 'two' }, card('Load a scene', h('form', { class: 'save', onsubmit: async (e) => {
     e.preventDefault();
     await load(+number.value, lists && list.value, names && vals.get(sceneName(+number.value)));
   } }, lists ? field('List', list) : null, field('Number', number), h('button', {}, 'Load scene')), h('p', { class: 'dim' }, note)),
@@ -1797,7 +1802,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls are guesses: they have one source only, or the page can’t show what the desk has. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack, the tube stage, the Opto compressor’s recovery taking an input out of a gang, switching talk, loading one of your own effects and changing scenes 257 to 300 on the SQ, sends before or after the fader on the Yamaha CL and QL, the input patch switch of a DM5 or DM7, loading another effect on the CQ, the low cut and EQ of a DM3’s inputs, pointing the WING’s analyser at a strip, the UFX key and scale of a dLive, sending inputs to groups on a Qu-5, 6 or 7, playing the multitrack on an older Qu, and on a DiGiCo everything but faders, mutes, names, pan, solo and sends: preamp, trim, polarity, delay, filters, EQ, gate, compressor and loading a snapshot. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack, the tube stage and loading its model, the Opto compressor’s recovery, taking an input out of a gang, switching talk, loading one of your own effects and changing scenes 257 to 300 on the SQ, sends before or after the fader on the Yamaha CL and QL, the input patch switch of a DM5 or DM7, loading another effect on the CQ, the low cut and EQ of a DM3’s inputs, pointing the WING’s analyser at a strip, the UFX key and scale of a dLive, sending inputs to groups on a Qu-5, 6 or 7, playing the multitrack on an older Qu, and on a DiGiCo everything but faders, mutes, names, pan, solo and sends: preamp, trim, polarity, delay, filters, EQ, gate, compressor and loading a snapshot. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

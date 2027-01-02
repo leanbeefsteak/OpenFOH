@@ -87,14 +87,16 @@ test('OpenFOH and a Qu stay in step', { timeout: 120000 }, async (t) => {
     await sleep(300);
     assert.deepEqual([desk.heard.length, desk.scenes], [before, []]);
   });
-  await t.test('inputs to groups are read, but only sent once the user asked for unproven controls', async () => {
+  await t.test('inputs to groups are neither read nor sent until the user asked for unproven controls', async () => {
+    // The question differs from "one step up" in its last byte only, so it is held back too. Every page here asks again at each status, as the real page does when the switch turns.
     const before = desk.heard.length, asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    for (const p of pages) p.send({ get: [TOGROUP, NOGROUP] });
+    page.send({ set: [[TOGROUP, 0]], t: page.stamp });
+    await sleep(500);
+    assert.deepEqual([desk.heard.length, desk.desk['assign ST2 Grp10'], ...pages.map((p) => p.v[TOGROUP])], [before, 1, undefined, undefined]);
+    await asks(true);
     await until(() => pages.every((p) => p.v[TOGROUP] === 1), 'the switch');
     assert.equal(other.v[NOGROUP], undefined);
-    page.press(TOGROUP, 0);
-    await sleep(300);
-    assert.deepEqual([desk.heard.length, desk.desk['assign ST2 Grp10']], [before, 1]);
-    await asks(true);
     page.press(TOGROUP, 0);
     await until(() => desk.heard.length === before + 1 && other.v[TOGROUP] === 0, 'the change');
     assert.equal(desk.desk['assign ST2 Grp10'], 0);

@@ -177,6 +177,9 @@ impl SideLink {
 }
 impl Mixer {
     fn enqueue(&mut self, addr: &str) {
+        if !self.unproven && self.desk.unproven_read(addr) {
+            return; // not even asked for: the page asks again once the user has switched the unproven controls on
+        }
         if self.queue.len() < MAX_QUEUE && self.desk.read(addr).is_some() && !self.pending.contains_key(addr) && self.queued.insert(addr.to_string()) {
             self.queue.push_back(addr.to_string());
         }
@@ -935,6 +938,7 @@ async fn unmoved(app: &App, a: &str, want: &Value) -> bool {
 
 const NOT_DONE: &str = "Nothing was done: something had changed at the mixer, or an answer got lost. Look again before you try once more.";
 const NOT_SURE: &str = "The mixer didn’t confirm it. Check there before you try again.";
+const ORDER_UNPROVEN: &str = "Loading a scene is unproven on this desk, so nothing was done. Turn on “Show unproven controls” on the Connect page first.";
 const NOT_READY: &str = "The desk isn’t ready for that, so nothing was done. Try again in a moment.";
 
 /// Saves, renames or deletes a stored scene over the second connection, once. Gives what to tell the user.
@@ -1106,6 +1110,9 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
                     continue; // the reset that ends the loading puts the control right
                 }
                 if m.desk.unproven(a) && !m.unproven {
+                    if let Some(val) = m.cache.get(a) {
+                        known.insert(a.into(), val.to_json()); // the page goes back to what the desk has
+                    }
                     continue;
                 }
                 if let Some(start) = m.desk.decided_by(a) && m.is_unsure(start) {
@@ -1142,8 +1149,12 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
     let order = {
         let m = app.lock();
         // A desk where loading a scene is unproven says so under this name.
-        let allowed = !late && (m.unproven || !m.desk.unproven("/-snap/load"));
-        m.desk.order(v).filter(|_| allowed)
+        let guess = !m.unproven && m.desk.unproven("/-snap/load");
+        let order = m.desk.order(v).filter(|_| !late);
+        if guess && order.is_some() {
+            app.tell(Out::Only(id, json!({"say": ORDER_UNPROVEN}).to_string()));
+        }
+        order.filter(|_| !guess)
     };
     if let Some(Order { first, send, only_if, then }) = order {
         let two = !first.is_empty();
@@ -1232,8 +1243,12 @@ async fn command(app: &Arc<App>, id: u64, v: &Value, now: i64) -> Map<String, Va
         // Not waited for, or this browser's faders would stand still.
         let app = app.clone();
         tokio::spawn(async move {
-            let guess = edit.unproven() && !app.lock().unproven; // scenes that nobody has seen an app change
-            let text = if late { NOT_READY.into() } else if guess { sqside::SCENE_UNPROVEN.into() } else { edit_scene(&app, &edit).await };
+            // A change that nobody has seen an app make on this desk. The desk has the words for it.
+            let guess = {
+                let m = app.lock();
+                m.desk.unproven_edit(&edit).filter(|_| !m.unproven)
+            };
+            let text = if late { NOT_READY.into() } else if let Some(why) = guess { why.into() } else { edit_scene(&app, &edit).await };
             app.tell(Out::Only(id, json!({"say": text}).to_string()));
         });
     }

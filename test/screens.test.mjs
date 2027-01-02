@@ -960,3 +960,29 @@ test('why settings are missing is said once, and stays on the Connect page', () 
   page.tell({ status: { ...status, note: 'It went silent.' } });
   assert.equal(page.vals.size, 0);
 });
+
+test('when the unproven controls are switched, every open page is drawn again, and the copy tool follows', async () => {
+  const MODEL = 'SD9 (4 in, 2 aux, 1 group, 1 matrix, 1 CG)', status = (unproven) => ({ online: true, ip: '10.0.0.1', name: 'T', model: MODEL, family: 'digico', found: [], unproven });
+  const copying = () => { page.go({ ...HOME, strip: S.CH[0], copying: true }); page.draw(); return ['Gate', 'EQ', 'Compressor'].map((p) => page.main.querySelector('.bits').querySelectorAll('button').find((b) => b.textContent === p).disabled); };
+  connected('digico', MODEL, () => ({ page: 'Mix' }));
+  // Off: the copy tool offers nothing of a strip whose gate, EQ and compressor are all unproven, and asks for none of it.
+  assert.deepEqual(copying(), [true, true, true]);
+  assert.deepEqual([...page.subs.keys(), ...page.socket().sent.flatMap((o) => o.get ?? [])].filter((a) => S.unproven(a)), []);
+  // Someone switches them on, from any phone: the open page is drawn again by itself, with the controls.
+  page.go({ ...HOME, strip: S.CH[0] });
+  assert.deepEqual(page.stagesOf(S.CH[0]), ['Config', 'Sends']);
+  page.tell({ status: status(true) });
+  assert.ok([...page.subs.keys()].some((a) => S.unproven(a)));
+  assert.deepEqual(copying(), [false, false, false]);
+  // And off again: they go, and a question that was open about one is closed as a no.
+  page.go({ ...HOME, page: 'Scenes' });
+  page.tell({ v: { '/-snap/03/name': '2.50 Song 2' } });
+  page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === 'Load scene 3').onclick();
+  await sleep(5);
+  assert.ok(page.ids.sure.open);
+  page.tell({ status: status(false) });
+  await sleep(5);
+  assert.ok(!page.ids.sure.open);
+  assert.deepEqual([page.socket().sent.filter((o) => o.snap), [...page.subs.keys()].filter((a) => S.unproven(a))], [[], []]);
+  page.goOffline('');
+});

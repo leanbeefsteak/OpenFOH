@@ -147,6 +147,14 @@ pub trait Desk: Send {
     fn unproven_value(&self, _addr: &str, _old: &Val, _new: &Val) -> bool {
         false
     }
+    /// An unproven control whose question is a guess too, and close to a message that changes something. It isn't even asked for until the user has asked for such controls.
+    fn unproven_read(&self, _addr: &str) -> bool {
+        false
+    }
+    /// A change to a stored scene that is a guess on this desk: what to tell the user when it is held back. Only the SQ's second connection has one.
+    fn unproven_edit(&self, edit: &Edit) -> Option<&'static str> {
+        self.side().filter(|plan| std::ptr::eq(*plan, &sqside::PLAN) && edit.unproven()).map(|_| sqside::SCENE_UNPROVEN)
+    }
     /// Does this setting go over that second connection? Then `read` gives None for it, and `write` gives messages for that connection only.
     fn on_side(&self, _addr: &str) -> bool {
         false

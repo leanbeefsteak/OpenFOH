@@ -197,6 +197,10 @@ impl Desk for Sq {
     fn unproven_value(&self, addr: &str, old: &Val, _new: &Val) -> bool {
         self.model == Model::Sq && sqside::unproven_value(addr, old)
     }
+    /// The Qu's question for an input's groups differs from "one step up" in its last byte only, and its numbers are a guess.
+    fn unproven_read(&self, addr: &str) -> bool {
+        self.model == Model::Qu && qu::unproven(addr)
+    }
     fn change(&self, addr: &str, old: &Val, new: &Val, look: &dyn Fn(&str) -> Option<Val>) -> Vec<Vec<u8>> {
         match self.model {
             Model::Cq if self.on_side(addr) => cqside::write(addr, old, new),
