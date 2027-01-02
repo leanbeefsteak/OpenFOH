@@ -327,6 +327,17 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     assert.match(await done('delete', 5, 'Sixteen letters!'), /^Deleted scene 5/);
     assert.match(await done('delete', 256, 'Last'), /^Deleted scene 256/);
     assert.deepEqual([side.edits, page.v[at(5)], side.list[0], side.list[255]], [[['select', 5], ['delete', 5], ['select', 256], ['delete', 256]], '', null, null]);
+    // Scenes 257 to 300 are a guess, so they need the switch. Then the rest of the number goes beside the 20 and the 40.
+    const asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    side.edits.length = 0;
+    assert.match(await done('save', 273, '', 'High'), /unproven/);
+    assert.deepEqual(side.edits, []);
+    await asks(true);
+    assert.match(await done('save', 273, '', 'High'), /^Saved scene 273 “High”/);
+    assert.deepEqual([side.edits, side.list[272], side.list[16]], [[['select', 273], ['save', 273], ['select', 273], ['rename', 273, 'High']], 'High', null]);
+    assert.match(await done('delete', 273, 'High'), /^Deleted scene 273/);
+    assert.equal(side.list[272], null);
+    await asks(false);
     assert.deepEqual([desk.heard.length, desk.scenes.length, side.wrong], [midi, loaded, []]);
   });
   await t.test('if anything about a scene is in doubt, nothing is sent', async () => {
@@ -348,7 +359,7 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
       assert.equal(side.edits.length, selected); // not even the desk's list moves
     }
     const answers = page.said.length;
-    for (const scene of [['save', 0, '', 'x'], ['save', 257, '', 'x'], ['save', 301, '', 'x'], ['save', 8, null, 'x'], ['delete', 8, ''], ['save', 8, '', 'x'.repeat(17)]]) page.send({ scene, t: page.stamp });
+    for (const scene of [['save', 0, '', 'x'], ['save', 301, '', 'x'], ['save', 8, null, 'x'], ['delete', 8, ''], ['save', 8, '', 'x'.repeat(17)]]) page.send({ scene, t: page.stamp });
     page.send({ set: [['/-snap/07/name', 'x']], t: page.stamp });
     await sleep(300);
     assert.equal(page.said.length, answers);
@@ -556,21 +567,34 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => side.inserts.length === 3 && side.heard.some((h) => `${h}` === 'place on,1,1') && side.heard.some((h) => `${h}` === `place level,1,${0x8300}`), 'the main mix’s insert and an automixer’s place');
     assert.deepEqual(side.inserts[2], [104, 0, 0x1a, 0, 1, 0]);
     page.press(load, 513); page.press(load, 0); // past the end of the library, and nothing
+    // Talk is a guess too: the desk never says whether it is on, so the page shows neither.
+    const talk = '/config/talk/on';
+    page.send({ get: [talk] });
+    await until(() => page.v[talk] === 0, 'talk, which the desk doesn’t tell');
+    page.press(talk, 1);
+    await until(() => side.heard.some((h) => `${h}` === 'talk,1'), 'talk on');
     // The desk's own list of effects is only asked for with the switch on, and then shows as the desk has it.
     const ask = '/fx/library/ask', names = '/fx/library';
     page.send({ get: [ask, names] });
     await until(() => page.v[ask] === 0, 'the question, ready');
     page.press(ask, 1);
     await until(() => page.v[names] === 'Empty Rack\nHall 480\nMy Verb\n\nEcho Wall', 'the desk’s list');
-    assert.deepEqual(side.pulls, [0x29]);
+    assert.deepEqual(side.pulls, [0x29, 0x25]); // the factory's effects, and the user's own library, which is empty
     await sleep(6500); // the effects are read again every 5 seconds, and the list isn't among them
     assert.equal(page.v[names], 'Empty Rack\nHall 480\nMy Verb\n\nEcho Wall');
+    // The user's own effects come after the factory's, without the channel settings that are in the same list. Loading one is the other message, counted from the user's first.
+    side.own = [[1, 'My gate'], [8, 'My Plate']];
+    await until(() => page.v[ask] === 0, 'the question, ready again');
+    page.press(ask, 1);
+    await until(() => page.v[names] === 'Empty Rack\nHall 480\nMy Verb\n\nEcho Wall\n\nMy Plate', 'the user’s own effects');
+    page.press(load, 7);
+    await until(() => side.loads.length === 2, 'the user’s own effect');
     await asks(false);
-    page.press(load, 6);
+    page.press(load, 6); page.press(talk, 2);
     await sleep(600);
     page.press(ask, 1);
     await sleep(300);
-    assert.deepEqual([side.loads, side.pulls, side.wrong], [[[2, 4]], [0x29], []]);
+    assert.deepEqual([side.loads, side.pulls, side.wrong, side.heard.filter(([what]) => what === 'talk')], [[[2, 4], [2, 1, 'own']], [0x29, 0x25, 0x29, 0x25], [], [['talk', 1]]]);
   });
 
   await t.test('nothing that isn’t offered can be sent', async () => {

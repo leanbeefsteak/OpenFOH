@@ -1611,7 +1611,7 @@ function namedScenes(count, load, editable = 0) {
 }
 /** For mixers that can load a scene. */
 function loadPage() {
-  const { load: { lists, ...limits }, note, silent, names, edit } = S.SNAPSHOTS;
+  const { load: { lists, ...limits }, note, silent, names, edit: seen, more } = S.SNAPSHOTS, edit = more && !offline && status.unproven ? more : seen; // more: how far with the unproven controls on
   const number = h('input', { type: 'number', ...limits, required: true, 'aria-label': 'Scene number' }), list = lists && h('select', { 'aria-label': 'Scene list' }, ...lists.map((x) => h('option', { value: x }, x)));
   const load = async (n, from, name) => {
     const what = `scene ${from ? `${from} ` : ''}${n}${name ? ` “${name}”` : ''}`;
