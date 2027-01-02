@@ -53,6 +53,8 @@ const DLIVE = {
     ...members, UFXKEY,
   ],
   unproven: (a) => /^\/config\/ufx\//.test(a),
+  // Putting an input in a DCA or mute group: dLive Director took it and sends the same, but no real desk has.
+  checked: (a) => /^\/ch\/\d+\/grp\/(dca|mute)\/\d+$/.test(a),
   /** Inputs down, everything after them at 0 dB, all of it going to the mains and to no group. */
   start(a) {
     const band = /\/eq\/(\d)\/(\w+)$/.exec(a), last = a.split('/').at(-1);

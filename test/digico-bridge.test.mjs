@@ -18,7 +18,7 @@ const settingsOf = (list) => list.flatMap((s) => {
     ...(S.targetsOf(s) ?? []).flatMap((t) => { const o = S.sendOf(s, t); return [[o.level, S.level], [o.on, S.toggle()], [o.pan[0], S.pan]]; })];
 });
 
-/** The same for what has one source only: preamp, trim, polarity, delay, filters, EQ, gate and compressor. */
+/** The same for what has one source only: preamp, trim, polarity, delay, filters, EQ, gate and compressor, with its kind that is only shown. */
 const unprovenOf = (list) => list.flatMap((s) => {
   const amp = S.ampOf(s, []), input = S.inputOf(s), rows = [...(input?.pre ?? []), ...S.filterFor(s), ...S.extrasFor(s).flatMap(([, all]) => all), ...S.gateFor(s), ...S.compFor(s)];
   return [...(input ? [[`${S.ampPath(amp)}/gain`, S.gainOf(amp)[1]], [`${S.ampPath(amp)}/phantom`, S.toggle()]] : []), ...rows.map(([a, , spec]) => [`${s.base}/${a}`, spec]),
@@ -78,7 +78,7 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
     const all = settingsOf(S.ALL);
     assert.equal(all.length, 10 * 17 + 12 * 4 + 3 * 4 * 3); // the groups send to the 4 auxes too
     const more = unprovenOf(S.ALL);
-    assert.equal(more.length, 10 * 44 + 6 * 42 + 3 * 38); // only read once someone asks for the unproven controls, see the last test
+    assert.equal(more.length, 10 * 45 + 6 * 43 + 3 * 39); // only read once someone asks for the unproven controls, see the last test
     assert.equal(all.length + more.length, Object.keys(mixer.desk).length); // and the desk has nothing in the document that isn't shown
     await page.see(all.map(([a]) => a));
     for (const [a, spec] of all) {
@@ -282,7 +282,7 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
     assert.equal(page.status.model, 'SD9 (12 in, 6 aux, 1 group, 0 matrix, 2 CG)');
     assert.equal(settingsOf(S.ALL).length + unprovenOf(S.ALL).length, Object.keys(mixer.desk).length);
     const some = unprovenOf([S.CH[0], S.CH.at(-1), S.BUS[0], S.MAIN]), list = some.map(([a]) => a), can = some.filter(([a]) => !S.fixedAt(a));
-    assert.deepEqual([list.length, can.length, list.every((a) => S.unproven(a)), S.unproven(FADER), S.MAIN.base], [44 * 2 + 42 + 38, 44 * 2 + 40 + 38, true, false, '/grp/01']);
+    assert.deepEqual([list.length, can.length, list.every((a) => S.unproven(a)), S.unproven(FADER), S.MAIN.base], [45 * 2 + 43 + 39, 44 * 2 + 40 + 38, true, false, '/grp/01']);
     await page.see(list, 40000);
     mixer.unknown.clear(); // asked before the size was known again
     const wrote = mixer.wrote.length;
@@ -300,7 +300,7 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
       await sleep(1200);
       for (const [a, v] of part) if (!near(page.v[a], v) || !near(other.v[a], v)) wrong.push(`${a}: ${v} became ${page.v[a]}, ${other.v[a]}`);
     }
-    page.send({ set: [['/bus/01/eq/2/type', 1]], t: page.stamp }); // only shown, even now
+    page.send({ set: [['/bus/01/eq/2/type', 1], ['/ch/01/dyn/kind', 1]], t: page.stamp }); // only shown, even now
     await sleep(600);
     assert.deepEqual([wrong, [...mixer.unknown], mixer.wrote.length - wrote], [[], [], can.length]);
     // Some places by name, from the document. Times go to the desk in seconds, and a ratio as the number itself.
@@ -310,13 +310,21 @@ test('OpenFOH and a DiGiCo stay in step', { timeout: 240000 }, async (t) => {
     assert.deepEqual(['/Input_Channels/1/Channel_Input/phantom', '/Input_Channels/1/Channel_Input/phase', '/Input_Channels/1/EQ/eq_curve_1', '/Group_Outputs/1/EQ/eq_curve_4', '/Aux_Outputs/1/EQ/eq_curve_2', '/Aux_Outputs/1/EQ/eq_curve_1', '/Input_Channels/1/EQ/eq_on_1', '/Input_Channels/1/EQ/eq_in',
       '/Input_Channels/1/Dynamics/comp_knee_1', '/Aux_Outputs/1/Buss_Trim/phase', '/Input_Channels/1/Filters/hi_filter_in', '/Group_Outputs/1/Channel_Delay/delay_on'].map(real), [1, 1, 4, 3, 1, 4, 0, 0, 1, 1, 1, 1]);
 
-    // The list of snapshots, and loading one by its place in that list. A place the desk didn't list is never sent.
+    // The kind of compressor is read where the list has it, and shown.
+    mixer.change('/Input_Channels/1/Dynamics/comp-multiband-desser', 1, 'tell');
+    await until(() => pages.every((p) => p.v['/ch/01/dyn/kind'] === 1), 'a multiband compressor');
+
+    // The list of snapshots is not asked for until a page wants a name. Then loading one by its place in that list. A place the desk didn't list is never sent.
+    assert.deepEqual(['/Snapshots/count', '/Snapshots/names'].map((a) => mixer.asked.get(a)), [undefined, undefined]);
+    mixer.current = 0;
+    await sleep(2500); // the new number makes everything be read again
     await page.see(['/-snap/01/name', '/-snap/03/name'], 40000);
-    assert.deepEqual([page.v['/-snap/01/name'], page.v['/-snap/03/name']], ['1.00 Intro', '2.50 Song 2']);
+    assert.deepEqual([page.v['/-snap/01/name'], page.v['/-snap/03/name']], ['1.00 Intro (loaded)', '2.50 Song 2']);
     const resets = page.resets;
     page.send({ snap: ['load', 9], t: page.stamp }); page.send({ snap: ['load', 3], t: page.stamp });
     await until(() => mixer.recalled.length && page.resets > resets, 'loaded');
     await sleep(600);
     assert.deepEqual([mixer.recalled, [...mixer.unknown]], [[2], []]);
+    await until(() => page.v['/-snap/03/name'] === '2.50 Song 2 (loaded)' && page.v['/-snap/01/name'] === '1.00 Intro', 'the mark moved', 15000);
   });
 });

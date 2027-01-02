@@ -4,13 +4,14 @@
 //! How many strips there are depends on the session, so that is asked first, and nothing else counts until it is known.
 //! It isn't known whether the desk reports changes by itself, so whatever was read once is read again and again.
 //! Preamp, trim, polarity, delay, filters, EQ, gate, compressor and loading a snapshot have one source only: they are unproven, see `unproven`.
+//! The list of snapshots has that one source too, so it is only asked for once a page wants a snapshot's name.
 
 use super::{Desk, Event, Order, Port, Then, Val, db_to_level, level_to_db, osc};
 use rosc::OscType;
 use serde_json::Value;
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     ops::Bound::{Excluded, Unbounded},
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
@@ -55,12 +56,14 @@ const ABOUT: [&str; 7] =
 /// The list of snapshots: the first asks how many there are, the second makes the desk send one `LISTED` for each.
 const LIST: [&str; 2] = ["/Snapshots/count", "/Snapshots/names"];
 const LISTED: &str = "/Snapshots/name";
-/// The list is asked for again after this many probes, so every 10 seconds: a lost answer is never repeated, and the desk may not say that the list changed.
+/// Once a page wants it, the list is asked for again after this many probes, so every 10 seconds: a lost answer is never repeated, and the desk may not say that the list changed.
 const RELIST: u8 = 25;
 /// So many snapshots the page has room for.
 const SHOWN: u16 = 200;
 /// Not a setting: what `unproven` is asked to learn whether a snapshot may be loaded.
 const LOAD: &str = "/-snap/load";
+/// Behind the name of the snapshot that `SNAPSHOT` points at. That it counts like the list does is a guess.
+const LOADED: &str = " (loaded)";
 
 /// How the page's value becomes the desk's number. The ranges are the desk's, so times are in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,6 +167,9 @@ const MORE: &[More] = &[
     More("dyn/attack", "Dynamics/comp_attack_1", Scale::Log(0.00002, 0.1), ANY),
     More("dyn/release", "Dynamics/comp_release_1", Scale::Log(0.001, 10.0), ANY),
     More("dyn/knee", "Dynamics/comp_knee_1", Scale::Pick(&[0.0, 1.0, 2.0]), ANY),
+    // A compressor, a multiband one or a de-esser. Only shown, see `fixed`. The list spells it differently for a matrix.
+    More("dyn/kind", "Dynamics/comp-multiband-desser", Scale::Pick(&[0.0, 1.0, 2.0]), ANY & !(1 << MATRIX)),
+    More("dyn/kind", "Dynamics/comp_multiband-desser", Scale::Pick(&[0.0, 1.0, 2.0]), 1 << MATRIX),
 ];
 
 /// Counts the probes of every Digico, because until one is connected each probe comes from a new one.
@@ -191,10 +197,12 @@ pub struct Digico {
     probed: Cell<Option<Instant>>,
     answered: Cell<bool>,
     asked: Cell<Option<Instant>>,
-    /// The places in the desk's list of snapshots that it has told, counted as the desk counts them.
-    snapshots: BTreeSet<u16>,
+    /// The places in the desk's list of snapshots that it has told, counted as the desk counts them, each with its number and name.
+    snapshots: BTreeMap<u16, String>,
     /// How many probes ago the list was asked for.
     listed: Cell<u8>,
+    /// A page has asked for a snapshot's name. Before that the list isn't asked for.
+    wanted: Cell<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -229,6 +237,10 @@ impl Desk for Digico {
         self.compose().iter().map(|a| question(a)).collect()
     }
     fn read(&self, addr: &str) -> Option<Vec<u8>> {
+        // A snapshot's name can't be asked for by itself: the whole list comes with the next probe.
+        if addr.starts_with("/-snap/") && self.readable(addr) && !self.wanted.replace(true) {
+            self.listed.set(0);
+        }
         self.from_page(addr).map(|s| question(&to_desk(s)))
     }
     fn reads_per_tick(&self) -> usize {
@@ -285,7 +297,11 @@ impl Desk for Digico {
         }
         if msg.addr == SNAPSHOT && self.sizes.is_some() && number.is_some() {
             let old = std::mem::replace(&mut self.snapshot, number);
-            if old.is_none() || old == number {
+            if old.is_none() {
+                // The list came first: its line gets the mark now.
+                return Some(self.snapshots.keys().copied().filter(|i| self.loaded(*i)).map(|i| Event::Value(snapshot_name(i), Val::Text(self.line(i)))).collect());
+            }
+            if old == number {
                 return Some(vec![]);
             }
             self.forget();
@@ -323,7 +339,7 @@ impl Desk for Digico {
     fn order(&self, v: &Value) -> Option<Order> {
         let a = v["snap"].as_array()?;
         let place = a.get(1)?.as_u64().filter(|_| a[0] == "load" && a.len() == 2).and_then(|n| u16::try_from(n).ok())?;
-        let index = place.checked_sub(1).filter(|i| self.snapshots.contains(i))?;
+        let index = place.checked_sub(1).filter(|i| self.snapshots.contains_key(i))?;
         self.listed.set(0); // the program forgets the names when it reads everything again
         Some(Order { first: vec![], send: vec![osc::message(&format!("/Snapshots/Recall_Snapshot/{index}"), vec![])], only_if: vec![], then: Then::Reload { hold: true } })
     }
@@ -397,13 +413,21 @@ impl Digico {
         let [index, number, _, OscType::String(name)] = args else { return None };
         let index = u16::try_from(whole(index)?).ok().filter(|i| *i < SHOWN && self.sizes.is_some())?;
         let number = whole(number).filter(|n| *n >= 0)?;
-        self.snapshots.insert(index);
-        Some(Event::Value(snapshot_name(index), Val::Text(format!("{}.{:02} {name}", number / 100, number % 100))))
+        self.snapshots.insert(index, format!("{}.{:02} {name}", number / 100, number % 100));
+        Some(Event::Value(snapshot_name(index), Val::Text(self.line(index))))
+    }
+    fn loaded(&self, index: u16) -> bool {
+        self.snapshot == Some(f32::from(index))
+    }
+    /// What the page shows for a snapshot: its number and name, and a mark on the loaded one.
+    fn line(&self, index: u16) -> String {
+        let text = self.snapshots.get(&index).cloned().unwrap_or_default();
+        if self.loaded(index) { text + LOADED } else { text }
     }
     /// The desk says that its list of snapshots changed: the old names go, and it is asked for again.
     fn relist(&mut self) -> Vec<Event> {
         self.listed.set(0);
-        std::mem::take(&mut self.snapshots).into_iter().map(|i| Event::Value(snapshot_name(i), Val::Text(String::new()))).collect()
+        std::mem::take(&mut self.snapshots).into_keys().map(|i| Event::Value(snapshot_name(i), Val::Text(String::new()))).collect()
     }
     /// The desk says that something changed: one setting, or everything that starts like this.
     fn is_stale(&mut self, base: &str) {
@@ -421,10 +445,12 @@ impl Digico {
         } else {
             list.extend([SNAPSHOT.into(), ABOUT[self.about.get()].into()]);
             self.about.set((self.about.get() + 1) % ABOUT.len());
-            let n = self.listed.get();
-            self.listed.set((n + 1) % RELIST);
-            if let Some(a) = LIST.get(usize::from(n)) {
-                list.push((*a).into());
+            if self.wanted.get() {
+                let n = self.listed.get();
+                self.listed.set((n + 1) % RELIST);
+                if let Some(a) = LIST.get(usize::from(n)) {
+                    list.push((*a).into());
+                }
             }
             let mut stale = self.stale.borrow_mut();
             if stale.is_empty() {
@@ -551,9 +577,9 @@ fn to_desk((kind, n, what): Setting) -> String {
         What::More(i) => format!("{base}/{}", MORE[usize::from(i)].1),
     }
 }
-/// The list doesn't mark the curves of an aux's bands 2 and 3 as something that can be set. They are only shown.
+/// The list doesn't mark the curves of an aux's bands 2 and 3 as something that can be set. They are only shown, and so is the kind of compressor.
 fn fixed((kind, _, what): Setting) -> bool {
-    kind == AUX && matches!(what, What::More(i) if matches!(MORE[usize::from(i)].0, "eq/2/type" | "eq/3/type"))
+    matches!(what, What::More(i) if matches!((kind, MORE[usize::from(i)].0), (AUX, "eq/2/type" | "eq/3/type") | (_, "dyn/kind")))
 }
 fn snapshot_name(index: u16) -> String {
     format!("/-snap/{:02}/name", index + 1)
@@ -736,6 +762,14 @@ mod tests {
             assert_eq!(d.write(a, &v), vec![msg(theirs, arg)], "{a}");
             assert_eq!(hear(&mut d, theirs, arg), vec![Event::Value(a.into(), v)], "{a}"); // and back
         }
+        // The kind of compressor is only read, and a matrix has its own spelling.
+        for (a, theirs) in [("/ch/03/dyn/kind", "/Input_Channels/3/Dynamics/comp-multiband-desser"), ("/grp/01/dyn/kind", "/Group_Outputs/1/Dynamics/comp-multiband-desser"), ("/mtx/01/dyn/kind", "/Matrix_Outputs/1/Dynamics/comp_multiband-desser")] {
+            assert!(d.unproven(a) && d.readable(a) && !d.writable(a) && d.write(a, &Val::Int(1)).is_empty(), "{a}");
+            assert_eq!(d.read(a), Some(question(theirs)), "{a}");
+            assert_eq!(hear(&mut d, theirs, 2.0_f32), vec![Event::Value(a.into(), Val::Int(2))], "{a}");
+            assert_eq!(hear(&mut d, theirs, 3.0_f32), vec![], "{a}");
+        }
+        assert_eq!(hear(&mut d, "/Input_Channels/3/Dynamics/comp_multiband-desser", 1.0_f32), vec![]);
         assert!(!d.unproven("/ch/03/mix/fader") && !d.unproven("/ch/03/mix/01/on") && !d.unproven("/-stat/solosw/03") && !d.unproven("/ch/03/config/name"));
         // The desk can have any ratio, and the page shows the nearest. A curve without a name isn't shown.
         assert_eq!(hear(&mut d, "/Input_Channels/3/Dynamics/comp_ratio_1", 2.2_f32), vec![Event::Value("/ch/03/dyn/ratio".into(), Val::Int(6))]);
@@ -760,9 +794,20 @@ mod tests {
         let mut d = desk();
         let list = |d: &mut Digico, index: i32, number: i32, name: &str| d.decode(&osc::message(LISTED, vec![OscType::Int(index), OscType::Int(number), OscType::Int(0), osc::text(name)])).unwrap();
         let load = |d: &Digico, n: i32| d.order(&json!({"snap": ["load", n]})).map(|o| (o.send, o.then));
+        // The list has one source only, so it isn't asked for until a page wants a snapshot's name. Then at once.
+        assert!((0..2 * RELIST).all(|_| !asked(&mut d).iter().any(|a| LIST.contains(&a.as_str()))));
+        assert!(d.read("/-stat/solosw/01").is_some() && d.read("/-snap/201/name").is_none() && !asked(&mut d).iter().any(|a| LIST.contains(&a.as_str())));
+        assert!(d.read("/-snap/03/name").is_none());
         assert!(asked(&mut d).contains(&LIST[0].to_string()) && asked(&mut d).contains(&LIST[1].to_string()) && !asked(&mut d).iter().any(|a| LIST.contains(&a.as_str())));
+        // The loaded one is marked, whether the list or its number comes first.
         assert_eq!(list(&mut d, 0, 100, "Intro"), vec![Event::Value("/-snap/01/name".into(), Val::Text("1.00 Intro".into()))]);
-        assert_eq!(list(&mut d, 4, 250, "Song 2"), vec![Event::Value("/-snap/05/name".into(), Val::Text("2.50 Song 2".into()))]);
+        assert_eq!(hear(&mut d, SNAPSHOT, 4), vec![]);
+        assert_eq!(list(&mut d, 4, 250, "Song 2"), vec![Event::Value("/-snap/05/name".into(), Val::Text("2.50 Song 2 (loaded)".into()))]);
+        let mut late = desk();
+        list(&mut late, 0, 100, "Intro");
+        list(&mut late, 1, 200, "Song 1");
+        assert_eq!(hear(&mut late, SNAPSHOT, 1), vec![Event::Value("/-snap/02/name".into(), Val::Text("2.00 Song 1 (loaded)".into()))]);
+        assert_eq!(hear(&mut desk(), SNAPSHOT, -1), vec![]);
         assert_eq!((list(&mut d, 200, 100, "Too far"), list(&mut d, -1, 100, "x"), list(&mut d, 1, -5, "x")), (vec![], vec![], vec![]));
         assert_eq!(d.decode(&osc::message(LISTED, vec![OscType::Int(1), osc::text("short")])), Some(vec![]));
         // The desk gets the place in its own list back, and never a place it didn't list.
@@ -839,7 +884,7 @@ mod tests {
         assert_eq!(d.decode(b"/Input_Channels/1/!\0"), Some(vec![])); // no type list, and not channel 10
         assert_eq!(asked(&mut d).iter().filter(|a| a.starts_with("/Input_Channels/")).collect::<Vec<_>>(), ["/Input_Channels/1/Panner/pan", "/Input_Channels/1/fader"]);
         d.decode(&osc::message("/Input_Channels/!", vec![]));
-        assert_eq!((asked(&mut d).len(), asked(&mut d).len()), (15, 3 + 9)); // the first also asks for the list of snapshots
+        assert_eq!((asked(&mut d).len(), asked(&mut d).len()), (14, 3 + 9));
         d.decode(&osc::message("/Console/Session/!", vec![]));
         let next = asked(&mut d);
         assert!(ABOUT.iter().all(|a| next.iter().any(|n| n == a)));

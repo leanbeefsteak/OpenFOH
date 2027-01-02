@@ -89,12 +89,12 @@ test('no two send targets share a number, and offline mode starts at values the 
   assert.equal(new Set([1, 2, 3, 4].map((i) => S.start(`/ch/01/eq/${i}/f`))).size, 4);
 });
 
-test('what the desk can’t be asked for is unproven, says so, and is every DCA and mute group of every input', () => {
+test('what the desk can’t be asked for: the UFX key and scale are unproven and say so, every DCA and mute group of every input is checked', () => {
   const pages = S.ROUTING.filter((g) => /DCAs and mute groups|UFX key/.test(g.title)), rows = pages.flatMap((g) => g.rows);
   assert.equal(rows.length, 128 * 32 + 2);
   for (const g of pages) assert.equal(g.note.startsWith('Unproven'), /UFX/.test(g.title), g.title);
-  for (const [a, , spec, more] of rows) assert.ok(spec.kind === 'toggle' ? !S.unproven(a) : S.unproven(a) && more.blind && spec.names[0] === 'Not shown', a);
+  for (const [a, , spec, more] of rows) assert.ok(spec.kind === 'toggle' ? !S.unproven(a) && S.checked(a) : S.unproven(a) && !S.checked(a) && more.blind && spec.names[0] === 'Not shown', a);
   assert.deepEqual([pages[0].rows[0][0], pages[0].rows[23][0], pages[0].rows[24][0], pages[3].rows.at(-1)[0]], ['/ch/01/grp/dca/01', '/ch/01/grp/dca/24', '/ch/01/grp/mute/1', '/ch/128/grp/mute/8']);
   assert.deepEqual(pages[4].rows.map(([, , spec]) => spec.names.length), [13, 3]); // the document's 12 keys and 2 scales, after "Not shown"
-  for (const a of ['/ch/01/mix/fader', '/ch/01/to/grp/01/on', '/headamp/000/phantom', '/config/mute/1']) assert.ok(!S.unproven(a), a);
+  for (const a of ['/ch/01/mix/fader', '/ch/01/to/grp/01/on', '/headamp/000/phantom', '/config/mute/1']) assert.ok(!S.unproven(a) && !S.checked(a), a);
 });

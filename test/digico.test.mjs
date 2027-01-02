@@ -45,7 +45,7 @@ test('what has one source only is unproven, and what nobody describes isn’t th
   assert.deepEqual([S.SHOWFILE, S.meterOf(s), S.mainsOf(s), S.sendOf(s, aux).tap], [false, undefined, undefined, undefined]);
   for (const strip of [s, aux, grp, S.MTX[0]]) {
     const all = [...S.filterFor(strip), ...S.gateFor(strip), ...S.compFor(strip), ...S.extrasFor(strip).flatMap(([, rows]) => rows), ...(S.inputOf(strip)?.pre ?? []), ['eq/on'], ...S.range(S.eqBands(strip), (i) => S.eqBand(strip, i).map(([p]) => [`eq/${i}/${p}`])).flat()];
-    assert.equal(all.length, strip === grp ? 38 : 42, strip.short); // and an input has its gain and 48 V besides
+    assert.equal(all.length, strip === grp ? 39 : 43, strip.short); // and an input has its gain and 48 V besides
     assert.ok(all.every(([a]) => S.unproven(`${strip.base}/${a}`)) && S.doubtOf(strip), strip.short);
   }
   assert.deepEqual([S.ampOf(s, []), S.ampPath(3), S.unproven('/ch/03/preamp/gain'), S.unproven('/ch/03/preamp/phantom'), S.hasPhantom(3), S.inputOf(aux), S.ampOf(aux, [])], [1, '/ch/03/preamp', true, true, true, undefined, -1]);
@@ -62,6 +62,9 @@ test('what has one source only is unproven, and what nobody describes isn’t th
   assert.deepEqual(['thr', 'range', 'attack', 'hold', 'release'].map((a) => ends(spec(S.gateFor(s), `gate/${a}`))), [[-60, 0], [0, 90], [0.05, 100], [2, 2000], [5, 10000]]);
   assert.deepEqual(['thr', 'mgain', 'attack', 'release'].map((a) => ends(spec(S.compFor(s), `dyn/${a}`))), [[-60, 0], [0, 40], [0.02, 100], [1, 10000]]);
   assert.deepEqual([S.RATIOS.length, S.RATIOS[0], S.RATIOS.at(-1), spec(S.compFor(s), 'dyn/ratio').names.length, spec(S.compFor(s), 'dyn/knee').names], [19, 1, 50, 19, ['Hard', 'Medium', 'Soft']]);
+  // The kind of compressor is only shown.
+  assert.deepEqual([spec(S.compFor(s), 'dyn/kind').names, S.fixedAt('/ch/01/dyn/kind'), S.fixedAt('/mtx/02/dyn/kind'), S.fixedAt('/ch/01/dyn/knee'), S.DYN_GROUPS.dyn[0][1], S.compFor(cg).length], [['Compressor', 'Multiband', 'De-esser'], true, true, false, ['on', 'kind'], 0]);
+  assert.match(S.doubtOf(s), /Multiband or De-esser/);
   // Loading a snapshot is unproven too. Nothing can be saved, renamed or deleted.
   assert.deepEqual([S.SNAPSHOTS.load.max, S.SNAPSHOTS.names, S.SNAPSHOTS.silent, S.SNAPSHOTS.edit, S.SNAPSHOTS.count, S.unproven('/-snap/load'), S.unproven('/-snap/01/name')], [200, 200, true, undefined, undefined, true, false]);
 });
