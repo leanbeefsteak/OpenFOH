@@ -101,7 +101,8 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
       '/bus/02/dyn/on': [1, 0x31, 'comp on', 1], '/main/st/dyn/ratio': [40, LR, 'comp ratio', 40], '/ch/07/dyn/attack': [0, 6, 'comp attack', ms(0.3)], '/bus/03/dyn/release': [1, 0x32, 'comp release', ms(2000)], '/main/st/dyn/mgain': [1, LR, 'comp gain', db(18)], '/main/st/dyn/thr': [0, LR, 'comp threshold', db(-46)],
       '/headamp/003/phantom': [1, 2, 'phantom', 1], '/bus/01/eq/on': [1, 0x30, 'out eq on', 1], '/main/st/eq/on': [1, LR, 'out eq on', 1], '/ch/06/dyn/det': [1, 5, 'comp detector', 1], '/bus/04/dyn/knee': [1, 0x33, 'comp knee', 1],
       '/bus/01/limiter/on': [1, 0x30, 'limiter on', 1], '/bus/06/limiter/thr': [1, 0x35, 'limiter threshold', db(17.8)], '/bus/03/delay/time': [1, 0x32, 'delay', 96 * 682], '/ch/03/preamp/autogain': [1, 2, 'auto gain', 1],
-      '/ch/05/automix/on': [1, 4, 'automix', 1], '/ch/03/automix/on': [0, 2, 'automix', 0], '/ch/05/automix/weight': [0, 4, 'automix priority', db(-15)], '/config/automix/follow': [0, 0, 'automix follow', 0],
+      '/ch/05/automix/on': [1, 4, 'automix', 1], '/ch/03/automix/on': [0, 2, 'automix', 0], '/ch/05/automix/weight': [0, 4, 'automix priority', db(-15)], '/config/automix/follow': [0, 0, 'automix follow', 0], '/config/automix/on': [0, 0, 'automix out', 1],
+      '/bus/02/fba/on': [1, 0x31, 'fba', 1], '/main/st/fba/on': [1, LR, 'fba', 1], '/dca/3/config/name': ['Keys', 2, 'dca name', 'Keys'], '/config/mutename/1': ['Drums', 0, 'mute group name', 'Drums'],
       '/ch/03/config/color': [6, 2, 'colour', 2], '/bus/01/config/color': [2, 0x30, 'colour', 4], '/ch/02/config/color': [0, 1, 'colour', 0],
       '/fx/2/par/STD/02': [1, 1, 'effect 1', 2400], '/fx/1/par/SPV/02': [11, 0, 'effect 5', 11], '/fx/3/par/CHO/03': [1, 2, 'effect 7', 0x8010], '/fx/4/par/PHS/02': [1, 3, 'effect 4', 0x9040],
       '/main/st/limiter/on': [1, LR, 'limiter on', 1], '/main/st/limiter/thr': [0, LR, 'limiter threshold', db(-23.8)], '/main/st/limiter/speed': [1, LR, 'limiter speed', 1], '/auxin/01/config/name': ['Piano', 0x18, 'name', 'Piano'], '/bus/06/config/name': ['Wedge6', 0x35, 'name', 'Wedge6'] };
@@ -139,7 +140,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
       assert.notEqual(page.v[a], undefined, a);
       page.press(a, +!page.v[a]);
     }
-    page.press(RTA, 0); page.press('/auxin/03/config/color', 1); page.press('/dca/1/config/name', 'Band'); page.press('/config/mutename/1', 'x'); page.press('/fx/1/type', 2); page.press('/-snap/01/name', 'x');
+    page.press(RTA, 0); page.press('/auxin/03/config/color', 1); page.press('/fx/1/type', 2); page.press('/-snap/01/name', 'x');
     await sleep(400);
     assert.deepEqual([side.heard, side.wrong, desk.heard], [[], [], []]);
     page.send({ get: WATCH });

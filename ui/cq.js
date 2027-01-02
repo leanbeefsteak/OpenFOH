@@ -28,7 +28,8 @@ const COMP = [
 const LIMITER = [['limiter/on', 'Limiter', toggle()], ['limiter/thr', 'Threshold', lin(-23.8, 17.8, 'dB')], ['limiter/speed', 'Speed', toggle('Slow', 'Fast')]];
 /** An output's delay goes in 96ths of a ms. The page steps in tenths. */
 const DELAY = [['delay/time', 'Delay time', { ...lin(0, 682, 'ms'), step: 1 / 6820 }]];
-const automix = (s) => [[`${s.base}/automix/on`, 'In the automixer', toggle()], [`${s.base}/automix/weight`, 'Priority', lin(-15, 15, 'dB')], ['/config/automix/follow', 'Follow the faders', toggle()]];
+const FBA = ['Feedback assistant', [['fba/on', 'Feedback assistant', toggle()]]];
+const automix = (s) => [[`${s.base}/automix/on`, 'In the automixer', toggle()], [`${s.base}/automix/weight`, 'Priority', lin(-15, 15, 'dB')], ['/config/automix/follow', 'Follow the faders', toggle()], ['/config/automix/on', 'Automixer', toggle('In', 'Out')]];
 const NOTES = '[1/16T;1/16;1/8T;1/16.;1/8;1/4T;1/8.;1/4;1/2T;1/4.;1/2;1T;1/2.;1;1.]', CUTS = 'Low cut [on] | High cut [on]', MS = '40:2400 ms';
 /** In the order of KINDS in cqside.rs, which also has each control's number. The dials have no numbers on the maker's app either. */
 const EFFECTS = Object.fromEntries([['none', 'Empty', '', ''],
@@ -55,19 +56,19 @@ const CQ = {
   sendOf: (s, t) => { const at = `${s.base}/mix/${nn(t.n)}`; return { level: `${at}/level`, pan: panOf(at, t) }; },
   ROUTING: [], // nothing can be assigned
 
-  hasName: (s) => named(s) || s.type === 'dca', hasColour: named, labelFixed: (s) => s.type === 'dca', muteNameAt: (i) => `/config/mutename/${i}`,
+  hasName: (s) => named(s) || s.type === 'dca', hasColour: named, muteNameAt: (i) => `/config/mutename/${i}`,
   // The mixer has orange where the others have light blue.
   COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Orange'], COLOURS: ['#dfe2e6', '#e5484d', '#46a758', '#f5d90a', '#4c7dff', '#d864d8', '#f76b15', '#eceae4'],
   RACKS: 4, EFFECTS, effectsFor: () => CODES, parOf: (n, code, i) => `/fx/${n}/par/${code}/${nn(i + 1)}`, automixFor: (s) => (input(s) ? automix(s) : []),
   linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
   /** The maker's app sends the same message, and draws the switch from the place that OpenFOH reads. */
-  checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/follow$|\/(eq\/on|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/color|delay\/time)$/.test(a),
+  checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/(follow|on)$|\/(eq\/on|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/color|delay\/time|fba\/on)$/.test(a),
   inputOf: (s) => (input(s) ? { source: [], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')], ['preamp/autogain', 'Auto gain', toggle()]] } : undefined),
   ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => ([-1, s.n, -2][from] ?? -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
   sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (['–', `Ip ${s.n}`, 'SD/USB'][get('config/source')] ?? '–'),
   filterFor: (s) => (input(s) ? FILTER : s.type === 'bus' ? DELAY : []), gateFor: (s) => (source(s) ? GATE : []), compFor: (s) => (processed(s) ? COMP : []), DYN_GROUPS: FULL.DYN_GROUPS, RATIOS,
   // The maker's app sends this message too. Where the desk keeps it isn't known: “–” until someone chooses.
-  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER]] : s.type === 'bus' ? [['Limiter', LIMITER], ['Sends', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
+  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER], FBA] : s.type === 'bus' ? [['Limiter', LIMITER], FBA, ['Sends', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
     { confirmOn: `Set every send to ${s.short} before or after the fader? It changes all of them at once.` }]]]] : []),
   EQ: { ...FULL.EQ, q: Q }, eqBands: (s) => (processed(s) ? 4 : 0), eqTypes: (s, i) => (source(s) ? FULL.eqTypes(s, i) : undefined), eqShape: FULL.eqShape,
   groupsOf: (s) => (source(s) || s.type === 'bus' ? { mute: 4, dca: 4 } : { mute: 0, dca: 0 }),
@@ -78,7 +79,8 @@ const CQ = {
     const [, kind, id, part, x, last] = a.split('/'), at = START[`${part}/${x}`];
     if (at !== undefined) return at;
     if (kind === 'fx') return part === 'type' ? [9, 10, 2, 4][id - 1] : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
-    if (part === 'automix' || id === 'automix') return x === 'weight' ? 0.5 : 0;
+    if (part === 'automix' || id === 'automix') return x === 'weight' ? 0.5 : +(part === 'on');
+    if (part === 'fba') return 0;
     if (id === 'mutename' || x === 'autogain' || part === 'delay') return id === 'mutename' ? '' : 0;
     if (kind === 'headamp' || part === 'grp') return 0;
     if (part === 'config') return x === 'name' ? '' : x === 'color' ? 0 : +(x === 'source');

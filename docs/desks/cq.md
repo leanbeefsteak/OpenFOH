@@ -91,6 +91,7 @@ Sources, and how each fact is graded:
 | **2** | Watching what another remote app sends to a pretend desk, and what it shows for it. Not checked on a real CQ | – |
 | **FW** | As above. It agrees with P1 about the numbers of strips and parts, and has the same ones for all three models | – |
 | **M** | CQ-MixPad 1.2.2 itself, on 2027-01-01 and 02, connected to a pretend desk: which message it sends when a control is pressed, and what it draws for a state in which one place was changed. No real CQ was involved, and the pretend desk's state is made up | – |
+| **A** | Our own reading, on 2027-01-02, of how the published CQ-MixPad 1.2.2 for Windows handles its messages and its copy of the state. Only facts are written down here, and no code. Nothing from it is used unless **M** shows the same | – |
 
 P1, P2 and P3 are proven on the desk of their author. OpenFOH only sends messages that are in P1 or P2, or that **M** saw CQ-MixPad send. Where **M** and **2** disagree about a place in the state, **M** counts: it is the maker's own app. **Checked** below means both halves of **M**: the message, and the place.
 
@@ -144,6 +145,9 @@ Long messages are `7F`, a type, the length in 4 bytes (low byte first) and the c
 | In the automixer | 2A 0E | 0/1 | M | Inputs. **Checked** |
 | Priority in the automixer | 2A 0F | dB, −15 to +15 | M | Inputs. **Checked** |
 | The automixer follows the faders | 2A 12, with 0 or 1 **where the strip is**, then zeros | | M | **Checked** |
+| The automixer as a whole | 2A 0C, strip 0 | 0 is “In” and 1 is “Out”: CQ-MixPad draws “Out” for a 1 in the state and sends a 0 to go in. **A** has it the other way round | M | **Checked** |
+| Feedback assistant: in or out | 28 18 | 0/1 | M, A | Outputs and LR. **Checked** for output 1 |
+| Name of a DCA or a mute group | Long, type 07: `23 23 0C`, then 1 for a DCA or 2 for a mute group, its number from 0, `00 00` and 7 bytes of name | | M | CQ-MixPad wrote “Keys” to DCA 3 with `01 02`. Up to 6 letters (A) |
 | A control of an effect | 20 0C, with the slot 0–3 where the strip is | The control's number, then its value: see “The effects” | M | All four slots. **Checked** |
 | Colour | Long, type 07: `23 23 0D 00`, the strip, `00 00`, the colour in 4 bytes, then `01 00 00 00`. No colour is all zeros | | M | Inputs, ST1, ST2, outputs. **Checked** |
 | In mute group 1–4 | 06 1B | Group from 0, 0/1 | P1 | Inputs, stereo inputs, outputs |
@@ -176,11 +180,13 @@ Places count from the start of the content of `7F 04`. Numbers have 2 bytes, low
 | 76 | Linked outputs: bit 4 is 1 and 2, bit 5 is 3 and 4, bit 6 is 5 and 6 | P2 |
 | 384 + 280 × strip | The record of a strip | P1, P2 |
 | 31248 + 4 × input | Preamp: gain, and at +2 its 48 V, one byte | Gain P1, 48 V **2** and M. M only saw the first entry: the made-up state points every input at it |
-| 19428 + 24 × DCA | A DCA master: its level at +8 and its name at +11. The name is only shown: no message for it was seen, and MIDI has the level | M |
-| 19632 + 24 × group | A mute group master: its name from +1. Only shown | M |
+| 19428 + 24 × DCA | A DCA master: its level at +8 and its name at +11. MIDI has the level | M |
+| 19632 + 24 × group | A mute group master: its name from +1 | M |
+| 31380 + 248 × (strip − 28 hex) | The EQ and feedback assistant of an output or LR, 248 bytes (A). At +245 the feedback assistant is in: drawn for output 1, at 33609 (M). A also has 20 filters of 8 bytes from the start, with the frequency at +0 and the cut at +4, and three numbers at +160, +162 and +164 for mode, recovery and detection, without saying which is which | A, M |
 | 40256 + 170 × slot | An effect: its kind at +1, and from +22 two bytes for each control, by the control's number | M |
 | 41616, 41624 | The automixer: one bit for each input that is in it, and the same bits again. CQ-MixPad lights an input only with both | M |
 | 41632 + 2 × input | Its priority in the automixer, dB | M |
+| 41685 | The automixer as a whole: 1 is “Out”. The byte before it made no difference to what CQ-MixPad drew | M |
 | 41686 | The automixer follows the faders, one byte | M |
 
 In a strip's record:
@@ -257,11 +263,10 @@ Seen and not used: choosing a scene in the list sends `F7 xx 02 15`, recalling i
 
 - **Linking** inputs or outputs: it copies one over the other for good (P1). Only shown. CQ-MixPad sends the whole map each time, with the bits of bytes 68 and 76: `F7 01 01 0D` and the map for inputs, `F7 01 01 0E` and the map for outputs (M). FW also has 54 0C for linking two outputs, which CQ-MixPad wasn't seen to send.
 - **Where an input comes from**: only shown. CQ-MixPad sends `F7 09 09 0D`, a socket, 1 for the preamp or 2 for SD card or USB, the input, and `17` (M). For USB it sent socket 0 for inputs 1 and 2 alike, so what the socket byte means there isn't clear, and the wrong one would repatch another input. P1 and **2** don't agree about it either.
-- Saving, naming or deleting scenes, sample rate, network, resets: they can cost a show.
-- **The automixer's own “In” button**: `F7 2A 2A 0C 00 00 01 00` (M). Where the state has it wasn't found, so the page can't show it.
-- **The masters of DCAs and mute groups** in this connection: fader of a DCA `F7 06 06 1E`, mute of a mute group `06 1A`, mute of a DCA `06 1C` (M). MIDI does all three, and where the state has the mutes wasn't found.
-- **The feedback assistant** of an output or LR, 16 filters (M): in and out `F7 28 28 18`, strip, `00`, 0/1. “Detect” `F7 1F 1F 0C`, strip, `01 00 00`. Its analyser `F7 2F 2F 0F 00`, strip, `01 00`. Nothing is known of its state or its filters.
-- The names of DCAs and mute groups can't be changed, and USB and Bluetooth have no name or colour here: no message was seen.
+- Saving, naming or deleting scenes, sample rate, network, resets: they can cost a show. After “Store New” the desk is said to answer with `02 13`: a flag, the scene's number in 2 bytes and its name (A, not seen). Renaming would be `02 12` and deleting `02 14` (A).
+- **The masters of DCAs and mute groups** in this connection: fader of a DCA `F7 06 06 1E`, mute of a mute group `06 1A`, mute of a DCA `06 1C` (M). MIDI does all three. The state has no place for these mutes: CQ-MixPad shows a master as muted when every strip in it is muted (A).
+- **The rest of the feedback assistant** of an output or LR (M): “Detect” `F7 1F 1F 0C`, strip, `01 00 00`. Its analyser `F7 2F 2F 0F 00`, strip, `01 00`. A filter's frequency would be `28 11` and its cut `28 12` (A). CQ-MixPad sent nothing for “Fixed” or “Live” and the recovery dial while no filter was found, so the filters and these settings aren't shown.
+- USB and Bluetooth have no name or colour here: no message was seen. A says they take the same ones as the other strips. A mute group has no colour (A), and a DCA's colour wasn't looked for.
 - Graphic EQ, the EQ or graphic switch, gain assistant, recorder. CQ-MixPad's record and play buttons stay grey without a drive, so nothing was seen.
 - **Before or after the fader**: one button per output, with “Pre Fader” and “Post Fader” on it, sets every send to that output at once (FW, CQ-12T 1.2.3, and M). CQ-MixPad sends `F7 06 06 20 00 output value 00`: the output's strip number less 28 (30 gives 08), then 1 for before the fader and 0 for after. OpenFOH sends the same and asks first. CQ-MixPad draws nothing for it, so where the state has it isn't known, and the page shows “–” until someone chooses. **2** has one switch per send instead, which neither FW nor CQ-MixPad has.
 - Also on the same screen of an output, and not used: 06 12 chooses “Post EQ” (0) or “Post Comp” (1) (FW, M), 06 21 is “Follow Main Pan” (0 off, 1 on, 2 on and inverted) (FW), and 04 0C chooses “GEQ” (0) or “PEQ & FBA” (1) (FW, M). No switch for an output's polarity was found there.

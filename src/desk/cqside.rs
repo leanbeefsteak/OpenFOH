@@ -148,6 +148,8 @@ const DCA_NAMES: (usize, usize) = (19_428, 11);
 const MUTE_NAMES: (usize, usize) = (19_632, 1);
 /// The automixer: a bit for each input that is in it, the same bits again for those that are on, each input's priority, and whether it follows the faders.
 const AUTOMIX: (usize, usize, usize, usize) = (41_616, 41_624, 41_632, 41_686);
+/// The feedback assistant's switch of the output with strip number 0x28. CQ-MixPad drew it for output 1.
+const FBA: usize = 31_380 + 245;
 const SCENE_COUNT: usize = 100;
 /// Asks for the names of the scenes.
 const SCENES: [u8; 8] = [0xf7, 2, 2, 0x1a, 0, 0, 0, 0];
@@ -215,8 +217,10 @@ enum What {
     Taps(u8),
     Analyser,
     Colour(u8, usize),
-    /// A name that can only be read: where it is.
-    Label(usize),
+    /// The name of a DCA (1) or a mute group (2): which of the two, its number from 0, and where it is.
+    Label(u8, u8, usize),
+    /// The automixer as a whole. The state has 1 where CQ-MixPad draws "Out".
+    AutomixIn,
     /// An input in the automixer: the input from 0.
     Automix(usize),
     /// The automixer follows the faders. Its message has the value where the others have the strip.
@@ -244,6 +248,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
                 all.extend(BAND.iter().map(|&(p, _, number, first, kind)| (format!("{base}/eq/{}/{p}", band + 1), What::Set(place(&("", eq, number, first + at, kind), band)))));
             }
             if output {
+                all.insert(format!("{base}/fba/on"), What::Set(Place { at: FBA + 248 * usize::from(strip - 0x28), ..place(&("", 0x28, 0x18, 0, Kind::Switch), 0) }));
                 all.insert(format!("{base}/eq/on"), What::Set(place(&("", OUT_EQ, 0x16, EQ_ON, Kind::Switch), 0)));
             } else {
                 all.extend(TYPES.iter().map(|&(band, kind)| (format!("{base}/eq/{}/type", band + 1), What::Set(place(&("", eq, 0x0f, 141 + 6 * usize::from(band), kind), band)))));
@@ -278,8 +283,8 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
         }
     }
     for i in 0..4usize {
-        all.insert(format!("/dca/{}/config/name", i + 1), What::Label(DCA_NAMES.0 + 24 * i + DCA_NAMES.1));
-        all.insert(format!("/config/mutename/{}", i + 1), What::Label(MUTE_NAMES.0 + 24 * i + MUTE_NAMES.1));
+        all.insert(format!("/dca/{}/config/name", i + 1), What::Label(1, i as u8, DCA_NAMES.0 + 24 * i + DCA_NAMES.1));
+        all.insert(format!("/config/mutename/{}", i + 1), What::Label(2, i as u8, MUTE_NAMES.0 + 24 * i + MUTE_NAMES.1));
         let slot = EFFECTS.0 + i * EFFECTS.1;
         all.insert(format!("/fx/{}/type", i + 1), What::EffectKind(slot + 1));
         for (k, (_, code, controls)) in KINDS.iter().enumerate() {
@@ -287,6 +292,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
         }
     }
     all.insert("/config/automix/follow".into(), What::Follow);
+    all.insert("/config/automix/on".into(), What::AutomixIn);
     all.extend((1..=SCENE_COUNT).map(|i| (super::sqside::scene(i), What::Scene)));
     all
 });
@@ -305,7 +311,7 @@ pub fn unproven(_addr: &str) -> bool {
 }
 /// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Linked(..) | What::Source(_) | What::Label(_) | What::EffectKind(_) | What::Scene))
+    matches!(ALL.get(addr), Some(What::Linked(..) | What::Source(_) | What::EffectKind(_) | What::Scene))
 }
 /// The state has every strip of the biggest model. Only what MIDI has answered for is there. Every model has the DCAs, the mute groups, the effects and the scenes.
 pub fn told_by(addr: &str) -> Option<String> {
@@ -324,8 +330,8 @@ fn short(part: u8, number: u8, strip: u8, sub: u8, n: u16) -> Vec<u8> {
 }
 pub fn write(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
     match (ALL.get(addr), old, v) {
-        (Some(What::Name(strip)), _, Val::Text(name)) => {
-            let mut p = vec![0x23, 0x23, 0x0c, 0, *strip, 0, 0];
+        (Some(&(What::Name(i) | What::Label(_, i, _))), _, Val::Text(name)) => {
+            let mut p = vec![0x23, 0x23, 0x0c, if let Some(What::Label(of, ..)) = ALL.get(addr) { *of } else { 0 }, i, 0, 0];
             p.extend(name.bytes().take(NAME));
             p.resize(14, 0);
             vec![frame(7, &p)]
@@ -338,6 +344,7 @@ pub fn write(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
         // No colour is all zeros, as CQ-MixPad sends it.
         (Some(What::Colour(strip, _)), _, v) => COLOUR.1.out(v).map_or(vec![], |c| vec![frame(7, &[0x23, 0x23, 0x0d, 0, *strip, 0, 0, c as u8, 0, 0, 0, (c != 0).into(), 0, 0, 0])]),
         (Some(What::Automix(i)), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x0e, *i as u8, 0, *on as u16)],
+        (Some(What::AutomixIn), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x0c, 0, 0, 1 - *on as u16)],
         (Some(What::Follow), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x12, *on as u8, 0, 0)],
         (Some(What::Effect(_, slot, _, (numbers, kind))), _, v) => match (numbers, v) {
             ([number], v) => kind.out(v).map_or(vec![], |n| vec![short(0x20, 0x0c, *slot, *number, n)]),
@@ -449,6 +456,8 @@ fn told(p: &[u8]) -> Option<Said> {
     Some(match p {
         [_, 0x23, 0x0c, 0, strip, _, _, name @ ..] | [0x23, 0, 0x0a, 0, strip, _, _, name @ ..] if !name.is_empty() => Said::Value(NAMES.get(strip)?.to_string(), Val::Text(text(name))),
         [_, 0x06, number, strip, bit @ 0..4, on @ 0..2, 0] if [DCAS, MUTE_GROUPS].contains(number) => Said::Bit(GROUPS.get(&[*number, *strip])?.to_string(), *bit, *on == 1),
+        [_, 0x23, 0x0c, of @ 1..=2, i @ 0..4, _, _, name @ ..] if !name.is_empty() => Said::Value(if *of == 1 { format!("/dca/{}/config/name", i + 1) } else { format!("/config/mutename/{}", i + 1) }, Val::Text(text(name))),
+        [_, 0x2a, 0x0c, 0, 0, out @ 0..2, 0] => Said::Value("/config/automix/on".into(), Val::Int((1 - *out).into())),
         [2, 2, 0x1b, ..] => Said::Values(scenes(p)?),
         [_, 0x23, 0x0d, 0, strip, _, _, c, _, _, _, on, ..] => Said::Value(NAMES.get(strip)?.replace("/name", "/color"), if *on == 0 { Val::Int(0) } else { COLOUR.1.read((*c).into())? }),
         [_, 0x2a, 0x0e, input @ 0..16, 0, on @ 0..2, 0] => Said::Value(format!("/ch/{:02}/automix/on", input + 1), Val::Int((*on).into())),
@@ -470,7 +479,8 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
         let number = |at: usize| Some(u16::from_le_bytes([*p.get(at)?, *p.get(at + 1)?]));
         let val = match what {
             What::Colour(_, at) => if p[*at + 4..*at + 8] == [0; 4] { Val::Int(0) } else { COLOUR.1.read(p[*at].into())? },
-            What::Label(at) => Val::Text(text(p.get(*at..*at + NAME)?)),
+            What::Label(.., at) => Val::Text(text(p.get(*at..*at + NAME)?)),
+            What::AutomixIn => Val::Int((*p.get(AUTOMIX.3 - 1)? == 0).into()),
             // CQ-MixPad drew an input as on with both bits. One alone didn't light it.
             What::Automix(i) => Val::Int(((p.get(AUTOMIX.0 + i / 8)? & p.get(AUTOMIX.1 + i / 8)?) >> (i % 8) & 1).into()),
             What::Follow => Val::Int((*p.get(AUTOMIX.3)?).min(1).into()),
@@ -653,7 +663,10 @@ mod tests {
         assert_eq!(send("/fx/1/par/PHS/02", Val::Float(1.0)), hex("F7 20 20 0C 00 04 40 90"));
         assert_eq!(send("/fx/2/par/STD/01", Val::Float(0.0)), hex("F7 20 20 0C 01 00 28 00")); // 40 ms
         assert_eq!(write("/fx/1/par/PHS/05", &Val::Int(0), &Val::Int(1)), [hex("F7 20 20 0C 00 09 00 80"), hex("F7 20 20 0C 00 0A 10 80"), hex("F7 20 20 0C 00 0B 00 80")]);
-        for a in ["/dca/1/config/name", "/config/mutename/1", "/fx/1/type", "/-snap/01/name"] {
+        assert_eq!(write("/dca/3/config/name", &Val::Text(String::new()), &Val::Text("Keys".into())), [frame(7, &hex("23 23 0C 01 02 00 00 4B 65 79 73 00 00 00"))]);
+        assert_eq!(write("/config/mutename/1", &Val::Text(String::new()), &Val::Text("Drums".into())), [frame(7, &hex("23 23 0C 02 00 00 00 44 72 75 6D 73 00 00"))]);
+        assert_eq!((send("/config/automix/on", Val::Int(1)), send("/bus/01/fba/on", Val::Int(1)), send("/main/st/fba/on", Val::Int(0))), (hex("F7 2A 2A 0C 00 00 00 00"), hex("F7 28 28 18 30 00 01 00"), hex("F7 28 28 18 38 00 00 00")));
+        for a in ["/fx/1/type", "/-snap/01/name"] {
             assert!(fixed(a) && write(a, &Val::Int(0), &Val::Int(1)).is_empty() && write(a, &Val::Text("a".into()), &Val::Text("b".into())).is_empty(), "{a}");
         }
         assert!(!fixed("/ch/01/automix/on") && !fixed("/ch/01/automix/weight") && send("/ch/01/automix/on", Val::Int(2)).is_empty() && send("/fx/1/par/PHS/05", Val::Int(3)).is_empty());
@@ -686,6 +699,12 @@ mod tests {
         assert_eq!(find(&state(&p).unwrap(), "/ch/02/config/color"), Some(Val::Int(0))); // the number alone isn't a colour
 
         assert_eq!(one("F7 2A 2A 0E 03 00 01 00"), Some(Said::Value("/ch/04/automix/on".into(), Val::Int(1))));
+        p[33_609] = 1;
+        p[41_685] = 1;
+        let all = state(&p).unwrap();
+        assert_eq!((find(&all, "/bus/01/fba/on"), find(&all, "/bus/02/fba/on"), find(&all, "/config/automix/on")), (Some(Val::Int(1)), Some(Val::Int(0)), Some(Val::Int(0))));
+        assert_eq!(one("F7 2A 2A 0C 00 00 00 00"), Some(Said::Value("/config/automix/on".into(), Val::Int(1))));
+        assert_eq!(told(&hex("23 23 0C 01 02 00 00 4B 65 79 73 00 00 00")), Some(Said::Value("/dca/3/config/name".into(), Val::Text("Keys".into()))));
         assert_eq!(one("F7 2A 2A 12 01 00 00 00"), Some(Said::Value("/config/automix/follow".into(), Val::Int(1))));
         assert_eq!(one("F7 33 33 0C 01 00 01 00"), Some(Said::Value("/ch/02/preamp/autogain".into(), Val::Int(1))));
         assert_eq!(one("7F 07 0F 00 00 00 23 23 0D 00 01 00 00 04 00 00 00 01 00 00 00"), Some(Said::Value("/ch/02/config/color".into(), Val::Int(2))));

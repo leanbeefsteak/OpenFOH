@@ -35,7 +35,7 @@ const EFFECTS = {
 };
 /** The first number of each choice that has a number per option. One of them is on. */
 const CHOICES = { 2: [6, 9], 5: [9], 9: [14] };
-const AMM = { in: 41616, on: 41624, priority: 41632, follow: 41686 }, SCENES = 100;
+const AMM = { in: 41616, on: 41624, priority: 41632, out: 41685, follow: 41686 }, SCENES = 100;
 const db = (v) => 0x8000 + Math.round(256 * v), hz = (v) => Math.round(4608 * Math.log2(v / 4)), ms = (v) => Math.round(1793.44 * Math.log2(v * 1000));
 
 /** full: answers 0 when asked for a place. closes: hangs up at once, as if another app had it. silent: takes the connection and says nothing. strange: a mark is wrong. cut: only so many bytes of the state. */
@@ -98,6 +98,9 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
       for (const at of [AMM.in, AMM.on]) state[at + (strip >> 3)] = (state[at + (strip >> 3)] & ~(1 << (strip & 7))) | (v << (strip & 7));
       return me.heard.push([strip, 'automix', v]);
     }
+    // The automixer as a whole: 1 is "Out". The feedback assistant of an output: its switch, in a block of 248 bytes for each strip from 0x28.
+    if (part === 0x2a && setting === 0x0c) { if (strip || sub || v > 1) return bad(); state[AMM.out] = v; return me.heard.push([0, 'automix out', v]); }
+    if (part === 0x28 && setting === 0x18) { if (strip < 0x30 || (strip > 0x35 && strip !== LR) || sub || v > 1) return bad(); state[31380 + 248 * (strip - 0x28) + 245] = v; return me.heard.push([strip, 'fba', v]); }
     if (part === 0x2a && setting === 0x0f) { if (strip > 15 || sub || v < db(-15) || v > db(15)) return bad(); state.writeUInt16LE(v, AMM.priority + 2 * strip); return me.heard.push([strip, 'automix priority', v]); }
     if (part === 0x2a && setting === 0x12) { if (strip > 1 || sub || v) return bad(); state[AMM.follow] = strip; return me.heard.push([0, 'automix follow', strip]); }
     if (part === 0x20 && setting === 0x0c) {
@@ -159,6 +162,10 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
           const name = Buffer.from(p.slice(7)).toString('latin1').split('\0')[0];
           me.rename(p[4], name);
           me.heard.push([p[4], 'name', name]);
+        } else if (kind === 7 && len === 14 && p.slice(0, 3).join() === '35,35,12' && [1, 2].includes(p[3]) && p[4] < 4 && !p[5] && !p[6] && !p[13]) {
+          const name = Buffer.from(p.slice(7)).toString('latin1').split('\0')[0];
+          me.label(p[3] === 1 ? 'dca' : 'mute', p[4], name.padEnd(6, '\0'));
+          me.heard.push([p[4], p[3] === 1 ? 'dca name' : 'mute group name', name]);
         } else if (kind === 7 && len === 15 && p.slice(0, 4).join() === '35,35,13,0' && NAMED.includes(p[4]) && p[7] < 7 && p[11] === +!!p[7] && !p.filter((_, i) => i > 4 && i !== 7 && i !== 11).some(Boolean)) {
           state.writeUInt32LE(p[7], STRIP(p[4]) + 16); state.writeUInt32LE(p[11], STRIP(p[4]) + 20);
           me.heard.push([p[4], 'colour', p[7]]);
