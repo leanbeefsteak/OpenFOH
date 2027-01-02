@@ -49,6 +49,12 @@ test('snapshots are listed by their place, and loading one waits for the switch 
     at({ page: 'Scenes' });
     page.tell({ v: { '/-snap/03/name': '2.50 Song 2' } });
     const button = page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === 'Load scene 3');
+    if (!unproven) { // no list without the switch, only the number box
+      assert.ok(!button && !/Song 2/.test(page.main.textContent));
+      page.main.querySelector('input').value = '3';
+      await page.main.querySelector('form').onsubmit({ preventDefault() {} });
+      return;
+    }
     assert.match(page.main.textContent, /3 · 2\.50 Song 2/);
     button.onclick();
     await sleep(5);

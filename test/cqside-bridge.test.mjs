@@ -294,7 +294,8 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     const [model, firmware, cut, live, unused, detect] = ['/config/model', '/config/firmware', '/bus/02/fba/03/g', '/bus/02/fba/03/live', '/bus/02/fba/04/f', '/bus/02/fba/detect'];
     side.heard.length = 0;
     side.filter(0x31, 2, -6, 1000, 1); side.state.fill(0, 31380 + 248 * 9 + 24, 31380 + 248 * 9 + 32); // filter 4 isn't used
-    page.send({ get: [model, firmware, cut, live, unused, detect] });
+    page.watch = [...WATCH, model, firmware, cut, live, unused, detect]; // the filter that goes makes every page start over, and then it asks for these again
+    page.send({ get: page.watch });
     page.press('/ch/06/gate/on', 0); // a move, so that the state is read again
     await until(() => page.v[model] === 1 && page.v[firmware] === 1 && near(page.v[cut], 0.8) && page.v[live] === 1 && page.v[detect] === 0, 'model and filters');
     assert.equal(page.v[unused], undefined);
