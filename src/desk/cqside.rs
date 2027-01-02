@@ -14,7 +14,7 @@ pub static PLAN: SidePlan = SidePlan {
     look: Duration::from_secs(30),
     // The mixer takes one app here. CQ-MixPad on a phone that sleeps for a moment must get its place back before we take it.
     again: Duration::from_secs(60),
-    stated: |a| a != ANALYSER && !a.starts_with("/-snap/"),
+    stated: |a| a != ANALYSER && !a.starts_with("/-snap/") && a != LIBRARY_AT,
     // Not the SQ's way of changing scenes: the list is asked for in the opening, and only read.
     scenes: &[],
     effect,
@@ -150,6 +150,7 @@ const MUTE_NAMES: (usize, usize) = (19_632, 1);
 const AUTOMIX: (usize, usize, usize, usize) = (41_616, 41_624, 41_632, 41_686);
 /// The feedback assistant's switch of the output with strip number 0x28. CQ-MixPad drew it for output 1.
 const FBA: usize = 31_380 + 245;
+const LIBRARY_AT: &str = "/fx/library";
 const SCENE_COUNT: usize = 100;
 /// Asks for the names of the scenes.
 const SCENES: [u8; 8] = [0xf7, 2, 2, 0x1a, 0, 0, 0, 0];
@@ -229,6 +230,12 @@ enum What {
     EffectKind(usize),
     /// A control of the effect in a slot, if that is this one of KINDS: the slot, and where its values start.
     Effect(i32, u8, usize, Control),
+    /// Loads an entry of the desk's own factory library into a slot: 1 is its first entry. Unproven: CQ-MixPad sends this, but nobody has seen what a desk then does.
+    Load(u8),
+    /// The desk's list of factory effects, one name a line, an empty line for a place that isn't used. Only there once it was asked for.
+    Library,
+    /// Asks for that list, as CQ-MixPad does. Unproven with the loading: no real desk's answer was seen.
+    Ask,
     Scene,
 }
 static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
@@ -287,12 +294,15 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
         all.insert(format!("/config/mutename/{}", i + 1), What::Label(2, i as u8, MUTE_NAMES.0 + 24 * i + MUTE_NAMES.1));
         let slot = EFFECTS.0 + i * EFFECTS.1;
         all.insert(format!("/fx/{}/type", i + 1), What::EffectKind(slot + 1));
+        all.insert(format!("/fx/{}/load", i + 1), What::Load(i as u8));
         for (k, (_, code, controls)) in KINDS.iter().enumerate() {
             all.extend(controls.iter().enumerate().map(|(c, control)| (format!("/fx/{}/par/{code}/{:02}", i + 1, c + 1), What::Effect(k as i32 + 1, i as u8, slot + 22, *control))));
         }
     }
     all.insert("/config/automix/follow".into(), What::Follow);
     all.insert("/config/automix/on".into(), What::AutomixIn);
+    all.insert(LIBRARY_AT.into(), What::Library);
+    all.insert(format!("{LIBRARY_AT}/ask"), What::Ask);
     all.extend((1..=SCENE_COUNT).map(|i| (super::sqside::scene(i), What::Scene)));
     all
 });
@@ -305,13 +315,13 @@ static GROUPS: LazyLock<HashMap<[u8; 2], &'static str>> = LazyLock::new(|| ALL.i
 pub fn has(addr: &str) -> bool {
     ALL.contains_key(addr)
 }
-/// Nothing here is a guess any more: CQ-MixPad was seen sending every message that this file sends.
-pub fn unproven(_addr: &str) -> bool {
-    false
+/// CQ-MixPad was seen sending every message that this file sends. Loading an effect is still a guess: the pretend desk it was watched on loads nothing, so nobody has seen what follows.
+pub fn unproven(addr: &str) -> bool {
+    matches!(ALL.get(addr), Some(What::Load(_) | What::Ask))
 }
 /// Can only be changed at the desk.
 pub fn fixed(addr: &str) -> bool {
-    matches!(ALL.get(addr), Some(What::Linked(..) | What::Source(_) | What::EffectKind(_) | What::Scene))
+    matches!(ALL.get(addr), Some(What::Linked(..) | What::Source(_) | What::EffectKind(_) | What::Scene | What::Library))
 }
 /// The state has every strip of the biggest model. Only what MIDI has answered for is there. Every model has the DCAs, the mute groups, the effects and the scenes.
 pub fn told_by(addr: &str) -> Option<String> {
@@ -344,6 +354,9 @@ pub fn write(addr: &str, old: &Val, v: &Val) -> Vec<Vec<u8>> {
         // No colour is all zeros, as CQ-MixPad sends it.
         (Some(What::Colour(strip, _)), _, v) => COLOUR.1.out(v).map_or(vec![], |c| vec![frame(7, &[0x23, 0x23, 0x0d, 0, *strip, 0, 0, c as u8, 0, 0, 0, (c != 0).into(), 0, 0, 0])]),
         (Some(What::Automix(i)), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x0e, *i as u8, 0, *on as u16)],
+        // The desk takes a place below 128. CQ-MixPad has a leftover where the part goes twice elsewhere.
+        (Some(What::Load(slot)), _, Val::Int(i @ 1..=128)) => vec![short(0x04, 0x0f, *slot, 1, (*i - 1) as u16)],
+        (Some(What::Ask), _, Val::Int(1)) => vec![vec![0xf7, 4, 4, 0x2a, 0xff, 0xff, 0xff, 0xff]],
         (Some(What::AutomixIn), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x0c, 0, 0, 1 - *on as u16)],
         (Some(What::Follow), _, Val::Int(on @ 0..=1)) => vec![short(0x2a, 0x12, *on as u8, 0, 0)],
         (Some(What::Effect(_, slot, _, (numbers, kind))), _, v) => match (numbers, v) {
@@ -459,6 +472,8 @@ fn told(p: &[u8]) -> Option<Said> {
         [_, 0x23, 0x0c, of @ 1..=2, i @ 0..4, _, _, name @ ..] if !name.is_empty() => Said::Value(if *of == 1 { format!("/dca/{}/config/name", i + 1) } else { format!("/config/mutename/{}", i + 1) }, Val::Text(text(name))),
         [_, 0x2a, 0x0c, 0, 0, out @ 0..2, 0] => Said::Value("/config/automix/on".into(), Val::Int((1 - *out).into())),
         [2, 2, 0x1b, ..] => Said::Values(scenes(p)?),
+        // The factory effects: 40 bytes each, first if the place is used, then two bytes we don't need, then 18 of name.
+        [4, 4, 0x2b, _, _, _, _, list @ ..] => Said::Values(vec![(LIBRARY_AT.into(), Val::Text(list.chunks_exact(40).map(|r| if r[0] == 0 { String::new() } else { text(&r[3..21]) }).collect::<Vec<_>>().join("\n")))]),
         [_, 0x23, 0x0d, 0, strip, _, _, c, _, _, _, on, ..] => Said::Value(NAMES.get(strip)?.replace("/name", "/color"), if *on == 0 { Val::Int(0) } else { COLOUR.1.read((*c).into())? }),
         [_, 0x2a, 0x0e, input @ 0..16, 0, on @ 0..2, 0] => Said::Value(format!("/ch/{:02}/automix/on", input + 1), Val::Int((*on).into())),
         [_, 0x2a, 0x12, on @ 0..2, 0, 0, 0] => Said::Value("/config/automix/follow".into(), Val::Int((*on).into())),
@@ -496,7 +511,9 @@ fn state(p: &[u8]) -> Option<Vec<(String, Val)>> {
             What::Source(at) => Val::Int(if p[*at] <= 2 { p[*at].into() } else { 0 }),
             What::Linked(at, bit, pair) => Val::Int(if p[*at] >> bit & 1 == 1 { *pair } else { 0 }),
             What::Taps(_) => Val::Int(0),
-            What::Analyser | What::Scene => return None,
+            // Nothing is loaded or asked until the page says so, and the desk never says which entry a slot has.
+            What::Load(_) | What::Ask => Val::Int(0),
+            What::Analyser | What::Scene | What::Library => return None,
         };
         Some((addr.clone(), val))
     };
@@ -666,6 +683,16 @@ mod tests {
         assert_eq!(write("/dca/3/config/name", &Val::Text(String::new()), &Val::Text("Keys".into())), [frame(7, &hex("23 23 0C 01 02 00 00 4B 65 79 73 00 00 00"))]);
         assert_eq!(write("/config/mutename/1", &Val::Text(String::new()), &Val::Text("Drums".into())), [frame(7, &hex("23 23 0C 02 00 00 00 44 72 75 6D 73 00 00"))]);
         assert_eq!((send("/config/automix/on", Val::Int(1)), send("/bus/01/fba/on", Val::Int(1)), send("/main/st/fba/on", Val::Int(0))), (hex("F7 2A 2A 0C 00 00 00 00"), hex("F7 28 28 18 30 00 01 00"), hex("F7 28 28 18 38 00 00 00")));
+        assert_eq!((send("/fx/4/load", Val::Int(8)), send("/fx/library/ask", Val::Int(1))), (hex("F7 04 04 0F 03 01 07 00"), hex("F7 04 04 2A FF FF FF FF")));
+        assert!(send("/fx/1/load", Val::Int(0)).is_empty() && send("/fx/1/load", Val::Int(129)).is_empty() && unproven("/fx/1/load") && unproven("/fx/library/ask") && !unproven("/fx/1/type") && fixed("/fx/library") && !fixed("/fx/1/load"));
+        let mut list = vec![4, 4, 0x2b, 0, 0, 0, 0];
+        for (used, name) in [(1, "Hall"), (0, "gone"), (1, "Eighteen letters ok")] {
+            let mut r = vec![used, 0x0a, 8];
+            r.extend(name.bytes().take(18));
+            r.resize(40, 0);
+            list.extend(r);
+        }
+        assert_eq!(told(&list), Some(Said::Values(vec![("/fx/library".into(), Val::Text("Hall\n\nEighteen letters o".into()))])));
         for a in ["/fx/1/type", "/-snap/01/name"] {
             assert!(fixed(a) && write(a, &Val::Int(0), &Val::Int(1)).is_empty() && write(a, &Val::Text("a".into()), &Val::Text("b".into())).is_empty(), "{a}");
         }

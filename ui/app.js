@@ -1064,6 +1064,7 @@ function chooseEntry(n, [at, ours, shelfOf, listAt]) {
   const groups = new Map(), list = h('div', { class: 'choices' }), own = vals.get(listAt), names = typeof own === 'string' && own ? own.split('\n') : ours;
   // The desk's own names in the desk's own order. One that we don't know goes under Other, and a place that isn't used is left out.
   names.forEach((name, i) => { if (!name) return; const k = ours.includes(name) ? shelfOf(ours.indexOf(name)) : 'Other'; groups.set(k, [...(groups.get(k) ?? []), [name, i + 1]]); });
+  if (!groups.size) return say('The desk hasn’t sent its list of effects.');
   const cats = [...groups.keys()].map((k) => h('button', { onclick: () => open(k) }, k));
   const open = (kind) => {
     cats.forEach((b) => press(b, b.textContent === kind));
@@ -1791,7 +1792,7 @@ function connectPage() {
     card('Phones and tablets', h('p', {}, 'On the same Wi-Fi, open:'), url,
       h('p', { class: 'dim' }, 'Anyone on that network can open this page and move faders, so keep the mixer on a private network.')),
     card('Unproven controls', h('p', {}, 'Some controls are guesses: they have one source only, or the page can’t show what the desk has. Nobody has seen them work on a real desk.'), unproven,
-      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack, the tube stage, the Opto compressor’s recovery and taking an input out of a gang on the SQ, sends before or after the fader on the Yamaha CL and QL, the same for all sends to an output on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
+      h('p', { class: 'dim' }, 'So far: loading a factory preset into an effect rack, the tube stage, the Opto compressor’s recovery and taking an input out of a gang on the SQ, sends before or after the fader on the Yamaha CL and QL, loading another effect on the CQ, and the low cut and EQ of a DM3’s inputs. They are marked “unproven” where they appear, and this is off again when OpenFOH restarts.')),
     card('Something looks wrong?', h('p', {}, 'Read every setting from the mixer again.'), h('button', { onclick: () => send({ resync: true }) }, 'Reload from mixer'))));
   for (const f of onStatus) f();
   return page;

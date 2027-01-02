@@ -60,6 +60,8 @@ const CQ = {
   // The mixer has orange where the others have light blue.
   COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Orange'], COLOURS: ['#dfe2e6', '#e5484d', '#46a758', '#f5d90a', '#4c7dff', '#d864d8', '#f76b15', '#eceae4'],
   RACKS: 4, EFFECTS, effectsFor: () => CODES, parOf: (n, code, i) => `/fx/${n}/par/${code}/${nn(i + 1)}`, automixFor: (s) => (input(s) ? automix(s) : []),
+  // The desk's own list is all there is: nobody has seen what a real one has in it.
+  loadOf: (n) => [`/fx/${n}/load`, [], () => 'Other', '/fx/library'],
   linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
   /** The maker's app sends the same message, and draws the switch from the place that OpenFOH reads. */
   checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/(follow|on)$|\/(eq\/on|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/color|delay\/time|fba\/on)$/.test(a),

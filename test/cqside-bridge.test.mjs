@@ -224,6 +224,24 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(300);
     assert.deepEqual([side.taps, side.wrong], [[[10, 1], [10, 0]], []]);
   });
+  await t.test('loading an effect from the desk’s own list is only sent with the unproven switch', async () => {
+    const load = '/fx/3/load', ask = '/fx/library/ask', names = '/fx/library';
+    const asks = (on) => { page.send({ unproven: on }); return until(() => pages.every((p) => p.status.unproven === on), `unproven ${on}`); };
+    side.heard.length = 0;
+    page.send({ get: [load, ask, names, '/fx/3/type'] });
+    await until(() => page.v[load] === 0 && page.v[ask] === 0, 'the controls');
+    page.press(load, 1); page.press(ask, 1);
+    await sleep(400);
+    assert.deepEqual([side.heard, side.listAsks], [[], 0]);
+    await asks(true);
+    page.press(ask, 1);
+    await until(() => page.v[names] === 'Hall\n\nSlap\nPhase', 'the desk’s list');
+    page.press(load, 129); page.press(load, 0); // past the end, and nothing
+    page.press(load, 3);
+    await until(() => S.effectsFor(3)[page.v['/fx/3/type']] === 'STD', 'the new effect, read back');
+    assert.deepEqual([side.heard.filter(([, what]) => what === 'load'), side.listAsks, side.wrong], [[[2, 'load', 2]], 1, []]);
+    await asks(false);
+  });
   await t.test('after a scene, loaded at the mixer or here, everything is read again', async () => {
     side.put(0, 'band 2 gain', db(-15)); side.put(1, 'gate on', 0); // what the scene changes, and doesn't report
     desk.scene(7, {});

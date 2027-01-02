@@ -75,7 +75,7 @@ test('what only the second connection has: which strip has what, and scales as c
   // Names, colours, the automixer, an output's delay and limiter, and the effects
   assert.deepEqual([S.CH[0], S.AUX[1], S.AUX[2], S.BUS[0], S.MAIN, S.DCA[0]].map((s) => [!!S.hasColour(s), !!S.labelFixed(s), S.automixFor(s).length, S.filterFor(s).map(([a]) => a).join()]),
     [[true, false, 4, 'preamp/hpon,preamp/hpf'], [true, false, 0, ''], [false, false, 0, ''], [true, false, 0, 'delay/time'], [false, false, 0, ''], [false, false, 0, '']]);
-  assert.deepEqual([S.COLOURNAMES[6], S.COLOURS.length, S.muteNameAt(2), S.RACKS, S.SNAPSHOTS.names, S.SNAPSHOTS.edit, Object.keys(S.KINDS).length, S.loadOf(1)], ['Orange', 8, '/config/mutename/2', 4, 100, undefined, 0, undefined]);
+  assert.deepEqual([S.COLOURNAMES[6], S.COLOURS.length, S.muteNameAt(2), S.RACKS, S.SNAPSHOTS.names, S.SNAPSHOTS.edit, Object.keys(S.KINDS).length, S.loadOf(2).join()], ['Orange', 8, '/config/mutename/2', 4, 100, undefined, 0, '/fx/2/load,,() => \'Other\',/fx/library']);
   assert.deepEqual([S.show(S.filterFor(S.BUS[0])[0][2], 10 / 682), S.show(S.automixFor(S.CH[0])[1][2], 1)], ['10.0 ms', '15.0 dB']);
   // As many controls as cqside.rs has for each kind, in its order
   assert.deepEqual(S.effectsFor(1).map((c) => `${c} ${S.EFFECTS[c][1].length}`), ['none 0', 'FLG 5', 'CHO 4', 'ADT 4', 'PHS 5', 'TAP 6', 'ECH 4', 'EZV 2', 'ECV 6', 'SPV 2', 'STD 9', 'BTD 9']);

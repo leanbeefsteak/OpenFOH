@@ -43,7 +43,8 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
   const state = Buffer.alloc(SIZE), udp = dgram.createSocket('udp4'), clients = new Set();
   const frame = (kind, p) => Buffer.from([0x7f, kind, p.length & 255, (p.length >> 8) & 255, 0, 0, ...p]);
   const me = {
-    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, sceneAsks: 0, scenes: {}, beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
+    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, sceneAsks: 0, scenes: {}, listAsks: 0, library: [['Hall', 10], ['Old', 0], ['Slap', 11], ['Phase', 5]], // "The effects": its name and the kind it loads. A kind of 0 is a place that isn't used.
+    beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
     put(strip, what, v) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
     get(strip, what) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     rename(strip, name) { state.fill(0, STRIP(strip), STRIP(strip) + 7); state.write(name, STRIP(strip), 'latin1'); },
@@ -99,6 +100,12 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
       return me.heard.push([strip, 'automix', v]);
     }
     // The automixer as a whole: 1 is "Out". The feedback assistant of an output: its switch, in a block of 248 bytes for each strip from 0x28.
+    if (part === 0x04 && setting === 0x0f) {
+      const kind = strip < 4 && sub === 1 ? me.library[v]?.[1] : 0;
+      if (!kind) return bad();
+      state[FX + strip * FXSIZE + 1] = kind;
+      return me.heard.push([strip, 'load', v]);
+    }
     if (part === 0x2a && setting === 0x0c) { if (strip || sub || v > 1) return bad(); state[AMM.out] = v; return me.heard.push([0, 'automix out', v]); }
     if (part === 0x28 && setting === 0x18) { if (strip < 0x30 || (strip > 0x35 && strip !== LR) || sub || v > 1) return bad(); state[31380 + 248 * (strip - 0x28) + 245] = v; return me.heard.push([strip, 'fba', v]); }
     if (part === 0x2a && setting === 0x0f) { if (strip > 15 || sub || v < db(-15) || v > db(15)) return bad(); state.writeUInt16LE(v, AMM.priority + 2 * strip); return me.heard.push([strip, 'automix priority', v]); }
@@ -141,6 +148,11 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
           const list = Buffer.alloc(18 * SCENES);
           for (const [n, name] of Object.entries(me.scenes)) { list[18 * (n - 1)] = 1; list.write(name, 18 * (n - 1) + 1, 16, 'latin1'); }
           c.say(frame(7, [2, 2, 0x1b, 0, 0, 0, 0, ...list]));
+          continue;
+        }
+        if (short && step >= ORDER.length && p.join() === '4,4,42,255,255,255,255') {
+          me.listAsks++;
+          c.say(frame(7, [4, 4, 0x2b, 0, 0, 0, 0, ...me.library.flatMap(([name, kind]) => [...Buffer.from([+!!kind, 0x0a, 8, ...Buffer.from(name.padEnd(37, '\0'), 'latin1')])])]));
           continue;
         }
         if (step < ORDER.length) {
