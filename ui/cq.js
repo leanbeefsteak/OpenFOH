@@ -1,8 +1,9 @@
 // Allen & Heath CQ-12T, CQ-18T and CQ-20B. The mix goes by their published MIDI protocol, which is the SQ's with fewer strips. Names, preamps, low cut, gate, EQ, compressor,
-// LR's limiter, groups, links, meters and the analyser come over a second connection that isn't documented. Not yet tried on a real mixer.
+// limiters, delays, colours, the automixer, the effects' controls, the scenes' names, groups, links, meters and the analyser come over a second connection that isn't documented. Not yet tried on a real mixer.
 // Sources and what is still a guess: docs/desks/cq.md. The other half is src/desk/cq.rs and cqside.rs.
 // The mixer doesn't say which model it is. So everything is here, and stays grey if the mixer doesn't answer for it.
 import { lin, log, nn, pick, toggle } from './specs.js';
+import { parse } from './effects.js';
 import { MIX as SQ, strips, tables as sqTables } from './sq.js';
 import { panOf } from './qu.js';
 
@@ -10,7 +11,7 @@ const { FXS, MAIN } = SQ, FULL = sqTables('');
 const CH = SQ.CH.slice(0, 16), AUX = strips('auxin', 'auxin', 4, '').map((s, i) => ({ ...s, short: ['ST1', 'ST2', 'USB', 'BT'][i] })), FXR = SQ.FXR.slice(0, 4);
 const BUS = strips('bus', 'bus', 6, 'Out'), DCA = SQ.DCA.slice(0, 4), TARGETS = [...BUS, ...FXS];
 const FROMFX = FXR.map((_, i) => TARGETS.filter((t) => t !== FXS[i])); // an effect can't be sent to itself
-const input = (s) => s.type === 'ch', source = (s) => input(s) || s.type === 'auxin', output = (s) => s.type === 'bus' || s === MAIN, processed = (s) => source(s) || output(s);
+const input = (s) => s.type === 'ch', named = (s) => input(s) || s.type === 'bus' || (s.type === 'auxin' && s.n < 3), source = (s) => input(s) || s.type === 'auxin', output = (s) => s.type === 'bus' || s === MAIN, processed = (s) => source(s) || output(s);
 
 /** By the mixer's numbers from 1, in octaves. */
 const WIDTHS = [1.5, 1.4, 1.3, 1.2, 1.1, 1, 0.95, 0.9, 0.85, 0.8, 3 / 4, 0.7, 2 / 3, 0.6, 0.55, 0.5, 0.45, 0.4, 1 / 3, 0.3, 1 / 4, 0.2, 1 / 6, 0.13, 1 / 9];
@@ -25,25 +26,48 @@ const COMP = [
   ['dyn/knee', 'Knee', toggle('Soft', 'Hard')], ['dyn/attack', 'Attack', log(0.3, 300, 'ms')], ['dyn/release', 'Release', log(50, 2000, 'ms')],
 ];
 const LIMITER = [['limiter/on', 'Limiter', toggle()], ['limiter/thr', 'Threshold', lin(-23.8, 17.8, 'dB')], ['limiter/speed', 'Speed', toggle('Slow', 'Fast')]];
+/** An output's delay goes in 96ths of a ms. The page steps in tenths. */
+const DELAY = [['delay/time', 'Delay time', { ...lin(0, 682, 'ms'), step: 1 / 6820 }]];
+const automix = (s) => [[`${s.base}/automix/on`, 'In the automixer', toggle()], [`${s.base}/automix/weight`, 'Priority', lin(-15, 15, 'dB')], ['/config/automix/follow', 'Follow the faders', toggle()]];
+const NOTES = '[1/16T;1/16;1/8T;1/16.;1/8;1/4T;1/8.;1/4;1/2T;1/4.;1/2;1T;1/2.;1;1.]', CUTS = 'Low cut [on] | High cut [on]', MS = '40:2400 ms';
+/** In the order of KINDS in cqside.rs, which also has each control's number. The dials have no numbers on the maker's app either. */
+const EFFECTS = Object.fromEntries([['none', 'Empty', '', ''],
+  ['FLG', 'Flanger', 'Speed 0:10 | Depth 0:10 | Regeneration 0:10 | Width [Mono;Mid;Wide] | Mode [Ambient;Mid;Extreme]', 'Modulation'],
+  ['CHO', 'Chorus', 'Rate 0:10 | Intensity 0:10 | Pan [on] | Shape [1;2]', 'Modulation'],
+  ['ADT', 'ADT Doubler', 'Delay 0:10 | Thickness 0:10 | Tracking [Double;Quad] | Width [Narrow;Wide]', 'Modulation'],
+  ['PHS', 'Phaser', 'Rate 0:10 | Depth 0:10 | Resonance 0:10 | Width [on] | Mode [Mild;Mid;Wild]', 'Modulation'],
+  ['TAP', 'Tap Delay', `Time ${MS} | Feedback 0:10 | HF damping 0:10 | Thicken [on] | ${CUTS}`, 'Delay'],
+  ['ECH', 'Echo', 'Repeat rate 0:10 | Intensity 0:10 | Bass 0:10 | Treble 0:10', 'Delay'],
+  ['EZV', 'EasyVerb', 'Size 2:20 | Type [Vocal Classic;Vocal Echo;Vocal Intimate;String Slap;Percussion;Drum Room;String;Brass;Woodwind;Piano]', 'Reverb'],
+  ['ECV', 'EchoVerb', `Size 0:20 | Delay level 0:20 | Echo level 0:20 | Colour 0:20 | Echo time [Low;Mid;High] | Time ${MS}`, 'Reverb'],
+  ['SPV', 'SpaceVerb', 'Decay 0.1~10 s | Space [Large Hall;Small Hall;Bright Hall;Chamber;Arena;Cathedral;Large Room;Small Room;Plate;Gold Plate;Echo Plate;Forever Plate]', 'Reverb'],
+  ['STD', 'Stereo Delay', `Time L ${MS} | Time R ${MS} | Link [on] | Feedback 0:10 | Width 0:10 | HF damping 0:10 | Ping pong [on] | ${CUTS}`, 'Delay'],
+  ['BTD', 'Beat Delay', `Time ${MS} | Feedback 0:10 | Width 0:10 | Link [on] | HF damping 0:10 | Note L ${NOTES} | Note R ${NOTES} | ${CUTS}`, 'Delay'],
+].map(([code, name, controls, glyph]) => [code, [name, controls ? parse(controls).map(([n, spec]) => [n, spec.unit === 'ms' ? { ...spec, step: 1 / 2360 } : spec]) : [], glyph]]));
+const CODES = Object.keys(EFFECTS);
 const START = { 'dyn/thr': lin(-46, 18).from(-6), 'dyn/ratio': RATIOS.indexOf(3), 'dyn/det': 1, 'dyn/attack': log(0.3, 300).from(4.6), 'dyn/release': log(50, 2000).from(184), 'limiter/thr': lin(-23.8, 17.8).from(-3) };
 
 const CQ = {
-  ...SQ, MUTES: 4, SNAPSHOTS: { ...SQ.SNAPSHOTS, load: { min: 1, max: 128, step: 1 } }, CH, AUX, FXR, BUS, MTX: [], DCA, ALL: [...CH, ...AUX, ...FXR, ...BUS, ...FXS, ...DCA, MAIN], TARGETS,
+  ...SQ, MUTES: 4, SNAPSHOTS: { ...SQ.SNAPSHOTS, load: { min: 1, max: 100, step: 1 }, names: 100, note: 'An empty number does nothing.' }, CH, AUX, FXR, BUS, MTX: [], DCA, ALL: [...CH, ...AUX, ...FXR, ...BUS, ...FXS, ...DCA, MAIN], TARGETS,
   LAYERS: { 'Ch 1–16': CH, 'Stereo/FX': [...AUX, ...FXR], 'Out/FX': TARGETS, Main: [MAIN], DCA },
   hasPan: (s) => ['ch', 'auxin', 'fxrtn'].includes(s.type),
   targetsOf: (s) => ({ ch: TARGETS, auxin: TARGETS, fxrtn: FROMFX[s.n - 1] })[s.type],
   sendOf: (s, t) => { const at = `${s.base}/mix/${nn(t.n)}`; return { level: `${at}/level`, pan: panOf(at, t) }; },
   ROUTING: [], // nothing can be assigned
 
-  hasName: (s) => input(s) || s.type === 'bus' || (s.type === 'auxin' && s.n < 3), linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
+  hasName: (s) => named(s) || s.type === 'dca', hasColour: named, labelFixed: (s) => s.type === 'dca', muteNameAt: (i) => `/config/mutename/${i}`,
+  // The mixer has orange where the others have light blue.
+  COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Orange'], COLOURS: ['#dfe2e6', '#e5484d', '#46a758', '#f5d90a', '#4c7dff', '#d864d8', '#f76b15', '#eceae4'],
+  RACKS: 4, EFFECTS, effectsFor: () => CODES, parOf: (n, code, i) => `/fx/${n}/par/${code}/${nn(i + 1)}`, automixFor: (s) => (input(s) ? automix(s) : []),
+  linkedAt: (s) => (input(s) || s.type === 'bus' ? `${s.base}/config/linked` : null),
   /** The maker's app sends the same message, and draws the switch from the place that OpenFOH reads. */
-  checked: (a) => /^\/headamp\/\d+\/phantom$|\/(eq\/on|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon))$/.test(a),
-  inputOf: (s) => (input(s) ? { source: [], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')]] } : undefined),
+  checked: (a) => /^\/headamp\/\d+\/phantom$|^\/fx\/\d\/par\/|^\/config\/automix\/follow$|\/(eq\/on|gate\/on|dyn\/(on|det|knee)|limiter\/(on|speed)|preamp\/(invert|hpon|autogain)|automix\/(on|weight)|config\/color|delay\/time)$/.test(a),
+  inputOf: (s) => (input(s) ? { source: [], pre: [TRIM, ['preamp/invert', 'Polarity', toggle('Inverted', 'Normal')], ['preamp/autogain', 'Auto gain', toggle()]] } : undefined),
   ampAt: (s) => (input(s) ? [`${s.base}/config/source`] : []), ampOf: (s, [from]) => ([-1, s.n, -2][from] ?? -1), ampPath: (n) => `/headamp/${String(n).padStart(3, '0')}`, gainOf: () => GAIN, hasPhantom: (n) => n > 0, trimOf: () => TRIM,
   sourceAt: (s) => (input(s) ? ['config/source'] : []), sourceName: (s, n, get) => (['–', `Ip ${s.n}`, 'SD/USB'][get('config/source')] ?? '–'),
-  filterFor: (s) => (input(s) ? FILTER : []), gateFor: (s) => (source(s) ? GATE : []), compFor: (s) => (processed(s) ? COMP : []), DYN_GROUPS: FULL.DYN_GROUPS, RATIOS,
+  filterFor: (s) => (input(s) ? FILTER : s.type === 'bus' ? DELAY : []), gateFor: (s) => (source(s) ? GATE : []), compFor: (s) => (processed(s) ? COMP : []), DYN_GROUPS: FULL.DYN_GROUPS, RATIOS,
   // The maker's app sends this message too. Where the desk keeps it isn't known: “–” until someone chooses.
-  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER]] : s.type === 'bus' ? [['Sends', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
+  extrasFor: (s) => (s === MAIN ? [['Limiter', LIMITER]] : s.type === 'bus' ? [['Limiter', LIMITER], ['Sends', [['config/pre', 'Every send to this output', pick('–', 'After fader', 'Before fader'),
     { confirmOn: `Set every send to ${s.short} before or after the fader? It changes all of them at once.` }]]]] : []),
   EQ: { ...FULL.EQ, q: Q }, eqBands: (s) => (processed(s) ? 4 : 0), eqTypes: (s, i) => (source(s) ? FULL.eqTypes(s, i) : undefined), eqShape: FULL.eqShape,
   groupsOf: (s) => (source(s) || s.type === 'bus' ? { mute: 4, dca: 4 } : { mute: 0, dca: 0 }),
@@ -51,10 +75,13 @@ const CQ = {
   /** The mixer's own number of the strip. It has one place to listen, and which one isn't known. */
   SPECTRUM: 4, RTATAPS: ['On'], rtaAt: (s) => (input(s) || s === MAIN ? [['/-stat/rta/source', input(s) ? s.n - 1 : 0x38]] : []), rtaName: (v) => (v === 0x38 ? MAIN : CH[v])?.short ?? 'another source',
   start(a) {
-    const [, kind, , part, x, last] = a.split('/'), at = START[`${part}/${x}`];
+    const [, kind, id, part, x, last] = a.split('/'), at = START[`${part}/${x}`];
     if (at !== undefined) return at;
+    if (kind === 'fx') return part === 'type' ? [9, 10, 2, 4][id - 1] : EFFECTS[x][1][last - 1][1].kind === 'num' ? 0.5 : 0;
+    if (part === 'automix' || id === 'automix') return x === 'weight' ? 0.5 : 0;
+    if (id === 'mutename' || x === 'autogain' || part === 'delay') return id === 'mutename' ? '' : 0;
     if (kind === 'headamp' || part === 'grp') return 0;
-    if (part === 'config') return x === 'name' ? '' : +(x === 'source');
+    if (part === 'config') return x === 'name' ? '' : x === 'color' ? 0 : +(x === 'source');
     if (part === 'eq' && last === 'q') return 15 / 24; // half an octave
     return ['preamp', 'gate', 'dyn', 'eq', 'limiter'].includes(part) ? (part === 'limiter' ? 0 : FULL.start(a)) : SQ.start(a);
   },

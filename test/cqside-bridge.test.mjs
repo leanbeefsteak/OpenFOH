@@ -15,7 +15,7 @@ const SIDE = [NAME, GAIN, EQ, GATE, DCAS], WATCH = [FADER, ON, ...SIDE];
 const near = (a, b, by = 0.001) => a === b || Math.abs(a - b) < by;
 /** Everything on the page that comes over this connection, for the strips that a model has. */
 const wanted = (strips) => strips.flatMap((s) => [
-  ...[S.hasName(s) && 'config/name', S.linkedAt(s) && 'config/linked', ...(S.inputOf(s) ? ['config/source'] : []), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : [])].filter(Boolean),
+  ...S.automixFor(s).map(([a]) => a), ...[S.hasName(s) && 'config/name', S.hasColour(s) && 'config/color', S.linkedAt(s) && 'config/linked', ...(S.inputOf(s) ? ['config/source'] : []), ...(S.groupsOf(s).dca ? ['grp/dca', 'grp/mute'] : [])].filter(Boolean),
   ...[...(S.inputOf(s) ? [S.trimOf(), ...S.inputOf(s).pre] : []), ...S.filterFor(s), ...S.gateFor(s), ...S.compFor(s), ...S.extrasFor(s).flatMap(([, list]) => list)].map(([a]) => a),
   ...(S.eqBands(s) ? ['eq/on', ...[1, 2, 3, 4].flatMap((b) => S.eqBand(s, b).map(([p]) => `eq/${b}/${p}`))] : []),
 ].map((a) => (a.startsWith('/') ? a : `${s.base}/${a}`)).concat(S.inputOf(s) ? ['gain', 'phantom'].map((p) => `${S.ampPath(s.n)}/${p}`) : []));
@@ -28,6 +28,8 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
   const all = [desk, side, small, smallSide, ...bad.flat()];
   side.rename(0, 'Kick'); side.amp(0, 30, 1); side.put(0, 'band 2 gain', db(7.5)); side.state[384 + 0x30 * 280 + 264] = 0b0101; side.state[68] = 0b1; side.state[76] = 0b10_0000;
   side.put(1, 'source', 2); side.put(2, 'trim', 0); // far out of range
+  side.scenes = { 1: 'Intro', 2: '' }; side.label('dca', 1, 'Drums'); side.label('mute', 0, 'Band'); side.state.writeUInt32LE(2, 384 + 280 + 16); side.state[384 + 280 + 20] = 1; side.state[384 + 279] = 0b1000;
+  side.state[41616] = side.state[41624] = 0b100; side.state[41616] |= 0b1000; side.state[41686] = 1; side.put(0x31, 'delay', 960);
   await Promise.all(all.map((d) => d.ready));
   const server = spawn(built(), ['--no-open', '--local', '--port', `${PORT}`]);
   t.after(() => { server.kill(); for (const d of all) d.stop(); });
@@ -56,7 +58,10 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
   };
   const page = await open(), other = await open(), pages = [page, other], has = (list) => pages.every((p) => p.status.online && list.every((a) => p.v[a] !== undefined));
   const pick = async (ip) => { page.send({ connect: ip, family: 'cq' }); await until(() => page.status.online && page.status.ip === ip, `connected to ${ip}`, 8000); };
-  const everything = wanted(S.ALL);
+  // The effects that the pretend mixer has loaded, and what isn't on a strip
+  const LOADED = ['SPV', 'STD', 'CHO', 'PHS'], pars = LOADED.flatMap((code, i) => S.EFFECTS[code][1].map((_, c) => S.parOf(i + 1, code, c)));
+  const GLOBAL = [...[1, 2, 3, 4].flatMap((i) => [`/fx/${i}/type`, S.muteNameAt(i)]), ...pars, '/-snap/01/name', '/-snap/02/name', '/-snap/03/name', '/-snap/100/name'];
+  const everything = [...wanted(S.ALL), ...GLOBAL];
 
   await t.test('it opens by itself, step by step, and changes nothing', async () => {
     await pick(IP);
@@ -64,7 +69,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     assert.deepEqual(SIDE.map((a) => page.v[a]), ['Kick', 0.5, 0.75, 0, 5]);
     assert.deepEqual(side.opened.slice(1), [[1], [0x0c, 2, 0], [3]]);
     assert.ok(side.opened[0][1] + side.opened[0][2] > 0, 'a port for the meters');
-    assert.deepEqual([side.heard, side.wrong, side.connections, desk.heard, page.status.note], [[], [], 1, [], '']);
+    assert.deepEqual([side.heard, side.wrong, side.connections, desk.heard, page.status.note, side.sceneAsks], [[], [], 1, [], '', 1]);
   });
   await t.test('the mixer tells every setting on the page, and what is out of range stays empty', async () => {
     page.watch = other.watch = [...WATCH, ...everything, RTA];
@@ -79,6 +84,13 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     assert.equal(S.compFor(ch).find(([a]) => a === 'dyn/ratio')[2].names[page.v['/ch/04/dyn/ratio']], '3:1');
     assert.equal(S.show(S.EQ.q, page.v['/ch/04/eq/1/q']), '0.50 oct');
     assert.deepEqual(['/headamp/001/phantom', '/headamp/002/phantom', '/ch/01/config/linked', '/ch/02/config/linked', '/ch/03/config/linked', '/bus/02/config/linked', '/bus/03/config/linked', '/bus/04/config/linked', '/ch/01/config/source', '/ch/02/config/source'].map((a) => page.v[a]), [1, 0, 1, 1, 0, 0, 10, 10, 1, 2]);
+    // What CQ-MixPad drew from these places of the state
+    const at = (...list) => list.map((a) => page.v[a]);
+    assert.deepEqual(at('/ch/02/config/color', '/ch/01/config/color', '/ch/01/preamp/autogain', '/ch/02/preamp/autogain', '/dca/2/config/name', '/dca/1/config/name', '/config/mutename/1'), [6, 0, 1, 0, 'Drums', '', 'Band']);
+    assert.deepEqual(at('/ch/03/automix/on', '/ch/04/automix/on', '/ch/01/automix/on', '/config/automix/follow', '/ch/03/automix/weight'), [1, 0, 0, 1, 0.5]); // input 4 has only one of its two bits
+    assert.deepEqual(at('/-snap/01/name', '/-snap/02/name', '/-snap/03/name', '/-snap/100/name'), ['Intro', 'No name', '', '']);
+    assert.deepEqual([...at('/fx/1/type', '/fx/2/type', '/fx/3/type', '/fx/4/type').map((v) => S.EFFECTS[S.effectsFor(1)[v]][0]), Math.round(100 * S.filterFor(S.BUS[1])[0][2].to(page.v['/bus/02/delay/time'])), page.v['/bus/01/delay/time']], ['SpaceVerb', 'Stereo Delay', 'Chorus', 'Phaser', 1000, 0]);
+    assert.deepEqual([S.show(S.EFFECTS.STD[1][0][1], page.v['/fx/2/par/STD/01']), S.show(S.EFFECTS.SPV[1][0][1], page.v['/fx/1/par/SPV/01']), page.v['/fx/4/par/PHS/05'], page.v['/fx/1/par/PHS/01']], ['40.0 ms', '0.10 s', 0, undefined]);
     await sleep(200);
     assert.deepEqual([side.heard, side.wrong, page.v[RTA]], [[], [], undefined]);
   });
@@ -88,6 +100,10 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
       '/auxin/02/eq/4/type': [2, 0x1a, 'band 4 type', 10], '/ch/05/eq/1/type': [1, 4, 'band 1 type', 6], '/ch/05/eq/on': [0, 4, 'eq on', 0], '/bus/06/eq/4/f': [0, 0x35, 'out band 4 freq', hz(20)], '/main/st/eq/3/q': [1, LR, 'out band 3 width', 25],
       '/bus/02/dyn/on': [1, 0x31, 'comp on', 1], '/main/st/dyn/ratio': [40, LR, 'comp ratio', 40], '/ch/07/dyn/attack': [0, 6, 'comp attack', ms(0.3)], '/bus/03/dyn/release': [1, 0x32, 'comp release', ms(2000)], '/main/st/dyn/mgain': [1, LR, 'comp gain', db(18)], '/main/st/dyn/thr': [0, LR, 'comp threshold', db(-46)],
       '/headamp/003/phantom': [1, 2, 'phantom', 1], '/bus/01/eq/on': [1, 0x30, 'out eq on', 1], '/main/st/eq/on': [1, LR, 'out eq on', 1], '/ch/06/dyn/det': [1, 5, 'comp detector', 1], '/bus/04/dyn/knee': [1, 0x33, 'comp knee', 1],
+      '/bus/01/limiter/on': [1, 0x30, 'limiter on', 1], '/bus/06/limiter/thr': [1, 0x35, 'limiter threshold', db(17.8)], '/bus/03/delay/time': [1, 0x32, 'delay', 96 * 682], '/ch/03/preamp/autogain': [1, 2, 'auto gain', 1],
+      '/ch/05/automix/on': [1, 4, 'automix', 1], '/ch/03/automix/on': [0, 2, 'automix', 0], '/ch/05/automix/weight': [0, 4, 'automix priority', db(-15)], '/config/automix/follow': [0, 0, 'automix follow', 0],
+      '/ch/03/config/color': [6, 2, 'colour', 2], '/bus/01/config/color': [2, 0x30, 'colour', 4], '/ch/02/config/color': [0, 1, 'colour', 0],
+      '/fx/2/par/STD/02': [1, 1, 'effect 1', 2400], '/fx/1/par/SPV/02': [11, 0, 'effect 5', 11], '/fx/3/par/CHO/03': [1, 2, 'effect 7', 0x8010], '/fx/4/par/PHS/02': [1, 3, 'effect 4', 0x9040],
       '/main/st/limiter/on': [1, LR, 'limiter on', 1], '/main/st/limiter/thr': [0, LR, 'limiter threshold', db(-23.8)], '/main/st/limiter/speed': [1, LR, 'limiter speed', 1], '/auxin/01/config/name': ['Piano', 0x18, 'name', 'Piano'], '/bus/06/config/name': ['Wedge6', 0x35, 'name', 'Wedge6'] };
     const list = Object.entries(want);
     for (const [a, [v]] of list) page.press(a, v);
@@ -97,6 +113,18 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
     await sleep(900); // read back
     assert.ok(list.every(([a, [v]]) => near(page.v[a], v)), JSON.stringify(list.filter(([a, [v]]) => !near(page.v[a], v)).map(([a]) => [a, page.v[a]])));
     assert.deepEqual([side.wrong, side.heard.length, desk.heard], [[], list.length, []]);
+  });
+  await t.test('a choice with a number for each option switches the others off, and a control of an effect that isn’t loaded is not sent', async () => {
+    side.heard.length = 0;
+    page.press('/fx/4/par/PHS/05', 2); // Wild
+    await until(() => side.heard.length === 3, 'all three');
+    page.press('/fx/4/par/FLG/01', 0.5); page.press('/fx/4/par/PHS/05', 3);
+    await sleep(900);
+    assert.deepEqual([side.heard, side.wrong, [9, 10, 11].map((c) => side.control(3, c)), page.v['/fx/4/par/PHS/05'], other.v['/fx/4/par/PHS/05']], [[[3, 'effect 9', 0x8000], [3, 'effect 10', 0x8000], [3, 'effect 11', 0x8010]], [], [0x8000, 0x8000, 0x8010], 2, 2]);
+    // Someone turns a dial and picks a mode at the mixer: which control that is depends on the effect in the slot.
+    side.tell([0xf7, 0x15, 0x20, 0x0c, 1, 0, 0x60, 0x09]); side.tell([0xf7, 0x15, 0x20, 0x0c, 3, 11, 0, 0x80]); side.tell([0xf7, 0x15, 0x20, 0x0c, 3, 9, 0x10, 0x80]);
+    side.tell([0xf7, 0x15, 0x2a, 0x0e, 8, 0, 1, 0]); side.tell([0xf7, 0x15, 0x33, 0x0c, 8, 0, 1, 0]); side.tell([0x7f, 7, 15, 0, 0, 0, 0x23, 0x23, 0x0d, 0, 8, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0]);
+    await until(() => pages.every((p) => near(p.v['/fx/2/par/STD/01'], 1) && p.v['/fx/4/par/PHS/05'] === 0 && p.v['/ch/09/automix/on'] === 1 && p.v['/ch/09/preamp/autogain'] === 1 && p.v['/ch/09/config/color'] === 4), 'the changes at the mixer');
   });
   await t.test('of the groups only the one that was pressed is sent', async () => {
     side.heard.length = 0;
@@ -111,7 +139,7 @@ test('the CQ’s second connection', { timeout: 240000 }, async (t) => {
       assert.notEqual(page.v[a], undefined, a);
       page.press(a, +!page.v[a]);
     }
-    page.press(RTA, 0); page.press('/ch/01/config/color', 1);
+    page.press(RTA, 0); page.press('/auxin/03/config/color', 1); page.press('/dca/1/config/name', 'Band'); page.press('/config/mutename/1', 'x'); page.press('/fx/1/type', 2); page.press('/-snap/01/name', 'x');
     await sleep(400);
     assert.deepEqual([side.heard, side.wrong, desk.heard], [[], [], []]);
     page.send({ get: WATCH });

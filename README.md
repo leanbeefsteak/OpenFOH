@@ -67,9 +67,9 @@ All have faders, mutes, sends to auxes and DCAs (not the DM3), and nearly all ha
 | Behringer WING | **95%** | Yes | Yes | All models | All models | Yes | Yes | Nearly all, 16 racks | Yes | Yes, with a show open |
 | Allen & Heath SQ | **85%** (90%) | Yes | Yes | Yes | Yes | Yes | Yes | 18 kinds; loading a factory preset is unproven | Inputs, auxes, FX sends, main, 6 matrices | Yes |
 | Allen & Heath Qu-16, 24, 32, Pac, SB | **80%** | Yes | Yes | Yes | Yes | Yes | Yes | 11 kinds, 4 units, the maker's 83 presets | Yes | Yes |
+| Allen & Heath CQ | **60%** | Yes | No | Yes | Yes | Yes | Yes | 11 kinds, 4 units; another effect can't be loaded | Inputs, outputs, main | Yes, with its name |
 | Yamaha DM5, DM7 | **50%** | Yes | Yes | Yes | No | Yes | No | No | Yes | Yes |
 | Yamaha DM3 | **45%** (50%) | Yes | Yes | On mixes and matrices; on inputs unproven | No | By input socket | By input socket | No | Yes | Yes |
-| Allen & Heath CQ | **50%** | Yes | No | Yes | Yes | Yes | Yes | No | Inputs, outputs, main | Yes |
 | Yamaha CL, QL | **40%** (45%) | Yes | Yes | No | No | Yes | No | No | Mixes and matrices | Yes |
 | Yamaha TF | **30%** | Yes | No | No | No | No | No | No | Yes | Yes |
 | Allen & Heath dLive | **25%** | Yes | No | Yes, without on and off | No | By input socket | By input socket | No | No | Yes |

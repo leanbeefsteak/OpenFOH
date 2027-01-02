@@ -64,12 +64,22 @@ test('no two send targets share a number, faders can be switched to sends, and o
 test('what only the second connection has: which strip has what, and scales as cq.md has them', () => {
   S.use('cq');
   assert.deepEqual([S.CH[15], S.AUX[1], S.AUX[2], S.BUS[5], S.MAIN, S.FXR[0], S.DCA[0]].map((s) => [!!S.hasName(s), S.gateFor(s).length, S.compFor(s).length, S.eqBands(s), !!S.eqTypes(s, 1), S.extrasFor(s).length, S.rtaAt(s).length]),
-    [[true, 6, 8, 4, true, 0, 1], [true, 6, 8, 4, true, 0, 0], [false, 6, 8, 4, true, 0, 0], [true, 0, 8, 4, false, 1, 0], [false, 0, 8, 4, false, 1, 1], [false, 0, 0, 0, false, 0, 0], [false, 0, 0, 0, false, 0, 0]]);
+    [[true, 6, 8, 4, true, 0, 1], [true, 6, 8, 4, true, 0, 0], [false, 6, 8, 4, true, 0, 0], [true, 0, 8, 4, false, 2, 0], [false, 0, 8, 4, false, 1, 1], [false, 0, 0, 0, false, 0, 0], [true, 0, 0, 0, false, 0, 0]]);
   // The mixer's width 1, 6, 16 and 25
   assert.deepEqual([1, 6, 16, 25].map((n) => S.show(S.EQ.q, (n - 1) / 24)), ['1.50 oct', '1.00 oct', '0.50 oct', '0.11 oct']);
   assert.ok(Math.abs(S.EQ.q.to(5 / 24) - Math.SQRT2) < 0.001); // an octave wide is a Q of 1.41
   assert.deepEqual([S.RATIOS.length, S.RATIOS[20], S.RATIOS[40]], [41, 3, Infinity]);
   for (const a of ['/headamp/001/phantom', '/bus/01/eq/on', '/main/st/eq/on', '/ch/01/dyn/det', '/main/st/dyn/knee', '/ch/01/gate/on', '/ch/01/preamp/invert']) assert.ok(S.checked(a) && !S.fixedAt(a) && !S.unproven(a), a);
+  for (const a of ['/ch/01/automix/on', '/ch/01/automix/weight', '/config/automix/follow', '/ch/01/preamp/autogain', '/ch/01/config/color', '/bus/01/delay/time', '/bus/01/limiter/on', '/fx/1/par/PHS/02']) assert.ok(S.checked(a), a);
+  // Names, colours, the automixer, an output's delay and limiter, and the effects
+  assert.deepEqual([S.CH[0], S.AUX[1], S.AUX[2], S.BUS[0], S.MAIN, S.DCA[0]].map((s) => [!!S.hasColour(s), !!S.labelFixed(s), S.automixFor(s).length, S.filterFor(s).map(([a]) => a).join()]),
+    [[true, false, 3, 'preamp/hpon,preamp/hpf'], [true, false, 0, ''], [false, false, 0, ''], [true, false, 0, 'delay/time'], [false, false, 0, ''], [false, true, 0, '']]);
+  assert.deepEqual([S.COLOURNAMES[6], S.COLOURS.length, S.muteNameAt(2), S.RACKS, S.SNAPSHOTS.names, S.SNAPSHOTS.edit, Object.keys(S.KINDS).length, S.loadOf(1)], ['Orange', 8, '/config/mutename/2', 4, 100, undefined, 0, undefined]);
+  assert.deepEqual([S.show(S.filterFor(S.BUS[0])[0][2], 10 / 682), S.show(S.automixFor(S.CH[0])[1][2], 1)], ['10.0 ms', '15.0 dB']);
+  // As many controls as cqside.rs has for each kind, in its order
+  assert.deepEqual(S.effectsFor(1).map((c) => `${c} ${S.EFFECTS[c][1].length}`), ['none 0', 'FLG 5', 'CHO 4', 'ADT 4', 'PHS 5', 'TAP 6', 'ECH 4', 'EZV 2', 'ECV 6', 'SPV 2', 'STD 9', 'BTD 9']);
+  assert.deepEqual([S.parOf(2, 'STD', 0), S.show(S.EFFECTS.STD[1][0][1], 0), S.show(S.EFFECTS.STD[1][0][1], 1), S.EFFECTS.BTD[1][5][1].options?.length ?? S.EFFECTS.BTD[1][5][1].names?.length], ['/fx/2/par/STD/01', '40.0 ms', '2400 ms', 15]);
+  for (const a of ['/fx/1/type', '/fx/1/par/SPV/01', '/fx/4/par/BTD/06', '/ch/01/automix/on', '/ch/01/automix/weight', '/config/automix/follow', '/config/mutename/1', '/ch/01/preamp/autogain', '/bus/01/delay/time', '/ch/01/config/color', '/dca/1/config/name']) assert.notEqual(S.start(a), undefined, a);
   for (const a of ['/headamp/001/gain', '/ch/01/eq/1/g', '/bus/01/config/pre', '/ch/01/dyn/thr']) assert.ok(!S.checked(a) && !S.fixedAt(a) && !S.unproven(a), a);
   assert.deepEqual([S.ampOf(S.CH[3], [2]), S.ampOf(S.CH[3], [1]), S.ampPath(4)], [-2, 4, '/headamp/004']);
   assert.deepEqual([0, 1, 2, undefined].map((from) => [S.ampOf(S.CH[3], [from]), S.sourceName(S.CH[3], 0, () => from)]), [[-1, '–'], [4, 'Ip 4'], [-2, 'SD/USB'], [-1, '–']]);

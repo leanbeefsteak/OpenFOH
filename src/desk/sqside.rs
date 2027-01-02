@@ -23,6 +23,7 @@ pub static PLAN: SidePlan = SidePlan {
     again: Duration::from_secs(10),
     stated: |a| !matches!(ALL.get(a), Some(What::Solo(_) | What::Scene | What::Library)),
     scenes: &SCENES,
+    effect,
     direct: None,
     full: "The desk already has as many MixPad connections as it takes, so names, preamps, EQ, dynamics and everything else but the mix stay empty here. Close a MixPad, and they appear by themselves. The mix works.",
     strange: "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its firmware. Names, preamps, EQ, dynamics and everything else but the mix stay empty. The mix works.",

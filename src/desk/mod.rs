@@ -200,6 +200,8 @@ pub struct SidePlan {
     pub stated: fn(&str) -> bool,
     /// The desk has a list of scenes there that can be changed: this asks for it. Empty: it has none.
     pub scenes: &'static [u8],
+    /// What a moved control of an effect is: the slot, the kind of effect there as the page has it, the control's number and its value.
+    pub effect: fn(u8, &Val, u8, u16) -> Option<(String, Val)>,
     /// For a desk that takes a change to a scene by its number alone: the message, or None if it can't do that one.
     /// Without this the scene is first chosen in the desk's own list, as the SQ needs it.
     pub direct: Option<fn(&Edit) -> Option<Vec<u8>>>,

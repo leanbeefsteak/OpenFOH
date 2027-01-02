@@ -563,7 +563,7 @@ fn hear_side(app: &App, id: u64, said: Vec<Said>) -> Result<Vec<Vec<u8>>, &'stat
                 continue;
             }
             Said::Values(all) => all,
-            Said::Effect(slot, control, n) => m.cache.get(&format!("/fx/{}/type", slot + 1)).and_then(|kind| sqside::effect(slot, kind, control, n)).into_iter().collect(),
+            Said::Effect(slot, control, n) => m.cache.get(&format!("/fx/{}/type", slot + 1)).and_then(|kind| (side.plan.effect)(slot, kind, control, n)).into_iter().collect(),
             Said::Cursor(scene) => {
                 side.cursor = Some(scene);
                 continue;

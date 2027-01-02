@@ -46,7 +46,7 @@ export let LAYERS, LEVELS;
 /** Is there a name or a colour to show and change? Has it a pan? */
 export let hasName, hasColour, hasPan;
 /** The colours to choose from. labelFixed: this strip's name and colour can only be changed at the desk. */
-export let COLOURNAMES, labelFixed;
+export let COLOURNAMES, COLOURS, labelFixed;
 /** By address: a setting that is shown but can only be changed at the desk. */
 export let fixedAt;
 
@@ -138,7 +138,7 @@ const no = () => false, none = () => undefined, empty = () => [];
 /** What a mixer is taken to have when its tables don't say: nothing. */
 const NOTHING = {
   AUX: [], FXR: [], BUS: [], FXS: [], MTX: [], DCA: [], MONO: undefined, SOLOS: 0, MUTES: 0, RACKS: 0, TALKS: '', LEVELS: [], hasName: no, hasColour: no, hasPan: no, labelFixed: no, fixedAt: no,
-  COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White'],
+  COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White'], COLOURS: ['#dfe2e6', '#e5484d', '#46a758', '#f5d90a', '#4c7dff', '#d864d8', '#3fc6d6', '#eceae4'],
   meterOf: none, gateMeterOf: none, compMeterOf: none, fxMeter: none, SPECTRUM: undefined, REDUCTIONS: undefined, MONITORMETER: undefined, CUEB: 0, muteNameAt: none, LINKPARTS: [], rtaAt: empty, RTATAPS: ['Before EQ', 'After EQ'], rtaName: () => 'another source', linkOf: none,
   inputOf: none, ampAt: empty, ampOf: () => -1, ampPath: none, gainOf: none, hasPhantom: no, hasPad: no, trimOf: none, sourceAt: empty, sourceName: () => '–',
   filterFor: empty, gateFor: empty, compFor: empty, insertFor: empty, INSERTNOTE: '', DYN_GROUPS: x32.X32.DYN_GROUPS, RATIOS: [], EQ: x32.EQ, eqTypes: none, eqBands: () => 0, eqShape: (type) => type, hasGeq: no, geqFor: empty, eqMoreFor: empty, extrasFor: empty, linkedAt: none, gangPick: undefined, gangsFor: empty, EQBYPASS: false, EQSWITCH: true,
@@ -154,7 +154,7 @@ export function use(family, model = '') {
   now = tables;
   FAMILY = family;
   ({
-    CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, labelFixed, fixedAt,
+    CH, AUX, FXR, BUS, FXS, MTX, DCA, MAIN, MONO, ALL, NAMES, SOLOS, MUTES, RACKS, TALKS, LAYERS, LEVELS, hasName, hasColour, hasPan, COLOURNAMES, COLOURS, labelFixed, fixedAt,
     meterOf, gateMeterOf, compMeterOf, fxMeter, SPECTRUM, REDUCTIONS, MONITORMETER, CUEB, muteNameAt, LINKPARTS, rtaAt, RTATAPS, rtaName, linkOf, inputOf, ampAt, ampOf, ampPath, gainOf, hasPhantom, hasPad, trimOf, sourceAt, sourceName,
     filterFor, gateFor, compFor, insertFor, INSERTNOTE, DYN_GROUPS, RATIOS, EQ, eqTypes, eqBands, eqShape, hasGeq, geqFor, eqMoreFor, extrasFor, linkedAt, gangPick, gangsFor, EQBYPASS, EQSWITCH, TARGETS, targetsOf, sendOf, mainsOf, groupsOf, silentAt, HARDMUTE,
     pluginOf, automixFor, automixMeterOf, RECORDERS, PANELS, ROUTING, MONITOR, SOLO, TALKBACK, TALK, TALKDEST, SHOWFILE, SAFES, SNIPPET, SNAPSHOTS, PRESETS, EFFECTS, KINDS, effectsFor, rackIn, FXSOURCE, parOf, presetOf, loadOf, unproven, checked, doubtOf, TEMPO, start,
@@ -176,7 +176,6 @@ export function levels(buf) {
   return Float32Array.from({ length: d.byteLength >> 1 }, (_, i) => { const db = d.getInt16(i * 2, true) / 256; return 10 ** ((id === REDUCTIONS ? -Math.abs(db) : db) / 20); });
 }
 
-export const COLOURS = ['#dfe2e6', '#e5484d', '#46a758', '#f5d90a', '#4c7dff', '#d864d8', '#3fc6d6', '#eceae4'];
 export const HEADAMP = { gain: x32.MICGAIN, phantom: ['48 V phantom', toggle()], pad: ['Pad', toggle()] };
 /** The graphic EQ that the X Air's buses and main have built in. */
 export const EQMODE = ['eq/mode', 'EQ type', pick('6 bands', 'Graphic', 'True EQ')];

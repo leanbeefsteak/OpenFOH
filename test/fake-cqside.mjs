@@ -17,7 +17,7 @@ const PLACES = {
   'comp detector': [0x10, 0x0d, 0, STRIPS, 225, 1, 1], 'comp knee': [0x10, 0x13, 0, STRIPS, 197, 1, 1],
   'comp on': [0x10, 0x0c, 0, STRIPS, 226, 1, 1], 'comp threshold': [0x10, 0x0e, 0, STRIPS, 192, 2], 'comp ratio': [0x10, 0x0f, 0, STRIPS, 196, 1, 40], 'comp gain': [0x10, 0x10, 0, STRIPS, 194, 2],
   'comp attack': [0x10, 0x11, 0, STRIPS, 188, 2], 'comp release': [0x10, 0x12, 0, STRIPS, 190, 2],
-  'limiter on': [0x29, 0x0c, 0, [LR], 253, 1, 1], 'limiter threshold': [0x29, 0x0d, 0, [LR], 228, 2], 'limiter speed': [0x29, 0x0e, 0, [LR], 230, 1, 1],
+  'limiter on': [0x29, 0x0c, 0, ENDS, 253, 1, 1], 'limiter threshold': [0x29, 0x0d, 0, ENDS, 228, 2], 'limiter speed': [0x29, 0x0e, 0, ENDS, 230, 1, 1], delay: [0x1e, 0x0d, 0, OUTPUTS, 258, 2, 96 * 682],
   ...Object.fromEntries(range(4).flatMap((b) => [['gain', 0x0c, 0, 2], ['freq', 0x0d, 2, 2], ['width', 0x0e, 4, 1, 25]].flatMap(([what, setting, at, size, most]) => [
     [`band ${b + 1} ${what}`, [0x0f, setting, b, SOURCES, 136 + 6 * b + at, size, most]], [`out band ${b + 1} ${what}`, [0x28, setting, b, ENDS, 136 + 6 * b + at, size, most]]]))),
   'band 1 type': [0x0f, 0x0f, 0, SOURCES, 141, 1, 11], 'band 4 type': [0x0f, 0x0f, 3, SOURCES, 159, 1, 10],
@@ -25,6 +25,17 @@ const PLACES = {
 /** Only told by the mixer, or only in its state. */
 const LOOKS = { source: [0, 0, 0, INPUTS, 26, 1] };
 const TYPES = { 'band 1 type': [0, 6, 11], 'band 4 type': [0, 7, 10] }, NAMED = [...INPUTS, 0x18, 0x1a, ...OUTPUTS], GROUPS = { 0x1b: ['mute group', 268], 0x1d: ['dca', 264] };
+/** "The effects": for each kind the numbers of its controls, with the least and the most of each. */
+const DIAL = [0x8010, 0x8140], SW = [0x8000, 0x8010], TIME = [40, 2400], FEED = [0x8010, 0x81b0], DAMP = [0x8000, 0x8140], NOTE = [0x8000, 0x80e0], FX = 40256, FXSIZE = 170;
+const EFFECTS = {
+  2: { 2: DIAL, 3: DIAL, 5: [0x8010, 0x80f8], 6: SW, 7: SW, 8: SW, 9: SW, 10: SW, 11: SW }, 3: { 0: SW, 1: [0x801f, 0x8140], 2: DIAL, 7: SW }, 4: { 1: DIAL, 2: SW, 3: DIAL, 4: SW },
+  5: { 1: SW, 2: DIAL, 3: DIAL, 4: [0x8030, 0x9040], 9: SW, 10: SW, 11: SW }, 6: { 0: TIME, 2: FEED, 3: SW, 4: DAMP, 8: SW, 9: SW }, 7: { 1: [0x8000, 0x85ce], 3: [0x8010, 0x8150], 4: [0x8000, 0x80a0], 5: [0x8000, 0x80a0] },
+  8: { 8: [2, 20], 9: [0, 9] }, 9: { 8: [0, 20], 9: TIME, 10: [0, 20], 11: [0, 20], 12: [0, 20], 14: SW, 15: SW, 16: SW }, 10: { 0: [0x745e, 0xa2e9], 5: [0, 11] },
+  11: { 0: TIME, 1: TIME, 2: FEED, 3: DIAL, 4: SW, 5: DAMP, 13: SW, 14: SW, 15: SW }, 12: { 0: TIME, 2: FEED, 3: DIAL, 4: SW, 5: DAMP, 10: NOTE, 11: NOTE, 14: SW, 15: SW },
+};
+/** The first number of each choice that has a number per option. One of them is on. */
+const CHOICES = { 2: [6, 9], 5: [9], 9: [14] };
+const AMM = { in: 41616, on: 41624, priority: 41632, follow: 41686 }, SCENES = 100;
 const db = (v) => 0x8000 + Math.round(256 * v), hz = (v) => Math.round(4608 * Math.log2(v / 4)), ms = (v) => Math.round(1793.44 * Math.log2(v * 1000));
 
 /** full: answers 0 when asked for a place. closes: hangs up at once, as if another app had it. silent: takes the connection and says nothing. strange: a mark is wrong. cut: only so many bytes of the state. */
@@ -32,11 +43,22 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
   const state = Buffer.alloc(SIZE), udp = dgram.createSocket('udp4'), clients = new Set();
   const frame = (kind, p) => Buffer.from([0x7f, kind, p.length & 255, (p.length >> 8) & 255, 0, 0, ...p]);
   const me = {
-    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
+    full, closes, silent, slow, state, heard: [], taps: [], wrong: [], opened: [], connections: 0, asked: 0, sceneAsks: 0, scenes: {}, beats: { hello: 0, version: 0, udp: 0 }, levels: {}, rta: null,
     put(strip, what, v) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; state.writeUIntLE(v, STRIP(strip) + at, size); },
     get(strip, what) { const [, , , , at, size] = PLACES[what] ?? LOOKS[what]; return state.readUIntLE(STRIP(strip) + at, size); },
     rename(strip, name) { state.fill(0, STRIP(strip), STRIP(strip) + 7); state.write(name, STRIP(strip), 'latin1'); },
     amp(input, gain, phantom = 0) { state.writeUInt16LE(db(gain), 31248 + 4 * input); state[31250 + 4 * input] = phantom; },
+    /** Loads a kind of effect into a slot, every control at its least. */
+    effect(slot, kind) {
+      const at = FX + slot * FXSIZE;
+      state.fill(0, at, at + FXSIZE);
+      state[at + 1] = kind;
+      for (const [number, [least]] of Object.entries(EFFECTS[kind])) state.writeUInt16LE(least, at + 22 + 2 * number);
+      for (const first of CHOICES[kind] ?? []) state.writeUInt16LE(0x8010, at + 22 + 2 * first);
+    },
+    control(slot, number) { return state.readUInt16LE(FX + slot * FXSIZE + 22 + 2 * number); },
+    /** The name of a DCA or a mute group, both from 0. */
+    label(kind, i, name) { state.write(`${name}\0`, kind === 'dca' ? 19428 + 24 * i + 11 : 19632 + 24 * i + 1, 'latin1'); },
     tell(bytes) { for (const c of clients) c.say(bytes); },
     /** Someone does it at the mixer. The sender's byte is another one then. */
     change(strip, what, v) { const [part, setting, sub] = PLACES[what] ?? LOOKS[what]; me.put(strip, what, v); me.tell([0xf7, 0x15, part, setting, strip, sub, v & 255, v >> 8]); },
@@ -49,7 +71,8 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
       'comp threshold': db(-6), 'comp ratio': 20, 'comp gain': db(0), 'comp attack': ms(4.6), 'comp release': ms(184), 'limiter threshold': db(-3), source: 1 })) if ((PLACES[what] ?? LOOKS[what])[3].includes(strip)) me.put(strip, what, v);
     [63, 220, 2500, 10000].forEach((f, b) => { state.writeUInt16LE(db(0), STRIP(strip) + 136 + 6 * b); state.writeUInt16LE(hz(f), STRIP(strip) + 138 + 6 * b); state[STRIP(strip) + 140 + 6 * b] = 16; });
   }
-  for (const i of INPUTS) me.amp(i, 0);
+  for (const i of INPUTS) { me.amp(i, 0); state.writeUInt16LE(db(0), AMM.priority + 2 * i); }
+  [10, 11, 3, 5].forEach((kind, slot) => me.effect(slot, kind));
 
   /** The 7 bytes after F7. It never repeats them to the one who sent them. */
   function set([part, again, setting, strip, sub, low, high]) {
@@ -63,6 +86,25 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
       if (!what || sub > 3 || v > 1 || strip === LR || !STRIPS.includes(strip)) return bad();
       state[STRIP(strip) + at] = (state[STRIP(strip) + at] & ~(1 << sub)) | (v << sub);
       return me.heard.push([strip, `${what} ${sub + 1}`, v]);
+    }
+    const bit = { '10,16': ['polarity', 0], '51,12': ['auto gain', 3] }[`${part},${setting}`];
+    if (bit) {
+      if (strip > 15 || sub || v > 1) return bad();
+      state[STRIP(strip) + 279] = (state[STRIP(strip) + 279] & ~(1 << bit[1])) | (v << bit[1]);
+      return me.heard.push([strip, bit[0], v]);
+    }
+    if (part === 0x2a && setting === 0x0e) {
+      if (strip > 15 || sub || v > 1) return bad();
+      for (const at of [AMM.in, AMM.on]) state[at + (strip >> 3)] = (state[at + (strip >> 3)] & ~(1 << (strip & 7))) | (v << (strip & 7));
+      return me.heard.push([strip, 'automix', v]);
+    }
+    if (part === 0x2a && setting === 0x0f) { if (strip > 15 || sub || v < db(-15) || v > db(15)) return bad(); state.writeUInt16LE(v, AMM.priority + 2 * strip); return me.heard.push([strip, 'automix priority', v]); }
+    if (part === 0x2a && setting === 0x12) { if (strip > 1 || sub || v) return bad(); state[AMM.follow] = strip; return me.heard.push([0, 'automix follow', strip]); }
+    if (part === 0x20 && setting === 0x0c) {
+      const [least, most] = EFFECTS[state[FX + strip * FXSIZE + 1]]?.[strip < 4 ? sub : -1] ?? [1, 0];
+      if (v < least || v > most) return bad();
+      state.writeUInt16LE(v, FX + strip * FXSIZE + 22 + 2 * sub);
+      return me.heard.push([strip, `effect ${sub}`, v]);
     }
     if (part === 0x2f && setting === 0x0f) return !strip && (sub < 16 || sub === LR) && v === 1 ? me.heard.push([sub, 'analyser']) : bad();
     const [what, p] = Object.entries(PLACES).find(([, q]) => q[0] === part && q[1] === setting && q[2] === sub && q[3].includes(strip)) ?? [];
@@ -90,6 +132,14 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
         if (rest.length < head + len) return;
         const p = [...rest.subarray(head, head + len)];
         rest = rest.subarray(head + len);
+        // "The scenes": asked for in the opening, before the state.
+        if (short && step === 3 && p.join() === '2,2,26,0,0,0,0') {
+          me.sceneAsks++;
+          const list = Buffer.alloc(18 * SCENES);
+          for (const [n, name] of Object.entries(me.scenes)) { list[18 * (n - 1)] = 1; list.write(name, 18 * (n - 1) + 1, 16, 'latin1'); }
+          c.say(frame(7, [2, 2, 0x1b, 0, 0, 0, 0, ...list]));
+          continue;
+        }
         if (step < ORDER.length) {
           if (kind !== ORDER[step]) { me.wrong.push(['opening', kind]); continue; }
           me.opened.push([kind, ...p]);
@@ -109,6 +159,9 @@ export function fakeCqSide({ host = '127.0.0.1', port = 51326, full = false, clo
           const name = Buffer.from(p.slice(7)).toString('latin1').split('\0')[0];
           me.rename(p[4], name);
           me.heard.push([p[4], 'name', name]);
+        } else if (kind === 7 && len === 15 && p.slice(0, 4).join() === '35,35,13,0' && NAMED.includes(p[4]) && p[7] < 7 && p[11] === +!!p[7] && !p.filter((_, i) => i > 4 && i !== 7 && i !== 11).some(Boolean)) {
+          state.writeUInt32LE(p[7], STRIP(p[4]) + 16); state.writeUInt32LE(p[11], STRIP(p[4]) + 20);
+          me.heard.push([p[4], 'colour', p[7]]);
         } else me.wrong.push([kind, len]);
       }
     });
