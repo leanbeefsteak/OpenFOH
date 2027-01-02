@@ -16,6 +16,9 @@ export const lv = (db) => LEVELS.find(([d]) => d === db)[1];
 /** The types that each band may be set to. */
 const TYPES = { 'Band 0 Type': [0, 1, 4], 'Band 3 Type': [0, 2, 3] };
 const HEADER = [0x00, 0x00, 0x1a, 0x50, 0x10, 0x01, 0x00];
+/** "DCA Assignment" and "Mute Group Assignment": one parameter ID. The value is 40 to 57 for into DCA 1 to 24 and 58 to 5F for into mute group 1 to 8, and 00 to 1F for out of them. It has no Get. */
+const MEMBER = 0x40;
+const memberOf = (v) => ((v & 0x1f) < 24 ? `DCA ${(v & 0x1f) + 1}` : `Mute Group ${(v & 0x1f) - 23}`);
 
 export const strip = (channel, note) => { const [name, [, , first]] = Object.entries(STRIPS).find(([, [many, c, first]]) => c === channel && note >= first && note < first + many) ?? [, []]; return name && `${name} ${note - first + 1}`; };
 export const noteOf = (name) => { const [, kind, n] = /^(.*) (\d+)$/.exec(name), [, channel, first] = STRIPS[kind]; return [channel, first + +n - 1]; };
@@ -56,6 +59,7 @@ export function fakeDlive({ host = '127.0.0.1', port = 51325, channel = 1, has =
     if (what === 'mute') return [0x90 + c, note, v ? 0x7f : 0x3f, 0x90 + c, note, 0];
     if (what === 'name') return sysex(c, 0x02, note, ...Buffer.from(v));
     if (what === 'colour') return sysex(c, 0x05, note, v);
+    if (what === 'member') return [0xb0 + c, 0x63, note, 0xb0 + c, 0x62, MEMBER, 0xb0 + c, 0x06, (v ? 0x40 : 0) + (to.startsWith('DCA') ? +to.slice(4) - 1 : 23 + +to.slice(11))];
     if (to) { const [p, n] = noteOf(to); return sysex(c, what === 'send' ? 0x0d : 0x0e, note, N + p, n, what === 'send' ? v : v ? 0x7f : 0); }
     return [0xb0 + c, 0x63, note, 0xb0 + c, 0x62, PARAMETERS.get(what), 0xb0 + c, 0x06, ['main', 'HPF'].includes(what) ? (v ? 0x7f : 0x3f) : v];
   }
@@ -128,7 +132,10 @@ export function fakeDlive({ host = '127.0.0.1', port = 51325, channel = 1, has =
         else if (kind === 0xc0 && N === 0 && chosen[0] === 'bank') me.scenes.push(chosen[1] * 128 + x + 1);
         else if (kind === 0xb0 && x === 0 && N === 0) chosen = ['bank', y];
         else if (kind === 0xb0 && x === 0x63) chosen = [strip(N, y)];
-        else if (kind === 0xb0 && x === 0x62) chosen[1] = nameOfParameter(y);
+        else if (kind === 0xb0 && x === 0x62) chosen[1] = y === MEMBER ? 'member' : nameOfParameter(y);
+        else if (kind === 0xb0 && x === 0x06 && chosen[1] === 'member') { if (chosen[0]?.startsWith('Input') && !(y & 0x20)) told(c, `member: ${chosen[0]} > ${memberOf(y)}`, y >> 6); else wrong(); }
+        // "Set UFX Global Key" and "Set UFX Global Scale": keys 00 to 0B, scales 00 and 01. They have no Get, and nothing says that the desk reports them.
+        else if (kind === 0xb0 && N === 0 && (x === 0x0c ? y < 12 : x === 0x0d && y < 2)) { values[x === 0x0c ? 'UFX key' : 'UFX scale'] = y; me.heard.push([x === 0x0c ? 'UFX key' : 'UFX scale', y]); }
         else if (kind === 0xb0 && x === 0x06 && chosen[0] && allowed(chosen[1], chosen[0], y)) told(c, `${chosen[1]}: ${chosen[0]}`, ['main', 'HPF'].includes(chosen[1]) ? +(y >= 0x40) : y);
         else wrong();
       }

@@ -26,6 +26,14 @@ const preamp = (i) => { const at = `/headamp/${String(i - 1).padStart(3, '0')}`;
   [`${at}/phantom`, '48 V phantom', toggle(), { danger: true, confirmOn: `Turn on 48 V phantom power for socket ${socket(i)}? Mute its channel first to avoid a loud pop.` }]]; };
 const sockets = (title, first, last) => ({ title, names: range(last - first + 1, (i) => socket(first + i - 1)), per: 3, note: 'These are input sockets, whichever channel plays them. The desk doesn’t tell which.', rows: range(last - first + 1, (i) => preamp(first + i - 1)).flat() });
 
+// The maker's document can set these and has no question for them. So they are unproven, and each page only shows what was sent from it.
+const MEMBER_NOTE = 'Unproven: the desk doesn’t tell which DCAs and mute groups a channel is in. Every switch starts as off and only shows what was sent from here. To take a channel out that was put in at the desk, switch it on and then off.';
+const members = per(CH, 32).map(([title, list]) => ({ title: `${title} in DCAs and mute groups`, names: list.map((s) => s.short), per: DCA.length + 8, note: MEMBER_NOTE,
+  rows: list.flatMap((s) => [...DCA.map((d) => [`${s.base}/grp/dca/${nn(d.n)}`, d.short, toggle()]), ...range(8, (i) => [`${s.base}/grp/mute/${i}`, `Mute group ${i}`, toggle()])]) }));
+const UFXKEY = { title: 'UFX key and scale', note: 'Unproven: the desk doesn’t tell its key and scale. Each one goes back to “Not shown” once it is sent.', rows: [
+  ['/config/ufx/key', 'Key of all UFX units', pick('Not shown', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'), { blind: true }],
+  ['/config/ufx/scale', 'Scale of all UFX units', pick('Not shown', 'Major', 'Minor'), { blind: true }]] };
+
 const DLIVE = {
   NAMES: 8, MUTES: 8, SNAPSHOTS: { load: { min: 1, max: 500, step: 1 }, silent: true, note: 'The desk doesn’t tell the names of its scenes. An empty number does nothing.' },
   CH, FXR, BUS, FXS, MTX, DCA, MAIN: MAINS[0], ALL: [...CH, ...GRP, ...FXR, ...BUS, ...FXS, ...MTX, ...MAINS, ...DCA, ...UFX], TARGETS,
@@ -41,7 +49,9 @@ const DLIVE = {
   ROUTING: [
     sockets('MixRack preamps', 1, 64), sockets('DX preamps', 65, 128),
     ...per(CH, 32).map(([title, list]) => ({ title: `${title} to groups`, names: list.map((s) => s.short), per: GRP.length, note: 'Groups that aren’t set up on the desk stay empty.', rows: list.flatMap((s) => GRP.map((g) => [`${s.base}/to${g.base}/on`, g.short, toggle()])) })),
+    ...members, UFXKEY,
   ],
+  unproven: (a) => /\/grp\/(dca|mute)\/|^\/config\/ufx\//.test(a),
   /** Inputs down, everything after them at 0 dB, all of it going to the mains and to no group. */
   start(a) {
     const band = /\/eq\/(\d)\/(\w+)$/.exec(a), last = a.split('/').at(-1);
