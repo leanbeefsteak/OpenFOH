@@ -84,6 +84,9 @@ test('the SQ has names, EQ and dynamics, the SQ+ and Qu don’t, and its offline
   assert.deepEqual([S.labelFixed(S.DCA[0]), S.labelFixed(ch), S.COLOURNAMES.length], [true, false, 8]);
   // Unproven: talk, which the desk never tells, so it is a list that starts at nothing. Scenes 257 to 300 can only be changed with the unproven controls on (`more`).
   assert.deepEqual([S.SNAPSHOTS.edit, S.SNAPSHOTS.more, S.unproven('/config/talk/on'), S.unproven('/config/talk/latch'), S.start('/config/talk/on'), S.TALKBACK.at(-1)[0], S.TALKBACK.at(-1)[2].names.length], [256, 300, true, false, 0, '/config/talk/on', 3]);
+  // Unproven too: loading the Tube Stage model onto an input, a list that starts at nothing.
+  const tube = S.inputOf(ch).pre.find(([a]) => a === 'preamp/tube/load');
+  assert.deepEqual([S.unproven('/ch/01/preamp/tube/load'), S.start('/ch/01/preamp/tube/load'), tube[2].names.length, !!tube[3].confirmOn], [true, 0, 2, true]);
   for (const [family, model] of [['sq', 'SQ+'], ['qu', '']]) {
     S.use(family, model);
     assert.ok(S.ALL.every((s) => !S.hasName(s) && !S.eqBands(s) && !S.gateFor(s).length && !S.compFor(s).length && !S.filterFor(s).length && !S.inputOf(s) && !S.geqFor(s).length && !S.insertFor(s).length && !S.groupsOf(s).dca && !S.meterOf(s) && !(S.targetsOf(s) ?? []).some((t) => S.sendOf(s, t).tap)) && !S.SOLOS && !S.RACKS && !S.MONITOR.length && !S.TALKBACK.length && !S.SNAPSHOTS?.names && S.ALL.every((s) => !S.hasColour(s)), family);

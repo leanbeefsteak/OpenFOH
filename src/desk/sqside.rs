@@ -615,6 +615,8 @@ enum What {
     Library,
     /// Asks the desk for that list. Unproven: the question is only read in SQ+ MixPad 2.0.3.
     Ask,
+    /// Loads the Tube Stage model onto an input: 1 sends it. Unproven: SQ MixPad 1.6.1 was seen sending it, and nothing in the state is known to say that an input has the model, so this reads 0.
+    Model(u8),
     /// Talk: 1 switches it on and 2 off. The desk never says whether it is on, so this reads 0 and is unproven.
     Talk,
     /// Where an insert goes: 1 is nowhere, and from 2 on it sends to each of the first 12 outputs, with each of the first 16 sockets to return from. 0: something this list doesn't have.
@@ -644,6 +646,7 @@ static ALL: LazyLock<HashMap<String, What>> = LazyLock::new(|| {
             if name == "ch" {
                 all.insert(format!("{base}/dyn/keysrc"), What::Key(strip));
                 all.insert(format!("{base}/config/linked"), What::Linked(strip));
+                all.insert(format!("{base}/preamp/tube/load"), What::Model(strip));
             }
             if ["ch", "bus", "grp", "main", "mtx"].contains(&name) {
                 all.insert(format!("{base}/insert/patch"), What::Patch(strip));
@@ -734,8 +737,8 @@ pub fn fixed(addr: &str) -> bool {
     matches!(ALL.get(addr), Some(What::Colour(None, _) | What::Listens | What::DcaName(_) | What::EffectKind(_) | What::EffectName(_) | What::Scene | What::Library))
 }
 
-/// A guess: never seen at work, and it has one source only or the page can't show what the desk has. Outputs 13 to 16 and AES, because no state with them was read.
-/// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a real desk's state has where we read it. The direct outs, the jacks A and B (rows 16 and 17), the outputs on SLink, USB, the I/O Port and for personal mixers, the automixers' switches and where an aux takes its sound.
+/// A guess: never seen at work, and it has one source only or the page can't show what the desk has.
+/// Not here, so sent without the switch: what SQ MixPad 1.6.1 was seen sending and a state has where we read it. The direct outs, the jacks A and B (rows 16 and 17), outputs 13 to 16 and AES, setting an output to nothing, the outputs on SLink, USB, the I/O Port and for personal mixers, where an insert goes, the automixers' switches and where an aux takes its sound.
 pub fn unproven(addr: &str) -> bool {
     matches!(ALL.get(addr), Some(What::Load(_) | What::Ask | What::Talk)) || addr.contains("/preamp/tube/") || addr.ends_with("/dyn/opto/recovery")
 }
@@ -791,14 +794,24 @@ pub fn change(addr: &str, old: &Val, v: &Val, look: &dyn Fn(&str) -> Option<Val>
         (Some(What::Set(p)), Val::Int(new @ 0..=9)) if matches!(p.kind, Kind::Detector) && (*new >= 2 || matches!(old, Val::Int(2..))) => {
             vec![vec![0xf7, 0xff, 0x04, 0x0c, p.strip, 1, TYPES[*new as usize], 0]]
         }
-        // An entry after the factory's is one of the user's own: SQ MixPad recalls those with the next op, counted from the user's first. Read from that app only, like the rest of loading.
-        (Some(What::Load(slot)), Val::Int(i)) => match look(FACTORY_AT) {
-            Some(Val::Int(factory)) if *i > factory => Some(*i - factory).filter(|own| *own <= LIBRARY).map_or(vec![], |own| {
-                let [low, high] = ((own - 1) as u16).to_le_bytes();
-                vec![vec![0xf7, 0x00, 0x04, 0x10, *slot, 0x01, low, high]]
-            }),
+        // The desk sent its lists: only an entry that it named is loaded. One after the factory's is one of the user's own: SQ MixPad recalls those with the next op, counted from the user's first. Read from that app only, like the rest of loading.
+        // Without a factory list every entry is the factory's, from our own table: an empty list must never make a user's place of it.
+        (Some(What::Load(slot)), Val::Int(i)) => match (look(FACTORY_AT), look(LIBRARY_AT)) {
+            (Some(Val::Int(factory @ 1..)), Some(Val::Text(names))) => match i.checked_sub(1).and_then(|n| usize::try_from(n).ok()).and_then(|n| names.split('\n').nth(n)) {
+                Some(name) if !name.is_empty() && *i > factory => {
+                    let [low, high] = ((*i - factory - 1) as u16).to_le_bytes();
+                    vec![vec![0xf7, 0x00, 0x04, 0x10, *slot, 0x01, low, high]]
+                }
+                Some(name) if !name.is_empty() => write(addr, v),
+                _ => vec![],
+            },
             _ => write(addr, v),
         },
+        // A stereo group or aux sends its right side to the next output, as the main mix does.
+        (Some(What::Patch(strip)), Val::Int(v @ 1..=193)) => {
+            let wide = *strip == 104 || (addr.starts_with("/grp/") || addr.starts_with("/bus/")) && look(&addr.replace("/insert/patch", "/config/stereo")) == Some(Val::Int(1));
+            patch(*strip, *v as u8, wide)
+        }
         _ => write(addr, v),
     }
 }
@@ -807,6 +820,24 @@ pub fn change(addr: &str, old: &Val, v: &Val, look: &dyn Fn(&str) -> Option<Val>
 const LIBRARY: i32 = 512;
 const LIBRARY_AT: &str = "/fx/library";
 const FACTORY_AT: &str = "/fx/library/factory";
+/// The two questions for the desk's lists of effects: the factory's, and the user's own library.
+/// SQ+ MixPad 2.0.3 asks for the user's first and waits for each answer. OpenFOH sends both at once, the factory's first.
+const LISTS: [u8; 16] = [0xf7, 0x04, 0x04, 0x29, 0, 0, 0, 0, 0xf7, 0x04, 0x04, 0x25, 0, 0, 0, 0];
+/// Where an insert goes. One message has both ends, as SQ MixPad 1.6.1 sent it for an input: the output and 1A, and the socket and 01. Or a 1 for nowhere.
+/// `wide`: a stereo mix, whose right side goes to the next output. MixPad was seen doing that for the main mix only.
+fn patch(strip: u8, v: u8, wide: bool) -> Vec<Vec<u8>> {
+    let mut p = [0u8; 23];
+    p[..4].copy_from_slice(&[0x10, 0x10, 0x0d, strip]);
+    if v == 1 {
+        p[20] = 1;
+    } else {
+        (p[7], p[9], p[15], p[17]) = ((v - 2) / 16, TO_LOCAL, (v - 2) % 16, 1);
+        if wide && p[7] < 11 {
+            (p[11], p[13]) = (p[7] + 1, TO_LOCAL);
+        }
+    }
+    vec![frame(8, &p)]
+}
 /// A list of effects: 35 bytes each, first if the place is used, then the kind of library (8 is effects) and a byte we don't need, then 18 of name.
 /// The user's own list also has channel settings in it: those are left empty, so the effects keep their places.
 fn library(p: &[u8], own: bool) -> Vec<String> {
@@ -820,26 +851,13 @@ pub fn write(addr: &str, v: &Val) -> Vec<Vec<u8>> {
             let [low, high] = ((*i - 1) as u16).to_le_bytes();
             vec![vec![0xf7, 0x00, 0x04, 0x0f, *slot, 0x01, low, high]]
         }
-        // The factory's effects, and then the user's own library, as SQ+ MixPad 2.0.3 asks for them.
-        (Some(What::Ask), Val::Int(1)) => vec![vec![0xf7, 0x04, 0x04, 0x29, 0, 0, 0, 0], vec![0xf7, 0x04, 0x04, 0x25, 0, 0, 0, 0]],
+        (Some(What::Ask), Val::Int(1)) => LISTS.chunks(8).map(<[u8]>::to_vec).collect(),
+        // The Tube Stage model, as SQ MixPad 1.6.1 loads it from the library: entry 1. Taking it off again was never seen.
+        (Some(What::Model(strip)), Val::Int(1)) => vec![vec![0xf7, 0xff, 0x04, 0x0c, *strip, 1, 1, 0]],
         // As a project that uses a real SQ-6 sends it. Nobody else has, and the desk doesn't say if talk is on.
         (Some(What::Talk), Val::Int(v @ 1..=2)) => vec![vec![0xf7, 0x08, 0x0b, 0x10, 0, 0, (*v == 1).into(), 0]],
-        // One message has both ends, as SQ MixPad 1.6.1 sent it for an input: the output and 1A, and the socket and 01. Or a 1 for nowhere.
-        (Some(What::Patch(strip)), Val::Int(v @ 1..=193)) => {
-            let mut p = [0u8; 23];
-            p[..4].copy_from_slice(&[0x10, 0x10, 0x0d, *strip]);
-            match *v as u8 {
-                1 => p[20] = 1,
-                v => {
-                    (p[7], p[9], p[15], p[17]) = ((v - 2) / 16, TO_LOCAL, (v - 2) % 16, 1);
-                    // The main mix is stereo: its right side goes to the next output, as MixPad sent it. shortcut: other stereo mixes only get their left side, add them once the state's place for stereo mixes is known.
-                    if *strip == 104 && p[7] < 11 {
-                        (p[11], p[13]) = (p[7] + 1, TO_LOCAL);
-                    }
-                }
-            }
-            vec![frame(8, &p)]
-        }
+        // The main mix is always stereo. Whether a group or an aux is, only `change` can look up.
+        (Some(What::Patch(strip)), Val::Int(v @ 1..=193)) => patch(*strip, *v as u8, *strip == 104),
         (Some(What::Name(strip)), Val::Text(name)) => {
             // MixPad sends a name twice, as two different settings.
             let message = |number| {
@@ -925,9 +943,15 @@ impl super::Side for Side {
             if let (8, [_, 4, list @ (0x26 | 0x2a), ..]) = (kind, p) {
                 if *list == 0x2a { self.factory = Some(library(p, false)) } else { self.own = library(p, true) }
                 if let Some(factory) = &self.factory {
-                    let last = self.own.iter().rposition(|name| !name.is_empty()).map_or(0, |i| i + 1);
+                    // Without the factory's the user's own aren't shown: the page then has our own table, where every entry is the factory's.
+                    let last = if factory.is_empty() { 0 } else { self.own.iter().rposition(|name| !name.is_empty()).map_or(0, |i| i + 1) };
                     let names = [&factory[..], &self.own[..last]].concat().join("\n");
                     said.push(Said::Values(vec![(LIBRARY_AT.into(), Val::Text(names)), (FACTORY_AT.into(), Val::Int(factory.len() as i32))]));
+                }
+            } else if let (8, [_, 4, 0x1e | 0x1f, ..]) = (kind, p) {
+                // An entry of a library was deleted, stored or changed at the desk (read in SQ+ MixPad 2.0.3, which takes these from the desk). Only if the lists were asked for before, which needs the unproven controls.
+                if self.factory.is_some() {
+                    said.push(Said::Reply(LISTS.to_vec()));
                 }
             } else {
                 said.extend(message(kind, p, outputs_of(self.model.as_ref())));
@@ -1114,6 +1138,7 @@ fn state(p: &[u8], outputs: u8) -> Option<Vec<(String, Val)>> {
             What::Load(_) | What::Library => return None,
             What::Ask if there(EFFECTS.0 + 1) => Val::Int(0),
             What::Ask => return None,
+            What::Model(_) => Val::Int(0),
             What::Talk if there(83_077) => Val::Int(0),
             What::Talk => return None,
             What::Patch(strip) => match (record(strip)[40], record(strip)[42], record(strip)[28], record(strip)[30]) {
@@ -1290,7 +1315,7 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3 + 8 * 12 + 24 + 1 + 27 + 2, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3 + 8 * 12 + 24 + 1 + 27 + 2 + 48, 91, 80 * 2));
         // An automixer's place, as SQ MixPad 1.6.1 sent it: on, and 3 dB. The main mix's insert to outputs 1 and 2, back from socket 1.
         assert_eq!((write("/config/automix/place/02/on", &Val::Int(1)).concat(), write("/config/automix/place/02/level", &Val::Float(0.6)).concat()), (hex("F7 FF 16 10 01 00 01 00"), hex("F7 FF 16 11 01 00 00 83")));
         assert_eq!(write("/main/st/insert/patch", &Val::Int(2)).concat(), hex("7F 08 17 00 00 00 10 10 0D 68 00 00 00 00 00 1A 00 01 00 1A 00 00 00 01 00 00 00 00 00"));
@@ -1337,9 +1362,29 @@ mod tests {
         assert_eq!(desk.decode(&frame(8, &list)), listed("Empty Rack\nHall 480\n\nEighteen letters o\n\nMy Verb\n\nMy Echo", 4));
         assert_eq!(Side::default().decode(&frame(8, &list)), listed("Empty Rack\nHall 480\n\nEighteen letters o", 4));
         // So with 4 factory entries, entry 6 is the user's second: the other op, from 0. Without the desk's list every entry is the factory's.
-        let load = |i, factory: Option<i32>| super::change("/fx/2/load", &Val::Int(0), &Val::Int(i), &|a| factory.filter(|_| a == "/fx/library/factory").map(Val::Int)).concat();
+        let load = |i, factory: Option<i32>| super::change("/fx/2/load", &Val::Int(0), &Val::Int(i), &|a| match a {
+            "/fx/library/factory" => factory.map(Val::Int),
+            "/fx/library" => factory.map(|n| Val::Text(if n == 0 { String::new() } else { "Empty Rack\nHall 480\n\nEighteen letters o\n\nMy Verb\n\nMy Echo".into() })),
+            _ => None,
+        }).concat();
         assert_eq!((load(6, Some(4)), load(4, Some(4)), load(6, None)), (hex("F7 00 04 10 01 01 01 00"), hex("F7 00 04 0F 01 01 03 00"), hex("F7 00 04 0F 01 01 05 00")));
-        assert!(load(4 + 513, Some(4)).is_empty() && load(0, Some(4)).is_empty());
+        assert!(load(4 + 513, Some(4)).is_empty() && load(0, Some(4)).is_empty() && load(i32::MIN, Some(4)).is_empty());
+        // A place that the desk didn't name as an effect is never loaded: the user's first here is a channel setting, and the factory's third isn't used.
+        assert!(load(5, Some(4)).is_empty() && load(7, Some(4)).is_empty() && load(3, Some(4)).is_empty() && load(9, Some(4)).is_empty());
+        // An empty factory list is no list: the page shows our own table, and every entry of it is the factory's.
+        assert_eq!((load(23, Some(0)), Side::default().decode(&frame(8, &[4, 4, 0x2a, 0, 0, 0, 0]))), (hex("F7 00 04 0F 01 01 16 00"), listed("", 0)));
+        let mut empty = Side::default();
+        assert_eq!((empty.decode(&frame(8, &own)), empty.decode(&hex("F7 04 04 2A 00 00 00 00"))), (Some(vec![]), listed("", 0)));
+        // The desk says that a library entry was stored or deleted: the lists are asked for again, but only if they were asked for before.
+        let both = hex("F7 04 04 29 00 00 00 00 F7 04 04 25 00 00 00 00");
+        assert_eq!((desk.decode(&hex("F7 00 04 1F 00 01 03 00")), desk.decode(&frame(8, &[0, 4, 0x1e, 0, 1, 3, 0])), Side::default().decode(&hex("F7 00 04 1F 00 01 03 00"))), (Some(vec![Said::Reply(both.clone())]), Some(vec![Said::Reply(both)]), Some(vec![])));
+        // The Tube Stage model, as SQ MixPad 1.6.1 loads it onto an input: unproven, and it reads as nothing.
+        assert_eq!((write("/ch/05/preamp/tube/load", &Val::Int(1)).concat(), write("/ch/05/preamp/tube/load", &Val::Int(2)).len(), write("/ch/05/preamp/tube/load", &Val::Int(0)).len()), (hex("F7 FF 04 0C 04 01 01 00"), 0, 0));
+        assert!(unproven("/ch/05/preamp/tube/load") && !has("/bus/01/preamp/tube/load"));
+        // The insert of a stereo aux or group sends its right side to the next output, as the main mix does. A mono one, a matrix and the last output don't.
+        let goes_wide = |a: &str, v, stereo: i32| super::change(a, &Val::Int(1), &Val::Int(v), &|x| Some(Val::Int(stereo)).filter(|_| x.ends_with("/config/stereo"))).concat()[13..20].to_vec();
+        assert_eq!((goes_wide("/bus/01/insert/patch", 2 + 16 * 2 + 2, 1), goes_wide("/grp/02/insert/patch", 2, 1)), (hex("02 00 1A 00 03 00 1A"), hex("00 00 1A 00 01 00 1A")));
+        assert_eq!((goes_wide("/bus/01/insert/patch", 2 + 16 * 2 + 2, 0), goes_wide("/mtx/01/insert/patch", 2, 1), goes_wide("/bus/01/insert/patch", 2 + 16 * 11, 1), goes_wide("/main/st/insert/patch", 2, 0)), (hex("02 00 1A 00 00 00 00"), hex("00 00 1A 00 00 00 00"), hex("0B 00 1A 00 00 00 00"), hex("00 00 1A 00 01 00 1A")));
         // Talk, as it is sent to a real SQ-6: unproven, because the desk never says if it is on.
         assert_eq!((write("/config/talk/on", &Val::Int(1)), write("/config/talk/on", &Val::Int(2))), (vec![hex("F7 08 0B 10 00 00 01 00")], vec![hex("F7 08 0B 10 00 00 00 00")]));
         assert!(write("/config/talk/on", &Val::Int(0)).is_empty() && write("/config/talk/on", &Val::Int(3)).is_empty() && unproven("/config/talk/on") && !unproven("/config/talk/latch"));
