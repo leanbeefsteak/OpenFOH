@@ -1292,7 +1292,7 @@ mod tests {
         let asked = |w: &Wing, a: &str| osc::parse(&w.read(a).unwrap()).unwrap().addr;
         let index = |list: Vec<&'static str>, code: &str| Val::Int(list.iter().position(|c| *c == code).unwrap() as i32);
         let mut w = wing(&[("/fx/1/mdl", "HALL"), ("/ch/1/gate/mdl", "E88")]);
-        assert_eq!((asked(&w, "/fx/1/par/05"), asked(&w, "/ch/01/gate/par/01")), ("/fx/1/damp".into(), "/ch/1/gate/thr".into()));
+        assert_eq!((asked(&w, "/fx/1/par/05"), asked(&w, "/ch/01/gate/par/01")), ("/fx/1/mult".into(), "/ch/1/gate/thr".into()));
         assert_eq!((w.replaces("/fx/1/type"), w.replaces("/ch/01/gate/model"), w.replaces("/ch/01/eq/1/type")), (Some("/fx/1/par/".into()), Some("/ch/01/gate/par/".into()), None));
         assert_eq!(sent(&w, "/fx/1/type", index(models_for(1), "ROOM")), [msg("/fx/1/mdl", osc::text("ROOM"))]);
         assert_eq!(asked(&w, "/fx/1/par/05"), "/fx/1/mdl");
@@ -1379,10 +1379,10 @@ mod tests {
         let mut w = wing(&[("/fx/1/mdl", "HALL")]);
         assert_eq!(hear(&mut w, "/fx/1/pdel", vec![osc::text("50"), OscType::Float(0.0), OscType::Int(50)]), value("/fx/1/par/02", Val::Float(0.25)));
         assert_eq!(sent(&w, "/fx/1/par/02", Val::Float(0.5)), [msg("/fx/1/pdel", osc::text("100"))]);
-        assert_eq!(sent(&w, "/fx/1/type", Val::Int(0)), [msg("/fx/1/mdl", osc::text("NONE"))]);
-        assert!(sent(&w, "/fx/2/par/02", Val::Float(0.5)).is_empty());
         // Its limits are from the maker's app, where the document has a mistake or a gap.
         assert_eq!(sent(&w, "/fx/1/par/05", Val::Float(1.0)), [msg("/fx/1/mult", OscType::Float(2.0))]);
+        assert_eq!(sent(&w, "/fx/1/type", Val::Int(0)), [msg("/fx/1/mdl", osc::text("NONE"))]);
+        assert!(sent(&w, "/fx/2/par/02", Val::Float(0.5)).is_empty());
         for a in ["/fx/1/par/2", "/fx/01/par/02", "/fx/17/par/02", "/fx/1/par/42", "/fx/1/par/00", "/fx/1/mdl", "/fx/+1/par/02"] {
             assert!(!w.readable(a), "{a}");
         }

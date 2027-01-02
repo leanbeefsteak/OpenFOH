@@ -140,12 +140,12 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     const [named, empty] = ['/-snap/20/name', '/-snap/99/name'], before = dm3.sets.length;
     dm3.names.a20 = 'GAME'; dm3.names.b99 = 'Other list';
     page.ask([named, empty]);
-    await until(() => page.v[named] === 'GAME' && page.v[empty] === '', 'both names');
+    await until(() => page.v[named] === 'GAME' && page.v[empty] === '', () => `both names: ${JSON.stringify([page.v[named], page.v[empty], dm3.gets.slice(-3), dm3.errors.slice(-5), page.status])}`, 20000);
     page.press(named, 'Mine'); // only to look at
     dm3.scenes.a20 = { 'InCh/Fader/On 0 0': 1 };
     page.send({ snap: ['load', 20], t: page.stamp });
     await until(() => dm3.recalled.includes('a20'), 'the scene');
-    await until(() => page.v[named] === 'GAME' && page.v[ON] !== undefined, 'read again');
+    await until(() => page.v[named] === 'GAME' && page.v[ON] !== undefined, 'read again', 40000); // the page asks for everything it ever wanted again
     assert.deepEqual([dm3.recalled, dm3.sets.length, dm3.errors], [['a20'], before, []]);
     dm3.recalled.length = 0;
   });

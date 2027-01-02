@@ -174,13 +174,15 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
   });
   await t.test('playing the multitrack is only sent with the unproven switch, and one message plays and pauses', async () => {
     const mt = '/-stat/qudrive/mt/state', { length } = side.changes, { drive } = side, rec = (what) => [70, 70, 0x13, 0, what, 0, 0, 0];
-    const asks = (on) => { send({ unproven: on }); return until(() => page.status.unproven === on, `unproven ${on}`); }, set = (v) => send({ set: [[mt, v]], t: page.stamp });
+    const asks = async (on) => { send({ unproven: on }); await until(() => page.status.unproven === on, `unproven ${on}`); send({ get: [mt] }); await until(() => page.v[mt] !== undefined, 'the state again'); /* a status empties what this page knows */ }, set = (v) => { page.v[mt] = v; send({ set: [[mt, v]], t: page.stamp }); }; // as the page does: the server only says it when it is otherwise
+    drive.mt.length ||= 480000; // something on the stick to play
+    await sleep(500);
     set(2);
     await sleep(2500);
     assert.deepEqual([side.changes.slice(length), drive.mt.plays, page.v[mt]], [[], false, 0]);
     await asks(true);
     set(2);
-    await until(() => page.v[mt] === 2 && drive.mt.plays, 'playing', 8000);
+    await until(() => page.v[mt] === 2 && drive.mt.plays, () => `playing: ${JSON.stringify([page.v[mt], drive, side.changes.slice(length), page.v['/-stat/qudrive/note'], page.v['/-stat/qudrive/on'], page.status])}`, 8000);
     await sleep(3200); // not twice in a row: the second one would undo the first
     set(1);
     await until(() => page.v[mt] === 1 && !drive.mt.plays && drive.mt.place > 0, 'paused', 8000);

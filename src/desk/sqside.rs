@@ -1290,7 +1290,7 @@ mod tests {
         for bad in ["/ch/49/eq/on", "/grp/01/preamp/trim", "/bus/01/dyn/keysrc", "/dca/9/config/name", "/config/talk/phantom", "/-stat/talk/A", "/fx/9/type", "/fx/1/par/01", "/fx/1/par/ADT/07", "/-snap/301/name", "/headamp/000/gain", "/headamp/033/phantom", "/headamp/038/gain", "/headamp/167/phantom", "/ch/01/geq/1k", "/main/st/grp/dca", "/ch/01/dyn/type", "/grp/01/gate/on", "/mtx/07/config/name", "/fxrtn/01/dyn/on", "/grp/01/config/source", "/ch/01/mix/fader"] {
             assert!(!has(bad) && write(bad, &Val::Int(1)).is_empty(), "{bad}");
         }
-        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3 + 8 * 12 + 24 + 1 + 27, 91, 80 * 2));
+        assert_eq!((ALL.len(), NAMES.len(), GROUPS.len()), (48 * 50 + 8 * 18 + 31 * 62 + 24 * 2 + 4 + 160 * 3 + 56 * 16 + 91 + 91 + 48 + 12 * 3 + 31 * 2 + 56 + 8 * (2 + 2 + 24 + 13 + 6 + 238) + 15 + 7 + 300 + 20 + 328 + 8 + 2 + 6 + 48 + 48 + 144 + 12 + 2 + 8 + 79 * 18 + 48 * 3 + 31 + 3 + 8 * 12 + 24 + 1 + 27 + 2, 91, 80 * 2));
         // An automixer's place, as SQ MixPad 1.6.1 sent it: on, and 3 dB. The main mix's insert to outputs 1 and 2, back from socket 1.
         assert_eq!((write("/config/automix/place/02/on", &Val::Int(1)).concat(), write("/config/automix/place/02/level", &Val::Float(0.6)).concat()), (hex("F7 FF 16 10 01 00 01 00"), hex("F7 FF 16 11 01 00 00 83")));
         assert_eq!(write("/main/st/insert/patch", &Val::Int(2)).concat(), hex("7F 08 17 00 00 00 10 10 0D 68 00 00 00 00 00 1A 00 01 00 1A 00 00 00 01 00 00 00 00 00"));
