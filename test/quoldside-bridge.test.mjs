@@ -181,10 +181,19 @@ test('an older Qu’s second connection', { timeout: 120000 }, async (t) => {
     await sleep(2500);
     assert.deepEqual([side.changes.slice(length), drive.mt.plays, page.v[mt]], [[], false, 0]);
     await asks(true);
+    // Not while the stereo recorder is armed.
+    drive.st.armed = true;
+    await sleep(600);
+    set(2);
+    await until(() => page.v[mt] === 0, 'not played', 6000);
+    assert.deepEqual([side.changes.slice(length), drive.mt.plays], [[], false]);
+    drive.st.armed = false;
+    await sleep(600);
     set(2);
     await until(() => page.v[mt] === 2 && drive.mt.plays, () => `playing: ${JSON.stringify([page.v[mt], drive, side.changes.slice(length), page.v['/-stat/qudrive/note'], page.v['/-stat/qudrive/on'], page.status])}`, 8000);
-    await sleep(3200); // not twice in a row: the second one would undo the first
-    set(1);
+    set(1); // allowed as soon as the counters showed that it plays
+    await sleep(1000);
+    set(1); // not twice in a row: the second one would undo the first
     await until(() => page.v[mt] === 1 && !drive.mt.plays && drive.mt.place > 0, 'paused', 8000);
     set(0);
     await until(() => page.v[mt] === 0 && drive.mt.place === 0, 'stopped', 8000);

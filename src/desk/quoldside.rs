@@ -1,4 +1,4 @@
-//! The second connection of an older Allen & Heath Qu, on TCP port 51326, the one that Qu-Pad uses. Only what MIDI can't do goes there: which inputs are linked and the names of the scenes are read, and the ducker of an input and the preset of an effect unit are read and set. Nothing else is ever sent.
+//! The second connection of an older Allen & Heath Qu, on TCP port 51326, the one that Qu-Pad uses. Only what MIDI can't do goes there: the links between inputs, the ducker of an input, and the preset and settings of an effect unit are read and set, scenes are listed, stored, named and cleared, and the USB recorder is followed, started and stopped. Nothing else is ever sent.
 //! Allen & Heath publishes nothing about it. The facts were measured on a Qu-SB by frnno967/qu-sb-remote: see docs/desks/quold.md, "Qu-Pad's connection". The pretend desk is test/fake-quoldside.mjs.
 
 use super::{
@@ -25,10 +25,10 @@ pub static PLAN: SidePlan = SidePlan {
     direct: Some(edit),
     named_first: true,
     full: SILENT,
-    strange: "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its model or firmware. So linked inputs, the ducker, effect presets and the names of scenes aren’t there. Everything else works.",
+    strange: "This desk keeps its settings in an order that OpenFOH doesn’t know, probably because of its model or firmware. So linked inputs, the ducker, the effects’ presets and settings, the names of scenes and storing them, and the USB recorder aren’t there. Everything else works.",
     silent: SILENT,
 };
-const SILENT: &str = "The desk’s second connection (port 51326) doesn’t answer, so linked inputs, the ducker, effect presets and the names of scenes aren’t there. Everything else works.";
+const SILENT: &str = "The desk’s second connection (port 51326) doesn’t answer, so linked inputs, the ducker, the effects’ presets and settings, the names of scenes and storing them, and the USB recorder aren’t there. Everything else works.";
 
 /// The only size that was seen. With another one the places may be others too.
 const STATE: usize = 25_888;
@@ -187,9 +187,9 @@ struct Drive {
     /// When each recorder's counter last went up.
     moved: [Option<Instant>; 2],
     doing: Option<(usize, Phase, Instant)>,
-    /// When the multitrack's player last went forward, and when we last told it to play or pause.
+    /// When the multitrack's player last went forward, and when we last told it to play or pause, with what it did at that moment.
     played: Option<Instant>,
-    toggled: Option<Instant>,
+    toggled: Option<(Instant, bool)>,
     note: &'static str,
 }
 impl Drive {
@@ -199,9 +199,13 @@ impl Drive {
     fn records(&self, k: usize) -> bool {
         self.moved[k].is_some_and(|t| t.elapsed() < RECORDERS[k].2)
     }
-    /// The multitrack plays: its player moved in the last 2 seconds.
+    /// The multitrack plays: its player moved in the last 4 seconds. Longer than `on`, so that counters that stop coming never make a playing one look paused.
     fn plays(&self) -> bool {
-        self.played.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        self.played.is_some_and(|t| t.elapsed() < Duration::from_secs(4))
+    }
+    /// After Play or Pause: until the counters show that the player followed, or 7 seconds. A slow stick kept a counter still for 5.8.
+    fn waits(&self) -> bool {
+        self.toggled.is_some_and(|(t, played)| t.elapsed() < Duration::from_secs(7) && self.plays() == played)
     }
     fn command(k: usize, what: u8) -> Vec<u8> {
         vec![0xf7, 0x46, 0x46, RECORDERS[k].1, 0, what, 0, 0, 0]
@@ -244,13 +248,14 @@ impl Drive {
                 Some(Self::command(k, ARM))
             }
             // Unproven: playing the multitrack's open recording. One message both plays and pauses, so it only goes out when the counters say which of the two it will do,
-            // and not again before they can have followed. Never while something records, and only with something to play.
+            // and not again before they have followed. Never while something records or the stereo recorder is armed, and only with something to play.
+            // A multitrack that someone else armed can't be told from one that isn't: there this message starts a recording.
             (1, PAUSED | PLAYING)
-                if self.on() && self.doing.is_none() && !self.records(0) && !self.records(1) && self.now.stereo_place == 0 && self.now.multi_length != 0
-                    && self.plays() == (i32::from(to) == PAUSED) && !self.toggled.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) =>
+                if self.on() && self.doing.is_none() && !self.records(0) && !self.records(1) && self.now.stereo_place == 0 && self.now.stereo_rate == 0 && self.now.multi_length != 0
+                    && self.plays() == (i32::from(to) == PAUSED) && !self.waits() =>
             {
                 self.note = "";
-                self.toggled = Some(Instant::now());
+                self.toggled = Some((Instant::now(), self.plays()));
                 Some(Self::command(1, START))
             }
             // Also a multitrack that plays or is paused, whoever started it.
@@ -606,16 +611,21 @@ mod tests {
         assert_eq!(d.order(1, 2), None);
         d.count(&packet(0, 0, 0));
         assert_eq!(d.order(1, 2), None);
+        // Not while the stereo recorder is armed: its sample rate shows.
+        let mut armed = packet(96_000, 0, 0);
+        armed[4 + 61] = 1;
+        d.count(&armed);
+        assert_eq!(d.order(1, 2), None);
         d.count(&packet(96_000, 0, 0));
         assert_eq!([d.order(1, 1), d.order(0, 2), d.order(1, 0)], [None, None, None]);
         assert_eq!((d.order(1, 2), of(&d)), (Some(play.clone()), Some(Val::Int(0))));
         // Not a second time at once: that would pause it.
         assert_eq!(d.order(1, 2), None);
         d.count(&packet(96_000, 9600, 0));
-        assert_eq!((of(&d), d.order(1, 2), d.order(1, 1), d.order(1, 3)), (Some(Val::Int(2)), None, None, None));
-        // Later it can be paused, with the same message. A player that stands somewhere is paused, and can play on or be stopped.
-        d.toggled = None;
-        assert_eq!(d.order(1, 1), Some(play.clone()));
+        assert_eq!((of(&d), d.order(1, 2), d.order(1, 3)), (Some(Val::Int(2)), None, None));
+        // Once the counters show that it plays it can be paused, with the same message. Not twice: it still counts as playing, and the second one would play on.
+        assert_eq!([d.order(1, 1), d.order(1, 1), d.order(1, 2)], [Some(play.clone()), None, None]);
+        // A player that stands somewhere is paused, and can play on or be stopped.
         (d.toggled, d.played) = (None, None);
         assert_eq!((of(&d), d.order(1, 1), d.order(1, 3), d.order(1, 2)), (Some(Val::Int(1)), None, None, Some(play)));
         assert_eq!((d.order(1, 0), of(&d)), (Some(vec![0xf7, 0x46, 0x46, 0x13, 0, 2, 0, 0, 0]), Some(Val::Int(5))));
