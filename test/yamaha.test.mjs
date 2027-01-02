@@ -23,7 +23,7 @@ for (const [model, layers] of [['DM3', 4], ['DM5', 7], ['DM5 Compact', 6], ['DM7
     // Only the DM7 has a cue B, and its switches come after all of cue A.
     assert.deepEqual([S.SOLOS, S.CUEB], model.startsWith('DM7') ? [2 * S.ALL.length, S.ALL.length] : [S.ALL.length, 0]);
     assert.deepEqual([S.start(S.muteNameAt(1)), count(desk, 'MuteGrpCtrl/Label/Name')], ['', S.MUTES]);
-    for (const [s, kind] of [[S.CH[0], 'InCh'], [S.BUS[0], 'Mix'], [S.MTX[0], 'Mtrx'], [S.MAIN, 'St']]) assert.equal(S.extrasFor(s).length, +!!count(desk, `${kind}/Out/Balance`), kind);
+    for (const [s, kind] of [[S.CH[0], 'InCh'], [S.BUS[0], 'Mix'], [S.MTX[0], 'Mtrx'], [S.MAIN, 'St']]) assert.equal(S.extrasFor(s).length, +!!count(desk, `${kind}/Out/Balance`) + +!!count(desk, `${kind}/PEQ/Type`), kind); // and what kind of EQ it has, only to look at
     for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo)]) assert.equal(new Set(list).size, list.length);
     assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
     assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL)); // every strip can be reached
@@ -79,6 +79,7 @@ for (const [model, layers] of [['CL1', 7], ['CL3', 8], ['CL5', 8], ['QL1', 7], [
     assert.ok(S.ALL.every((s) => !S.eqBands(s) && !S.filterFor(s).length && !S.gateFor(s).length && !S.compFor(s).length && !S.mainsOf(s) && !S.hasPhantom(S.ampOf(s, []))) && !S.ROUTING.length && !S.RACKS);
     assert.deepEqual(S.ALL.filter((s) => S.ampOf(s, []) >= 0).map((s) => S.ampPath(S.ampOf(s, []))), tf ? [] : [...S.CH, ...S.AUX].map((s) => `${s.base}/preamp`));
     assert.deepEqual([S.MONITOR.length > 0, S.SOLO.length > 0], [!tf, !tf]);
+    assert.equal(S.SOLO.filter(([a]) => a === '/config/cue/1/release').length, n('Cue/FaderCueRelease')); // a switch of the CL and QL
     // Meters: every strip on the Meters page has one, and each its own place.
     const banks = { 1: 'InCh', 2: 'StInCh', 3: 'FxRtnCh', 4: 'Mix', 5: 'Mtrx', 6: 'St', 7: 'Mono' }, metered = S.ALL.filter((s) => S.meterOf(s)), used = metered.flatMap((s) => { const [set, ...at] = S.meterOf(s); return at.map((i) => `${set} ${i}`); });
     assert.deepEqual(new Set(S.LEVELS.flatMap(([, l]) => l)), new Set(metered));
@@ -115,11 +116,17 @@ test('the DM3 has an EQ on mixes and matrices only, without bypass or types', ()
   for (const s of [S.BUS[5], S.MTX[1]]) {
     assert.deepEqual(S.COPYABLE(s).EQ.map(([a]) => a), ['eq/on', ...[1, 2, 3, 4].flatMap((i) => ['f', 'q', 'g'].map((p) => `eq/${i}/${p}`))]);
     assert.equal(new Set([1, 2, 3, 4].map((i) => S.start(`${s.base}/eq/${i}/f`))).size, 4);
-    assert.deepEqual([S.filterFor(s), S.eqShape(undefined, 1)], [[], 2]);
+    // A low cut and a high cut that can only be switched: nobody gives their frequencies.
+    assert.deepEqual([S.filterFor(s).map(([a]) => a), S.filterFor(s).some(([a]) => S.unproven(`${s.base}/${a}`)), S.eqShape(undefined, 1)], [['preamp/hpon', 'preamp/lpon'], false, 2]);
+    const [title, [[at, , spec]]] = S.extrasFor(s).at(-1);
+    assert.deepEqual([title, at, spec.names, S.fixedAt(`${s.base}/${at}`), S.unproven(`${s.base}/${at}`)], ['EQ type', 'eq/model', ['Bold', 'Classic', 'Legacy'], true, false]);
   }
   // On its inputs it is unproven: the page only shows it once the user asked for such controls.
   assert.ok(S.ALL.every((s) => !!S.eqBands(s) === ['ch', 'bus', 'mtx'].includes(s.type) && !!S.doubtOf(s) === (s.type === 'ch') && S.unproven(`${s.base}/eq/1/g`) === (s.type === 'ch')));
-  assert.deepEqual([S.filterFor(S.CH[0]).map(([a]) => a), S.unproven('/ch/01/preamp/hpf'), S.unproven('/ch/01/mix/fader'), S.unproven('/headamp/01/gain')], [['preamp/hpon', 'preamp/hpf'], true, false, false]);
+  assert.deepEqual([S.filterFor(S.CH[0]).map(([a]) => a), S.unproven('/ch/01/preamp/hpf'), S.unproven('/ch/01/mix/fader'), S.unproven('/headamp/01/gain')], [['preamp/hpon', 'preamp/hpf', 'preamp/lpon'], true, false, false]);
+  // There each band has a bypass too, beside the EQ's switch.
+  assert.deepEqual([S.eqMoreFor(S.CH[0]).map(([a]) => a), S.eqMoreFor(S.BUS[0]), S.unproven('/ch/01/eq/4/bypass'), S.unproven('/ch/01/preamp/lpon'), S.unproven('/ch/01/eq/model'), S.fixedAt('/ch/01/eq/model')],
+    [[1, 2, 3, 4].map((i) => `eq/${i}/bypass`), [], true, true, true, true]);
   // There the outer bands can be shelves, as on the desk itself.
   assert.deepEqual([1, 2, 3, 4].map((i) => S.eqTypes(S.CH[0], i)?.names[1]), ['Low shelf', undefined, undefined, 'High shelf']);
   assert.ok(S.COPYABLE(S.CH[0]).EQ.some(([a]) => a === 'eq/4/type') && S.unproven('/ch/16/eq/4/type') && !S.eqTypes(S.BUS[0], 1));
@@ -164,6 +171,7 @@ test('the page of a DM3 mix has the EQ and the balance, and nothing for what the
     page.go({ page: 'Mix', strip: s, stage: 'Config' });
     page.draw();
     assert.ok(page.subs.has(`${s.base}/mix/balance`), s.id);
+    assert.deepEqual(['preamp/hpon', 'preamp/lpon', 'eq/model', 'preamp/hpf'].map((a) => page.subs.has(`${s.base}/${a}`)), s === S.MAIN ? [false, false, false, false] : [true, true, true, false], s.id);
     assert.match(page.text(), /Balance/);
   }
 });

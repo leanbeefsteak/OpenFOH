@@ -52,7 +52,10 @@ function tablesFor(model) {
   const hasAmp = (s) => (big && s.type === 'ch') || (clql && ['ch', 'auxin'].includes(s.type));
   const processed = (s) => big && ['ch', 'bus', 'mtx'].includes(s.type), eqBands = (s) => (processed(s) ? (s.type === 'ch' ? 4 : 8) : dm3 && ['ch', 'bus', 'mtx'].includes(s.type) ? 4 : 0);
   // The low cut and EQ of a DM3's inputs are only read in its firmware 3.10 and its editor: a real DM3 doesn't list them for other programs. Which band is which, and the scales, are guesses.
-  const guessed = (s) => dm3 && s.type === 'ch', GUESSED = [FILTERS[0], ['preamp/hpf', 'Frequency', { ...log(20, 600, 'Hz'), step: 0.02 }]];
+  // Nobody gives the frequency of the high cut, on inputs or on mixes and matrices, so that is a switch only. A real DM3 lists the two switches of its mixes and matrices.
+  const guessed = (s) => dm3 && s.type === 'ch', GUESSED = [FILTERS[0], ['preamp/hpf', 'Frequency', { ...log(20, 600, 'Hz'), step: 0.02 }], FILTERS[3]], SWITCHES = [FILTERS[0], FILTERS[3]];
+  // What kind of EQ a strip has, in the desk's own words. Only to look at.
+  const eqKind = (s) => (eqBands(s) ? [['EQ type', [['eq/model', 'Type', pick(dm3 ? ['Bold', 'Classic', 'Legacy'] : ['Precise', 'Aggressive', 'Smooth', 'Legacy'])]]]] : []);
   const EQ = { f: log(20, 20000, 'Hz'), g: lin(-18, 18, 'dB'), q: log(0.1, 16) }, LOW = pick('Bell', 'Low shelf'), HIGH = pick('Bell', 'High shelf');
 
   /** A mix also has a pan, on its way to the main mix. */
@@ -82,8 +85,8 @@ function tablesFor(model) {
       const set = (clql ? { bus: 4, mtx: 5 } : { ch: 1, auxin: 2, fxrtn: 3, bus: 4, mtx: 5, main: 6, mono: 7 })[s.type], i = s.base.split('/')[2] - 1;
       return set && ([1, 4, 5, 7].includes(set) ? [set, i] : [set, i * 2, i * 2 + 1]); // stereo strips have two
     },
-    unproven: (a) => (clql && a.endsWith('/pre')) || (dm3 && /^\/ch\/\d+\/(eq|preamp\/hp)/.test(a)) || (big && a.endsWith('/preamp/ab')),
-    fixedAt: (a) => /\/dyn\d\/type$/.test(a),
+    unproven: (a) => (clql && a.endsWith('/pre')) || (dm3 && /^\/ch\/\d+\/(eq|preamp)\//.test(a)) || (big && a.endsWith('/preamp/ab')),
+    fixedAt: (a) => /\/dyn\d\/type$|\/eq\/model$/.test(a),
     doubtOf: (s) => (guessed(s) ? 'The low cut and EQ of a DM3’s inputs are unproven: nobody has seen them work on a real desk. A dial may do nothing, move another band than it says, or set another value. Check on the desk.' : undefined),
     hasName: (s) => s.type !== 'fxsend', hasColour: (s) => s.type !== 'fxsend', COLOURNAMES: ['Off', 'Red', 'Green', 'Yellow', 'Blue', 'Purple', 'Cyan', ...(big ? ['White'] : [])],
     linkedAt: (s) => (!tf && (s.type === 'ch' || (clql && s.type === 'auxin')) ? `${s.base}/link` : undefined), hasPan: (s) => s.type === 'ch' || (s.type === 'bus' && !tf),
@@ -96,8 +99,10 @@ function tablesFor(model) {
     // The DM3 numbers its preamps by socket and doesn't say which channel plays which socket. So they are on a page of their own.
     ROUTING: dm3 ? [{ title: 'Mic preamps', unit: 'Input', per: 2, note: 'These are the desk’s own input sockets, whichever channel plays them.', rows: range(16, (i) => [
       [`/headamp/${nn(i)}/gain`, 'Mic gain', { ...lin(0, 64, 'dB'), step: 1 / 64 }], [`/headamp/${nn(i)}/phantom`, '48 V phantom', toggle(), { danger: true, confirmOn: `Turn on 48 V phantom power for input socket ${i}? Mute its channel first to avoid a loud pop.` }]]).flat() }] : [],
-    filterFor: (s) => (processed(s) ? FILTERS : guessed(s) ? GUESSED : []),
-    extrasFor: (s) => [...(hasBalance(s) ? [['Balance', [['mix/balance', 'Balance', pan]]]] : []), ...dynaOf(s)],
+    filterFor: (s) => (processed(s) ? FILTERS : guessed(s) ? GUESSED : dm3 && eqBands(s) ? SWITCHES : []),
+    extrasFor: (s) => [...(hasBalance(s) ? [['Balance', [['mix/balance', 'Balance', pan]]]] : []), ...eqKind(s), ...dynaOf(s)],
+    // A bypass per band, beside the EQ's switch: unproven, as the whole EQ of a DM3's inputs.
+    eqMoreFor: (s) => (guessed(s) ? range(4, (i) => [`eq/${i}/bypass`, `Band ${i}`, toggle('Bypassed', 'In use')]) : []),
     // Only the first and last band can be something else than a bell. The DM3's mixes have types too, but nobody has written down their words, so their bands are all drawn as bells.
     EQ, EQBYPASS: big, eqBands, eqTypes: (s, i) => (dm3 && !guessed(s) ? undefined : i === 1 ? LOW : i === eqBands(s) ? HIGH : undefined), eqShape: (type, i) => (type ? (i === 1 ? 1 : 4) : 2),
 
@@ -106,7 +111,7 @@ function tablesFor(model) {
       const at = `${s.base}/${{ bus: 'mix', mtx: 'mtx', fxsend: 'fx', mono: 'mono' }[t.type]}/${t.base.split('/')[2]}`;
       // Which of 0 and 1 is pre is worked out from the lists for the DM3 and TF, and on the DM5 and DM7 from the name in the DM Editor's list. None of it was seen on a desk. The TF has no such switch to Mono and the matrices.
       const taps = dm3 || big || (tf && ['bus', 'fxsend'].includes(t.type));
-      // On the CL and QL the switch is only read in the firmware, from a CL5’s. So it asks, and only shows with the unproven controls.
+      // On the CL and QL the address has two sources: the desk’s own list and the firmware. Which of 0 and 1 is before the fader has one, a CL5’s firmware. So it asks, and only shows with the unproven controls.
       const doubt = (to) => `Unproven: set this send ${to} the fader? Nobody has seen this work on a CL or QL. It may do nothing. Check on the desk.`;
       const guess = clql && ['bus', 'mtx'].includes(t.type) && [`${at}/pre`, `${t.short} tap, unproven`, toggle('Before?', 'After?'), { confirmOn: doubt('before'), confirmOff: doubt('after') }];
       return { level: `${at}/level`, on: `${at}/on`, tap: guess || (taps ? [`${at}/pre`, `${t.short} tap`, toggle('Before fader', 'After fader')] : null), pan: single(s) && (t.type === 'bus' || (t.type === 'mtx' && !tf)) ? [`${at}/pan`, t.short] : null };
@@ -116,7 +121,7 @@ function tablesFor(model) {
     groupsOf: (s) => ({ mute: 0, dca: (big && ['ch', 'bus', 'mtx', 'main'].includes(s.type)) || (clql && s.type !== 'dca') ? dcas : 0 }),
 
     MONITOR: range(monitors, (i) => monitor(i, monitors > 1 ? `Monitor ${i}` : 'Monitor')).flat(),
-    SOLO: dm3 ? [] : range(monitors, (i) => { const cue = monitors > 1 ? `Cue ${'AB'[i - 1]}` : 'Cue'; return [[`/config/cue/${i}/on`, `${cue} out`, toggle()], [`/config/cue/${i}/level`, `${cue} level`, level]]; }).flat(),
+    SOLO: dm3 ? [] : range(monitors, (i) => { const cue = monitors > 1 ? `Cue ${'AB'[i - 1]}` : 'Cue'; return [[`/config/cue/${i}/on`, `${cue} out`, toggle()], [`/config/cue/${i}/level`, `${cue} level`, level], ...(clql ? [[`/config/cue/${i}/release`, 'Fader cue release', toggle()]] : [])]; }).flat(),
 
     start(a) {
       if (a.startsWith('/config/mutename/') || a.endsWith('/config/patch')) return '';

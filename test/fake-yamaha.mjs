@@ -249,8 +249,11 @@ export function parameters(model, unit = 1) {
     put('Monitor/St/SourceCh/St', 2, 1, SWITCH, 1);
     put('InCh/HPF/On', 16, 1, SWITCH, 0); put('InCh/HPF/Freq', 16, 1, [200, 6000], 800); // a real DM3 doesn't list these or its inputs' EQ: they are only read in its firmware
     put('InCh/PEQ/LowShelving/On', 16, 1, SWITCH, 1); put('InCh/PEQ/HighShelving/On', 16, 1, SWITCH, 1); // the same: the outer bands of an input start as shelves
+    put('InCh/LPF/On', 16, 1, SWITCH, 0); put('InCh/PEQ/Band/Bypass', 16, 4, SWITCH, 0); // the same
+    for (const [kind, n] of [['Mix', mixes], ['Mtrx', matrices]]) { put(`${kind}/HPF/On`, n, 1, SWITCH, 0); put(`${kind}/LPF/On`, n, 1, SWITCH, 0); } // a real DM3 lists these, without a frequency
     for (const [kind, n] of [['InCh', 16], ['Mix', mixes], ['Mtrx', matrices]]) {
       put(`${kind}/PEQ/On`, n, 1, SWITCH, 1);
+      for (let x = 0; x < n; x++) all[`MIXER:Current/${kind}/PEQ/Type ${x} 0`] = { v: 'BOLD', words: ['BOLD', 'CLASSIC', 'LEGACY'] }; // the words are reported from the firmware
       put(`${kind}/PEQ/Band/Freq`, n, 4, [200, 200000], 1250); put(`${kind}/PEQ/Band/Gain`, n, 4, [-1800, 1800], 0); put(`${kind}/PEQ/Band/Q`, n, 4, [100, 16000], 700);
       // The only word anyone has written down. The DM3's firmware has no such address for an input: its bands have no type of their own.
       if (kind !== 'InCh') for (let x = 0; x < n; x++) for (let y = 0; y < 4; y++) all[`MIXER:Current/${kind}/PEQ/Band/Type ${x} ${y}`] = { v: 'Bell', words: ['Bell'] };
@@ -269,6 +272,7 @@ export function parameters(model, unit = 1) {
     put(`${kind}/DCA/Assign`, n, five ? 12 : 24, SWITCH, 0);
     put(`${kind}/HPF/On`, n, 1, SWITCH, 0); put(`${kind}/HPF/Freq`, n, 1, [200, 20000], 800); put(`${kind}/HPF/Slope`, n, 1, [6, 24], 12);
     put(`${kind}/LPF/On`, n, 1, SWITCH, 0); put(`${kind}/LPF/Freq`, n, 1, [200, 200000], 160000); put(`${kind}/LPF/Slope`, n, 1, [6, 12], 12);
+    for (let x = 0; x < n; x++) all[`MIXER:Current/${kind}/PEQ/Type ${x} 0`] = { v: 'PRECISE', words: ['PRECISE', 'AGGRESSIVE', 'SMOOTH', 'LEGACY'] };
     put(`${kind}/PEQ/On`, n, 1, SWITCH, 1); put(`${kind}/PEQ/LowShelving/On`, n, 1, SWITCH, 0); put(`${kind}/PEQ/HighShelving/On`, n, 1, SWITCH, 0);
     put(`${kind}/PEQ/Band/Bypass`, n, bands, SWITCH, 0); put(`${kind}/PEQ/Band/Freq`, n, bands, [200, 200000], 10000);
     put(`${kind}/PEQ/Band/Gain`, n, bands, [-1800, 1800], 0); put(`${kind}/PEQ/Band/Q`, n, bands, [100, 16000], 1400);
@@ -294,7 +298,7 @@ export function fakeYamaha({ model = 'DM3', says = model, lacks = /^$/, name = '
     return out.filter((k) => k !== key && k in desk);
   };
   const me = {
-    desk, clients, scenes: {}, names: {}, recalled: [], sets: [], gets: [], errors: [], clamped: [], connections: 0, silent: false, tellPartners: true, tellSender,
+    desk, clients, scenes: {}, names: {}, unstored: false, recalled: [], sets: [], gets: [], errors: [], clamped: [], connections: 0, silent: false, tellPartners: true, tellSender,
     get: (key) => desk[`MIXER:Current/${key}`]?.v,
     tell(line, not) { for (const c of clients) if (c !== not || me.tellSender) c.say(`NOTIFY ${line}\n`); },
     /** Someone at the desk changes something. */
@@ -322,6 +326,7 @@ export function fakeYamaha({ model = 'DM3', says = model, lacks = /^$/, name = '
     }
     // A DM3 tells the name of a scene, as one owner wrote it down. `names` is by list and number: { a20: 'GAME' }.
     const info = /^DM3/.test(model) && line.match(/^ssinfo_ex scene_([ab]) (\d{1,2})$/);
+    if (info && me.unstored && !me.names[info[1] + info[2]]) return wrong('WrongFormat'); // what a scene that was never stored answers isn't known: a test can choose this
     if (info) return c.say(`OK ${line} "${info[1].toUpperCase()}${info[2].padStart(2, '0')}" "${me.names[info[1] + info[2]] ?? ''}" "" user\n`);
     const recall = line.match(clql ? /^ssrecall_ex MIXER:Lib\/(Scene) (\d+)$/ : whole ? /^ssrecall_ex scene_([ab]) (\d+)$/ : /^ssrecallt_ex scene_([ab]) "(\d+\.\d\d)"$/);
     if (recall) { // as with a recall at the desk, nobody is told what it changed
