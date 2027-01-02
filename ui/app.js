@@ -881,9 +881,9 @@ const eqY = (s) => () => {
 };
 /** The mixer's spectrum analyser behind the EQ curve. The whole desk shares it, so it only moves here when someone asks for it. */
 function spectrum(s) {
-  const area = svgPath(), svg = document.createElementNS(NS, 'svg'), note = h('p', { class: 'whose', role: 'status' }), want = S.rtaAt(s, view.rta === 'After EQ');
-  const known = () => want.every(([a]) => vals.has(a)), only = want[0][1] === undefined; // some desks can only be asked what they listen to
-  const mine = () => only || want.every(([a, v]) => vals.get(a) === v);
+  const area = svgPath(), svg = document.createElementNS(NS, 'svg'), note = h('p', { class: 'whose', role: 'status' }), want = S.rtaAt(s, view.rta === 'After EQ').map(([a, v]) => (proven(a) ? [a, v] : [a]));
+  const known = () => want.every(([a]) => vals.has(a)), only = want.every(([, v]) => v === undefined); // some desks can only be asked what they listen to, or only in part
+  const mine = () => want.every(([a, v]) => v === undefined || vals.get(a) === v);
   svg.setAttribute('viewBox', '0 0 100 80'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'spectrum');
   svg.append(area);
   let asked = false, last = [];
@@ -897,8 +897,8 @@ function spectrum(s) {
   for (const [at] of want) bind(at, () => {
     if (!known()) return;
     // Asked once per page. Answering every change would make two phones fight over it.
-    if (!asked) { asked = true; if (!mine()) { for (const [a, v] of want) set(a, v); return; } }
-    note.textContent = only ? `The desk’s analyser listens to ${S.rtaName(...want.map(([a]) => vals.get(a)))}, whichever strip is open here. Choose another at the desk.` : mine() ? '' : `The analyser now shows ${S.rtaName(vals.get(want[0][0]))}. Tap “${view.rta}” to bring it back.`;
+    if (!asked) { asked = true; if (!mine()) { for (const [a, v] of want) if (v !== undefined) set(a, v); return; } }
+    note.textContent = only ? `The desk’s analyser listens to ${S.rtaName(...want.map(([a]) => vals.get(a)))}, whichever strip is open here. Choose another at the desk.` : mine() ? '' : `The analyser now shows ${S.rtaName(...want.map(([a]) => vals.get(a)))}. Tap “${view.rta}” to bring it back.`;
     if (!mine()) clear();
   });
   return [svg, note];

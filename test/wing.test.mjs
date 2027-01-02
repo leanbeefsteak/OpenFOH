@@ -72,7 +72,9 @@ test('the EQ is drawn with the filters the desk has', () => {
 test('the page doesn’t claim to know what the analyser listens to beyond channel 40', () => {
   S.use('wing', 'WING');
   assert.deepEqual([S.rtaName(40, 4), S.rtaName(49, 0), S.rtaName(77, 3), S.rtaName(0)].map((n) => n.replace(S.CH[39].short, 'Ch 40').replace(S.BUS[0].short, 'Bus 1')), ['Ch 40 (POSTEQ)', 'strip 49, probably Bus 1 (IN)', 'another source (PREEQ)', 'another source (?)']);
-  assert.ok(S.rtaAt(S.CH[0]).every(([, v]) => v === undefined));
+  // Pointing it is unproven, in the order the notes guess, and the place in the strip is never set.
+  assert.deepEqual([S.rtaAt(S.CH[0]), S.rtaAt(S.BUS[0])[0], S.rtaAt(S.MTX[7])[0]], [[['/-stat/rta/source', 1], ['/-stat/rta/pos']], ['/-stat/rta/source', 49], ['/-stat/rta/source', 76]]);
+  assert.ok(S.unproven('/-stat/rta/source') && !S.unproven('/-stat/rta/pos') && !S.unproven('/ch/01/mix/fader'));
 });
 
 test('one arrow key press moves every control', () => {

@@ -25,12 +25,29 @@ test('the spectrum is what the desk’s analyser listens to, and the page says s
   assert.ok(!page.socket().sent.some((m) => `${typeof m === 'string' ? m : JSON.stringify(m)}`.includes('"set"')));
 });
 
+test('with the unproven controls on, the analyser is pointed at the open strip once, and the place in it is left alone', async () => {
+  page.goOffline(''); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model: 'WING', family: 'wing', found: [], unproven: true } });
+  page.socket().sent.length = 0;
+  eq('On');
+  page.tell({ v: { [SRC]: 7, [TAP]: 4 } });
+  const sets = () => page.socket().sent.map((m) => (typeof m === 'string' ? JSON.parse(m) : m)).flatMap((m) => m.set ?? []);
+  await new Promise((done) => setTimeout(done, 40)); // moves go out a moment later
+  assert.deepEqual(sets(), [[SRC, 3]]);
+  page.tell({ v: { [SRC]: 3 } });
+  assert.equal(page.main.querySelector('.whose').textContent, '');
+  // Someone points it elsewhere: the page says so and doesn't fight over it.
+  page.tell({ v: { [SRC]: 60 } });
+  assert.match(page.main.querySelector('.whose').textContent, /now shows strip 60, probably .*\(POSTEQ\)\. Tap “On”/);
+  assert.deepEqual(sets(), [[SRC, 3]]);
+  online('wing', 'WING');
+});
+
 test('desks whose analyser can be moved keep both choices, on every strip with an EQ', () => {
   for (const [family, model] of [['x32', 'X32'], ['xair', 'XR18'], ['wing', 'WING']]) {
     online(family, model);
     for (const s of S.ALL.filter((s) => S.eqBands(s))) for (const rta of ['', family === 'wing' ? 'On' : 'After EQ']) {
       page.go({ page: 'Mix', strip: s, stage: 'EQ', rta }); page.draw();
-      assert.equal(S.rtaAt(s).every(([, v]) => v === undefined), family === 'wing', `${model} ${s.id}`);
+      assert.equal(S.rtaAt(s).some(([, v]) => v === undefined), family === 'wing', `${model} ${s.id}`);
       if (S.pluginOf(s, 'eq')) page.tell({ v: { [`${s.base}/eq/model`]: 0 } });
       if (S.hasGeq(s)) page.tell({ v: { [`${s.base}/${S.EQMODE[0]}`]: 0 } });
       assert.deepEqual(choices().filter((t) => / EQ$/.test(t)), family === 'wing' ? [] : ['Before EQ', 'After EQ'], `${model} ${s.id}`);

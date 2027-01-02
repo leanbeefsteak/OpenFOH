@@ -5,7 +5,7 @@ import { level, lin, log, nn, pan, pick, range, toggle } from './specs.js';
  * "address=Name a:b unit" is even, "a~b" logarithmic, "a..b" whole numbers, "[x;y]" a list, and "level" the fader scale. "/n" gives the steps if they are few. */
 const FX = `
 EXT: External | lat=Latency 0..200 | trim=Trim -18:18 dB
-HALL: Hall reverb | pdel=Pre delay 0..200 ms | size=Size 0..100 | dcy=Decay 0.2~5 s | damp=Damping 1000~20000 Hz /50 | lc=Low cut 20~400 Hz /50 | hc=High cut 200~20000 Hz /50 | shp=Shape 0:50 /50 | sprd=Spread 0..50 /50 | diff=Diffusion 1..30 /29 | mspd=Mod speed 0..100
+HALL: Hall reverb | pdel=Pre delay 0..200 ms | size=Size 0..100 | dcy=Decay 0.2~5 s | mult=Bass multi 0.5~2 /50 | damp=Damping 1000~20000 Hz /50 | lc=Low cut 20~400 Hz /50 | hc=High cut 200~20000 Hz /50 | shp=Shape 0:50 /50 | sprd=Spread 0..50 /50 | diff=Diffusion 1..30 /29 | mspd=Mod speed 0..100
 ROOM: Room reverb | pdel=Pre delay 0..200 ms | size=Size 4:76 m | dcy=Decay 0.3~25 s | mult=Bass multi 0.25~4 | damp=Damping 1000~20000 Hz /50 | lc=Low cut 20~400 Hz /50 | hc=High cut 200~20000 Hz /50 | shp=Shape 0:250 /50 | sprd=Spread 0..50 /50 | diff=Diffusion 0..100 | spin=Spin 0..100 | ecl=Echo left 0:1200 ms | ecr=Echo right 0:1200 ms | efl=Echo feed left -100:100 % | efr=Echo feed right -100:100 %
 CHAMBER: Chamber reverb | pdel=Pre delay 0..200 ms | size=Size 4:76 m | dcy=Decay 0.3~25 s | mult=Bass multi 0.25~4 | damp=Damping 1000~20000 Hz /50 | lc=Low cut 20~400 Hz /50 | hc=High cut 200~20000 Hz /50 | shp=Shape 0:250 /50 | sprd=Spread 0..50 /50 | diff=Diffusion 0..100 | spin=Spin 0..100 | ecl=Echo left 0:300 ms | ecr=Echo right 0:300 ms | ell=Echo left level | elr=Echo right level
 PLATE: Plate reverb | pdel=Pre delay 0..200 ms | size=Size 4:76 m | dcy=Decay 0.3~25 s | mult=Bass multi 0.25~4 | damp=Damping 1000~20000 Hz /50 | lc=Low cut 20~400 Hz /50 | hc=High cut 200~20000 Hz /50 | att=Attack 0:100 | sprd=Spread 0..50 /50 | diff=Diffusion 0..100 | spin=Spin 0..100 | ecl=Echo left 0:1200 ms | ecr=Echo right 0:1200 ms | efl=Echo feed left -100:100 % | efr=Echo feed right -100:100 %
@@ -164,7 +164,7 @@ const COMBO = [
   ['combo/on', 'Compressor', toggle()], ['combo/thr', 'Extractor threshold', steps(97, lin(-36, 12, 'dB'))], ['combo/depth', 'Extractor depth', steps(41, lin(0, 20, 'dB'))], ['combo/fast', 'Extractor fast', toggle()], ['combo/peak', 'Extractor peak', toggle()],
   ['combo/gain', 'Leveler gain', lin(0, 100)], ['combo/reduce', 'Leveler peak reduction', lin(0, 100)], ['combo/limit', 'Leveler mode', pick('Compress', 'Limit')],
 ];
-const extrasFor = (s) => (s.type === 'dca' ? [] : [['Stereo', STEREO], ...(s.type === 'ch' ? [['Processing order', ORDER], ...TOOLS] : s.type === 'auxin' ? [['Source extractor and leveler', COMBO]] : [])]);
+const extrasFor = (s) => (s.type === 'dca' ? [] : [['Stereo', STEREO], ...(s.type === 'ch' ? [['Processing order', ORDER], ...TOOLS] : s.type === 'auxin' ? [['Source extractor and leveler', COMBO]] : []), ...(input(s) ? [['Send pan follows the strip’s pan', PANLINKS]] : [])]);
 const KEY = (part) => [[`${part}/filter/type`, 'Key filter', pick('Off', 'Low pass 12', 'High pass 12', 'Band pass')], [`${part}/filter/f`, 'Key frequency', log(20, 20000, 'Hz')], [`${part}/filter/q`, 'Key Q', log(0.442, 10)]];
 const GATE = [
   ['gate/on', 'Gate', toggle()], ['gate/model', 'Model', pick('Gate / expander', 'Ducker', ...others({}, 'gate').map(([name]) => name))],
@@ -182,6 +182,8 @@ const COMP = [
 ];
 /** What can be sent to. A bus can't be sent to itself. */
 const TARGETS = [...BUS, ...MTX], FROMBUS = BUS.map((b) => TARGETS.filter((t) => t !== b));
+/** One switch for each send of a channel or aux. */
+const PANLINKS = TARGETS.map((t) => [`${t.type === 'mtx' ? 'mtx' : 'mix'}/${nn(t.n)}/panlink`, t.short, toggle()]);
 const SLOTS = pick('None', range(16, (i) => `FX ${i}`));
 const insertFor = (s) => (s.type === 'dca' ? [] : [['insert/on', 'Insert 1', toggle()], ['insert/sel', 'Insert 1 goes to', SLOTS],
   ...(s.type === 'auxin' ? [] : [['insert/on2', 'Insert 2', toggle()], ['insert/sel2', 'Insert 2 goes to', SLOTS]]), ...(s.type === 'ch' ? [['insert/mode2', 'Insert 2 is', pick('An effect', 'Automix X', 'Automix Y')]] : [])]);
@@ -244,7 +246,7 @@ function start(a, get) {
     return { type: sub === '1' ? 1 : +sub === bands ? 2 : 0, f: EQ.f.from(+sub === bands ? 11999.3 : hz[sub - 1]), g: 0.5, q: EQ.q.from(0.998) }[last];
   }
   if (part === 'mtx' && last === 'pan') return 0.5;
-  if (part === 'mix' && p.length === 6) return { type: sub < 9 ? 0 : sub < 11 ? 2 : 1, pan: 0.5 }[last] ?? 0;
+  if (part === 'mix' && p.length === 6) return { type: sub < 9 ? 0 : sub < 11 ? 2 : 1, pan: 0.5, panlink: +(sub > 8) }[last] ?? 0;
   if (part === 'main') return last === 'level' ? 0.75 : +(sub === '1');
   const source = kind === 'ch' ? (n <= 24 ? n : 0) : 208 + n;
   const from = (list, x) => list.find(([k]) => k === p.slice(3).join('/'))?.[2].from(x);
@@ -290,8 +292,8 @@ function tablesFor(full) {
     mainsOf: (s) => (input(s) || s.type === 'bus' ? MAINS.map((to) => ({ to, level: `main/${to.n}/level`, on: `main/${to.n}/on`, lamp: `M${to.n}` })) : null),
 
     LEVELS: [['Channels', CH], ['Auxes', AUX], ['Buses', BUS], ['Mains', MAINS], ['Matrices', MTX]], REDUCTIONS: 2, SPECTRUM: 4, RTATAPS: ['On'],
-    // Without a value to set, the page only looks. How the desk counts its strips after channel 40 is a guess.
-    rtaAt: () => [['/-stat/rta/source'], ['/-stat/rta/pos']],
+    // Pointing it at a strip is unproven, and without that the page only looks. How the desk counts its strips after channel 40 is a guess. The place in the strip is never set.
+    rtaAt: (s) => [['/-stat/rta/source', placeOf(s) < 0 ? undefined : placeOf(s) + 1], ['/-stat/rta/pos']], unproven: (a) => a === '/-stat/rta/source',
     rtaName: (n, tap) => { const s = [...CH, ...AUX, ...BUS, ...MAINS, ...MTX][n - 1]; return `${!s ? 'another source' : n > 40 ? `strip ${n}, probably ${s.short}` : s.short} (${TAPS[tap] ?? '?'})`; },
     groupsOf: (s) => (s.type === 'dca' ? { mute: 0, dca: 0 } : { mute: 8, dca: 16 }),
     meterOf: (s) => (s.type === 'dca' ? undefined : [1, 2 * placeOf(s), 2 * placeOf(s) + 1]), gateMeterOf: (s) => (s.type === 'ch' ? [2, s.n - 1] : null),
