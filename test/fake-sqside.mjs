@@ -91,6 +91,10 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     /** Where its scene list stands, counted from 0, and what an app did to the scenes. mute: it doesn't tell where the list went. astray: the list ends up on another scene. stubborn: it saves nothing. */
     cursor: 0, edits: [], mute: false, astray: 0, stubborn: false, contents: {},
     store(n, name) { list[n - 1] = name; me.tell(frame(8, [2, 2, 0x19, (n - 1) & 255, (n - 1) >> 8, 0, 0, ...new Array(97376).fill(0)])); },
+    /** Someone at the desk stores an effect of their own in the user's library, at that place from 0. The desk tells every app (read in SQ+ MixPad 2.0.3). */
+    saved(place, name) { me.own[place] = [8, name]; for (let i = 0; i < place; i++) me.own[i] ??= null; me.tell([0xf7, 0, 4, 0x1f, 0, 1, place & 255, place >> 8]); },
+    /** The right side of the last insert that was patched: the strip, the output and its kind. */
+    right: null,
     remove(n) { list[n - 1] = null; me.tell([0xf7, 2, 2, 0x1a, (n - 1) & 255, 0x20 | ((n - 1) >> 8), 0, 0]); },
     /** Someone at the desk loads an effect. Nobody has seen a message for it, so the desk says nothing. */
     load(unit, type, name, values) { state[FX(unit) + 1] = type; state.fill(0, FX(unit) + 2, FX(unit) + 22); state.write(name, FX(unit) + 2, 'latin1'); for (let i = 0; i < 66; i++) state.writeUInt16LE(0x8000, FX(unit) + 22 + 2 * i); for (const [i, v] of Object.entries(values)) state.writeUInt16LE(v, FX(unit) + 22 + 2 * i); },
@@ -169,6 +173,8 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
     // The same from the user's own library: the next number.
     if (!block && part === 4 && number === 0x10 && strip < 8 && modifier === 1) return me.loads.push([strip, low + 256 * high, 'own']);
     // Loading a type of compressor, as SQ MixPad 1.6.1 does for an input and for the main mix: the library's entry, and the type it leaves in the strip.
+    // The Tube Stage model onto an input, as SQ MixPad 1.6.1 loads it: entry 1 of the same library. Where the state says so isn't known.
+    if (part === 4 && number === 0x0c && strip < 48 && modifier === 1 && low === 1 && !high) return me.heard.push([strip, 'tube model']);
     if (part === 4 && number === 0x0c && strip <= 120 && modifier === 1 && !high) {
       const type = { 0x20: 0, 0x21: 1, 0x23: 2, 0x24: 3, 0x25: 4, 0x22: 5, 0x26: 6, 0x27: 7, 0x28: 8, 0x29: 9 }[low];
       if (type === undefined) return me.wrong.push(['no such compressor', low]);
@@ -312,7 +318,7 @@ export function fakeSqSide({ host, port = 51326, full = false, strange = false, 
           for (const i of members) state[STRIP(i) + 308] = p[3];
           state.set(p.slice(7, 11), 90084 + 4 * p[3]);
           me.gangs.push([p[3], state.readUInt32LE(90084 + 4 * p[3]), [...members]]);
-        } else if (kind === 8 && len === 23 && p[1] === 0x10 && p[2] === 0x0d) { me.inserts.push([p[3], p[7], p[9], p[15], p[17], p[20]]); state.set([p[15], 0, p[17], 0xfe], STRIP(p[3]) + 28); state.set([p[7], 0, p[9] ? 1 : 0, 0xfe], STRIP(p[3]) + 40); } // an insert's send and return, kept where SQ MixPad 1.6.1 draws them from
+        } else if (kind === 8 && len === 23 && p[1] === 0x10 && p[2] === 0x0d) { me.inserts.push([p[3], p[7], p[9], p[15], p[17], p[20]]); me.right = [p[3], p[11], p[13]]; state.set([p[11], 0, p[13] ? 1 : 0, 0xfe], STRIP(p[3]) + 44); state.set([p[15], 0, p[17], 0xfe], STRIP(p[3]) + 28); state.set([p[7], 0, p[9] ? 1 : 0, 0xfe], STRIP(p[3]) + 40); } // an insert's send and return, kept where SQ MixPad 1.6.1 draws them from
         else if (kind === 8 && len === 14 && p[0] === 0x18 && p[1] === 0x18) {
           if (p[2] === 0x0c && !p[3]) continue; // goes with a name
           if (p[2] !== 7 || p[3]) { me.wrong.push(['a label of', p[2], p[3]]); continue; }

@@ -305,6 +305,19 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => page.v[wide] === 0, () => `a mono aux: ${page.v[wide]}`);
     page.press(wide, 1);
     await until(() => side.heard.some((h) => `${h}` === 'stereo mixes,8'), 'aux 2 as a stereo mix');
+    // Its insert then goes to two outputs, as the main mix's does: the right side to the next one. A mono aux has one.
+    const goes = (n) => `/bus/0${n}/insert/patch`;
+    page.send({ get: [goes(1), goes(2)] });
+    await until(() => page.v[wide] === 1 && page.v[goes(1)] === 1 && page.v[goes(2)] === 1, 'aux 2 is stereo, and no insert goes anywhere');
+    page.press(goes(2), 2 + 16 * 4);
+    await until(() => side.right?.[0] === 89, 'the insert of a stereo aux');
+    assert.deepEqual(side.right, [89, 5, 0x1a]);
+    page.press(goes(1), 2 + 16 * 4);
+    await until(() => side.right?.[0] === 88, 'the insert of a mono aux');
+    assert.deepEqual(side.right, [88, 0, 0]);
+    page.press(goes(1), 1); page.press(goes(2), 1);
+    await until(() => side.inserts.at(-1)[0] === 89 && side.inserts.at(-1)[5] === 1, 'both inserts to nowhere again');
+    side.inserts.length = 0;
     side.mixes(0, 0);
     await restart(() => page.send({ resync: true }));
     await read(gone);
@@ -520,6 +533,13 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     page.press(auto, 0); page.press(tap, 2); page.press(tube, 5);
     await until(() => side.heard.at(-1)[1] === 'tube', 'the three settings');
     assert.deepEqual(side.heard.slice(-3), [['automixer', 1, 1], [89, 'tap', 4], [3, 'tube', 0x15, 5]]); // after the compressor is 4 at the desk
+    // Loading the Tube Stage model onto input 4, as the maker's app does. The desk doesn't say that it has it, so the page reads nothing.
+    const model = '/ch/04/preamp/tube/load';
+    page.send({ get: [model] });
+    await until(() => page.v[model] === 0, 'the model, which the desk doesn’t tell');
+    page.press(model, 1);
+    await until(() => side.heard.at(-1)[1] === 'tube model', 'the Tube Stage model');
+    assert.deepEqual(side.heard.at(-1), [3, 'tube model']);
     // Input 3 into the second place of automixer 2, as SQ MixPad 1.6.1 does. Nobody has seen one taken out, so that is refused.
     const place = '/config/automix/place/26';
     page.send({ get: [place] });
@@ -589,12 +609,16 @@ test('the SQ’s second connection', { timeout: 120000 }, async (t) => {
     await until(() => page.v[names] === 'Empty Rack\nHall 480\nMy Verb\n\nEcho Wall\n\nMy Plate', 'the user’s own effects');
     page.press(load, 7);
     await until(() => side.loads.length === 2, 'the user’s own effect');
+    page.press(load, 6); // the channel setting in the same list: never sent
+    // Someone stores an effect at the desk: the desk says so, and both lists are asked for again.
+    side.saved(2, 'My Hall');
+    await until(() => page.v[names] === 'Empty Rack\nHall 480\nMy Verb\n\nEcho Wall\n\nMy Plate\nMy Hall', 'the effect that was stored at the desk');
     await asks(false);
     page.press(load, 6); page.press(talk, 2);
     await sleep(600);
     page.press(ask, 1);
     await sleep(300);
-    assert.deepEqual([side.loads, side.pulls, side.wrong, side.heard.filter(([what]) => what === 'talk')], [[[2, 4], [2, 1, 'own']], [0x29, 0x25, 0x29, 0x25], [], [['talk', 1]]]);
+    assert.deepEqual([side.loads, side.pulls, side.wrong, side.heard.filter(([what]) => what === 'talk')], [[[2, 4], [2, 1, 'own']], [0x29, 0x25, 0x29, 0x25, 0x29, 0x25], [], [['talk', 1]]]);
   });
 
   await t.test('nothing that isn’t offered can be sent', async () => {
