@@ -28,6 +28,11 @@ for (const [model, layers] of [['DM3', 4], ['DM5', 7], ['DM5 Compact', 6], ['DM7
     assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
     assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL)); // every strip can be reached
     assert.deepEqual([S.RACKS, S.gateFor(S.CH[0]).length, S.compFor(S.CH[0]).length], [0, 0, 0]);
+    // The DM5 and DM7 have a digital gain per channel, and a switch between two input patches that is unproven. The DM3 tells the names of its scenes.
+    const pre = (S.inputOf(S.CH[0])?.pre ?? []).map(([a]) => a);
+    assert.deepEqual([pre, pre.filter((a) => S.unproven(`/ch/01/${a}`))], dm3 ? [[], []] : [['preamp/invert', 'preamp/trim', 'preamp/ab'], ['preamp/ab']]);
+    assert.deepEqual([count(desk, 'InCh/DigitalGain'), count(desk, 'InCh/PatchSelect')], dm3 ? [0, 0] : [S.CH.length, S.CH.length]);
+    assert.equal(S.SNAPSHOTS.names, dm3 ? 99 : undefined);
   });
 
   test(`${model}: each strip has its own place in the right meter set`, () => {
@@ -56,8 +61,19 @@ for (const [model, layers] of [['CL1', 7], ['CL3', 8], ['CL5', 8], ['QL1', 7], [
     for (const list of [S.ALL.map((s) => s.id), S.ALL.map((s) => s.short), S.TARGETS.map(S.sendNo), S.CH.slice(0, 1).flatMap((s) => S.TARGETS.map((t) => S.sendOf(s, t).level))]) assert.equal(new Set(list).size, list.length);
     assert.equal(Object.keys(S.LAYERS).length, layers, Object.keys(S.LAYERS).join());
     assert.deepEqual(new Set(Object.values(S.LAYERS).flat()), new Set(S.ALL));
-    for (const [type, kind] of [['ch', 'InCh'], ['auxin', 'StInCh'], ['bus', 'Mix'], ['mtx', 'Mtrx'], ['main', 'St'], ['dca', 'DCA']]) assert.equal(S.extrasFor(S.ALL.find((s) => s.type === type)).length, +!!n(`${kind}/Out/Balance`), kind);
-    assert.equal(S.extrasFor(S.ALL.find((s) => s.type === 'mono')).length, 0); // St has a third fader, but only two balances
+    // A balance, and on the CL and QL a panel for each place that can hold dynamics, with its threshold over the desk's own range.
+    for (const [type, kind] of [['ch', 'InCh'], ['auxin', 'StInCh'], ['bus', 'Mix'], ['mtx', 'Mtrx'], ['main', 'St'], ['dca', 'DCA']]) {
+      const s = S.ALL.find((x) => x.type === type), extras = S.extrasFor(s), places = [1, 2].filter((i) => n(`${kind}/Dyna${i}/Threshold`));
+      assert.equal(extras.length, +!!n(`${kind}/Out/Balance`) + places.length, kind);
+      for (const i of places) {
+        const [, [[type, , names], [thr, , spec]]] = extras.find(([title]) => title === `Dynamics ${i}`), [low, high] = desk[`MIXER:Current/${kind}/Dyna${i}/Threshold 0 0`].range;
+        assert.deepEqual([type, thr, spec.to(0) * 10, spec.to(1) * 10, S.fixedAt(`${s.base}/${type}`), S.fixedAt(`${s.base}/${thr}`), S.unproven(`${s.base}/${thr}`)], [`dyn${i}/type`, `dyn${i}/thr`, low, high, true, false, false], `${kind} ${i}`);
+        assert.equal(names.names.length, desk[`MIXER:Current/${kind}/Dyna${i}/Type 0 0`].words.length);
+        assert.ok(S.keyStep(spec) * (high - low) >= 10); // the desk moves in whole dB
+      }
+    }
+    assert.equal(S.extrasFor(S.ALL.find((s) => s.type === 'mono')).length, tf ? 0 : 1); // St has a third fader, but only two balances
+    assert.equal(S.SNAPSHOTS.names, undefined); // nobody has written down how these tell the name of a scene
     assert.equal(S.NAMES, desk['MIXER:Current/InCh/Label/Name 0 0'].longest);
     // Nothing that these desks don't offer.
     assert.ok(S.ALL.every((s) => !S.eqBands(s) && !S.filterFor(s).length && !S.gateFor(s).length && !S.compFor(s).length && !S.mainsOf(s) && !S.hasPhantom(S.ampOf(s, []))) && !S.ROUTING.length && !S.RACKS);
@@ -104,6 +120,9 @@ test('the DM3 has an EQ on mixes and matrices only, without bypass or types', ()
   // On its inputs it is unproven: the page only shows it once the user asked for such controls.
   assert.ok(S.ALL.every((s) => !!S.eqBands(s) === ['ch', 'bus', 'mtx'].includes(s.type) && !!S.doubtOf(s) === (s.type === 'ch') && S.unproven(`${s.base}/eq/1/g`) === (s.type === 'ch')));
   assert.deepEqual([S.filterFor(S.CH[0]).map(([a]) => a), S.unproven('/ch/01/preamp/hpf'), S.unproven('/ch/01/mix/fader'), S.unproven('/headamp/01/gain')], [['preamp/hpon', 'preamp/hpf'], true, false, false]);
+  // There the outer bands can be shelves, as on the desk itself.
+  assert.deepEqual([1, 2, 3, 4].map((i) => S.eqTypes(S.CH[0], i)?.names[1]), ['Low shelf', undefined, undefined, 'High shelf']);
+  assert.ok(S.COPYABLE(S.CH[0]).EQ.some(([a]) => a === 'eq/4/type') && S.unproven('/ch/16/eq/4/type') && !S.eqTypes(S.BUS[0], 1));
 });
 
 test('an effect return can’t be sent to an effect, because that can feed back', () => {
@@ -147,4 +166,36 @@ test('the page of a DM3 mix has the EQ and the balance, and nothing for what the
     assert.ok(page.subs.has(`${s.base}/mix/balance`), s.id);
     assert.match(page.text(), /Balance/);
   }
+});
+
+test('a DM3 lists its named scenes, a DM7 has digital gain and hides its patch switch, and a CL shows its dynamics', async () => {
+  const page = await openPage();
+  const online = (model, unproven, view) => { page.goOffline(''); page.tell({ status: { online: true, ip: '10.0.0.1', name: 'T', model, family: 'yamaha', found: [], unproven } }); page.go(view); page.draw(); };
+  online('DM3', false, { page: 'Scenes' });
+  page.tell({ v: { '/-snap/20/name': 'GAME', '/-snap/21/name': '' } });
+  const load = (n) => page.main.querySelectorAll('button').find((b) => b.attrs['aria-label'] === `Load scene ${n}`), sent = page.socket().sent;
+  assert.deepEqual([load(20).closest('.row').hidden, load(21).closest('.row').hidden, load(100)], [false, true, undefined]);
+  assert.match(page.text(), /20 · GAME/);
+  sent.length = 0;
+  const done = load(20).onclick();
+  page.ids.sure.returnValue = 'yes';
+  page.ids.sure.close();
+  await done;
+  assert.deepEqual(sent.filter((o) => o.snap).map((o) => o.snap), [['load', 20]]); // without a list: the server takes that for list A
+
+  const config = (s) => ({ page: 'Mix', strip: s, stage: 'Config' });
+  online('DM7', false, config(S.CH[0]));
+  assert.ok(page.subs.has('/ch/01/preamp/trim') && !page.subs.has('/ch/01/preamp/ab'));
+  assert.match(page.text(), /Digital gain/);
+  online('DM7', true, config(S.CH[0]));
+  assert.ok(page.subs.has('/ch/01/preamp/ab'));
+  assert.match(page.text(), /Input patch, unproven/);
+
+  online('CL5', false, config(S.CH[0]));
+  assert.ok(['dyn1/type', 'dyn1/thr', 'dyn2/type', 'dyn2/thr'].every((a) => page.subs.has(`/ch/01/${a}`)));
+  page.tell({ v: { '/ch/01/dyn1/type': 2 } });
+  const kind = page.main.querySelectorAll('select').find((e) => e.attrs['aria-label'] === 'Kind');
+  assert.deepEqual([kind.disabled, kind.selectedIndex], [true, 2]); // only to look at
+  online('CL5', false, config(S.BUS[0]));
+  assert.ok(page.subs.has('/bus/01/dyn1/thr') && !page.subs.has('/bus/01/dyn2/thr'));
 });

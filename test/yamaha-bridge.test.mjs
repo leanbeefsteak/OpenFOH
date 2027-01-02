@@ -22,7 +22,7 @@ function everything(strips) {
     if (S.inputOf(s)) add(s.base, [...S.inputOf(s).pre, ['preamp/gain', '', S.gainOf()[1]]]);
     if (S.eqBands(s)) add(s.base, S.COPYABLE(s).EQ);
     if (S.hasPan(s)) add(s.base, [['mix/pan', '', S.pan]]);
-    for (const [, rows] of S.extrasFor(s)) add(s.base, rows);
+    for (const [, rows] of S.extrasFor(s)) add(s.base, rows.filter(([a]) => !S.fixedAt(`${s.base}/${a}`))); // what can only be looked at is tried by itself
     if (S.groupsOf(s).dca) add(s.base, [['grp/dca', '', S.pick(Array(2 ** S.groupsOf(s).dca).fill(0))]]);
     for (const m of S.mainsOf(s) ?? []) add(s.base, [[m.on, '', S.toggle()]]);
     for (const t of S.targetsOf(s) ?? []) { const o = S.sendOf(s, t); add('', [[o.level, '', S.level], [o.on, '', S.toggle()], ...(o.tap ? [[o.tap[0], '', o.tap[2]]] : []), ...(o.pan ? [[o.pan[0], '', S.pan]] : [])]); }
@@ -136,6 +136,19 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     await sleep(300);
     assert.deepEqual([dm3.sets.length, dm3.get('MuteGrpCtrl/Label/Name 5 0')], [before, 'Drums']);
   });
+  await t.test('DM3: the scenes of list A show their names, and one is loaded from that list', async () => {
+    const [named, empty] = ['/-snap/20/name', '/-snap/99/name'], before = dm3.sets.length;
+    dm3.names.a20 = 'GAME'; dm3.names.b99 = 'Other list';
+    page.ask([named, empty]);
+    await until(() => page.v[named] === 'GAME' && page.v[empty] === '', 'both names');
+    page.press(named, 'Mine'); // only to look at
+    dm3.scenes.a20 = { 'InCh/Fader/On 0 0': 1 };
+    page.send({ snap: ['load', 20], t: page.stamp });
+    await until(() => dm3.recalled.includes('a20'), 'the scene');
+    await until(() => page.v[named] === 'GAME' && page.v[ON] !== undefined, 'read again');
+    assert.deepEqual([dm3.recalled, dm3.sets.length, dm3.errors], [['a20'], before, []]);
+    dm3.recalled.length = 0;
+  });
   await t.test('a change at the desk shows on both pages, also a fader pulled to −∞', async () => {
     dm3.change('InCh/Fader/Level 0 0', -1000);
     await until(() => page.v[FADER] === 0.5 && other.v[FADER] === 0.5, '−10 dB');
@@ -228,7 +241,7 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     const before = dm3.sets.length;
     page.send({ set: [['/ch/01/gate/on', 1], ['/ch/17/mix/on', 0], [ON, 'x'], ['/ch/01/link', 1], ['/shutdown', 1], ['/-snap/load', 1]], t: page.stamp });
     page.send({ set: [[ON, 1]], t: page.stamp - 1500 });
-    page.send({ recall: ['scene', 1], t: page.stamp }); page.send({ snap: ['load', 1], t: page.stamp }); page.send({ snap: ['load', 100, 'A'], t: page.stamp }); page.send({ snap: ['load', 5, 'A'], t: page.stamp - 1500 });
+    page.send({ recall: ['scene', 1], t: page.stamp }); page.send({ snap: ['load', 1, 'C'], t: page.stamp }); page.send({ snap: ['load', 100], t: page.stamp }); page.send({ snap: ['load', 100, 'A'], t: page.stamp }); page.send({ snap: ['load', 5, 'A'], t: page.stamp - 1500 });
     await sleep(500);
     assert.deepEqual([dm3.sets.slice(before), dm3.recalled, page.status.online], [[], [], true]);
   });
@@ -292,7 +305,18 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     await go(dm7, DM7);
     assert.deepEqual([page.status.name, page.status.model, dm7.sets], ['Arena', 'DM7 Compact', []]);
     S.use('yamaha', page.status.model);
+    // Which of a channel's two input patches plays is unproven: nothing goes out until the user asked for such controls.
+    const guess = '/ch/01/preamp/ab';
+    page.ask([guess]);
+    await until(() => page.v[guess] === 0, 'the input patch');
+    page.press(guess, 1);
+    await sleep(500);
+    assert.deepEqual(dm7.sets, []);
+    page.send({ unproven: true });
+    await until(() => page.status.unproven, 'unproven controls');
     await allTheWay(dm7, S.ALL.filter((s, i) => S.ALL[i - 1]?.type !== s.type || S.ALL[i + 1]?.type !== s.type));
+    page.send({ unproven: false });
+    assert.ok(['InCh/DigitalGain 0 0', 'InCh/DigitalGain 71 0', 'InCh/PatchSelect 71 0'].every((k) => dm7.sets.some((x) => x.startsWith(`${k} `))));
   });
   await t.test('DM7: its meters have a scale of their own', async () => {
     page.meters = {};
@@ -334,8 +358,8 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
   const paths = (list) => [...new Set(list.map((k) => k.match(/^(?:MIXER:Current\/)?(\S+)/)[1]))].sort();
   for (const [mixer, ip, name, model, left] of [
     // What each has and we leave alone, or only read.
-    [cl5, CL5, 'Theatre', 'CL5', /Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
-    [ql1, QL1, 'FOH desk', 'QL1', /Patch|Surr|Dyna|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
+    [cl5, CL5, 'Theatre', 'CL5', /Patch|Surr|Dyna\d\/Type|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
+    [ql1, QL1, 'FOH desk', 'QL1', /Patch|Surr|Dyna\d\/Type|StInCh\/\w+\/Pan|MuteMaster\/Label|FaderCueRelease|ChLink/],
     [tf, TF, 'Pub', 'TF-RACK', /PanLink|PanMode|Role|(StInCh|FxRtnCh)\/\w+\/Pan|ToStereo|MuteMaster\/Label/],
   ]) {
     await t.test(`${model}: connecting only reads, and every kind of setting reaches the desk, over its whole range`, async () => {
@@ -403,6 +427,15 @@ test('OpenFOH and a Yamaha stay in step', { timeout: 300000 }, async (t) => {
     await sleep(300);
     assert.deepEqual([cl5.sets.length, cl5.errors.length, cl5.get('InputChLink/InCh/Assign 71 0')], [before, refused, 3]);
     cl5.change('InputChLink/InCh/Assign 71 0', 0);
+  });
+  await t.test('CL: what is in a place for dynamics is shown, and can’t be changed from here', async () => {
+    const [kind, other2] = ['/ch/72/dyn1/type', '/bus/24/dyn1/type'], before = cl5.sets.length, refused = cl5.errors.length;
+    cl5.desk['MIXER:Current/InCh/Dyna1/Type 71 0'].v = 'DE-ESSER';
+    page.ask([kind, other2]);
+    await until(() => page.v[kind] === 6 && page.v[other2] === 2, 'both kinds');
+    page.press(kind, 0);
+    await sleep(300);
+    assert.deepEqual([cl5.sets.length, cl5.errors.length, cl5.get('InCh/Dyna1/Type 71 0')], [before, refused, 'DE-ESSER']);
   });
   await t.test('QL: a desk that doesn’t answer for its links leaves them unknown, and everything else works', async () => {
     for (const k of Object.keys(ql1.desk)) if (k.includes('InputChLink')) delete ql1.desk[k];

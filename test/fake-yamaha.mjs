@@ -99,7 +99,16 @@ OutputChLink/Mix/Assign 24 1 0 17 0 r
 InputChLink/InCh/Assign 72 1 0 40 0 r
 InputChLink/StInCh/Assign 16 1 0 40 0 r
 InCh/Patch 72 1 0 8 DANTE r
-StInCh/Patch 16 1 0 8 FX5L r`;
+StInCh/Patch 16 1 0 8 FX5L r
+InCh/Dyna1/Type 72 1 0 10 GATE r
+InCh/Dyna2/Type 72 1 0 11 COMPRESSOR r
+StInCh/Dyna1/Type 16 1 0 10 GATE r
+StInCh/Dyna2/Type 16 1 0 11 COMPRESSOR r
+Mix/Dyna1/Type 24 1 0 11 COMPRESSOR r
+Mtrx/Dyna1/Type 8 1 0 11 COMPRESSOR r
+St/Dyna1/Type 3 1 0 11 COMPRESSOR r`;
+// The last seven lines aren't in the desks' own list. They are reported from the firmware, with these words, so a real desk may not answer for them.
+const DYNA = ['GATE', 'DUCKING', 'COMPRESSOR', 'EXPANDER', 'COMPANDER-H', 'COMPANDER-S', 'DE-ESSER'];
 const TF = `
 InCh/Fader/Level 40 0 -32768 1000 -32768 rw
 InCh/Fader/On 40 0 0 1 1 rw
@@ -185,10 +194,10 @@ const SIZES = { CL1: [48, 24], CL3: [64, 24], CL5: [72, 24], QL1: [32, 16], QL5:
 function listed(model) {
   const all = {}, [inputs, mixes] = SIZES[model], tf = model.startsWith('TF');
   for (const row of (tf ? TF : CLQL).trim().split('\n')) {
-    const [path, x, y, low, high, start, can] = row.split(' '), name = /Label\/Name|Patch/.test(path), colour = /Color/.test(path);
+    const [path, x, y, low, high, start, can] = row.split(' '), name = /Label\/Name|Patch/.test(path), colour = /Color/.test(path), kind = /Type/.test(path);
     const xs = /^((Cue|InputChLink)\/)?InCh\//.test(path) ? inputs : /^((Cue|OutputChLink)\/)?Mix\//.test(path) ? mixes : +x, ys = /ToMix/.test(path) ? mixes : +y || 1;
     for (let i = 0; i < xs; i++) for (let j = 0; j < ys; j++) {
-      all[`MIXER:Current/${path} ${i} ${j}`] = { ...(name ? { v: `${start}${i + 1}`, longest: +high } : colour ? { v: start, words: tf ? DM7COLOURS.filter((c) => !/White|LightGreen/.test(c)) : DM3COLOURS } : { v: +start, range: [+low, +high] }), fixed: can === 'r' };
+      all[`MIXER:Current/${path} ${i} ${j}`] = { ...(kind ? { v: start, words: DYNA } : name ? { v: `${start}${i + 1}`, longest: +high } : colour ? { v: start, words: tf ? DM7COLOURS.filter((c) => !/White|LightGreen/.test(c)) : DM3COLOURS } : { v: +start, range: [+low, +high] }), fixed: can === 'r' };
     }
   }
   return all;
@@ -239,6 +248,7 @@ export function parameters(model, unit = 1) {
     for (const [from, n] of [['Mix', 6], ['Mtrx', 2], ['Rec', 1], ['USB', 1]]) put(`Monitor/St/SourceCh/${from}`, n, 1, SWITCH, 0);
     put('Monitor/St/SourceCh/St', 2, 1, SWITCH, 1);
     put('InCh/HPF/On', 16, 1, SWITCH, 0); put('InCh/HPF/Freq', 16, 1, [200, 6000], 800); // a real DM3 doesn't list these or its inputs' EQ: they are only read in its firmware
+    put('InCh/PEQ/LowShelving/On', 16, 1, SWITCH, 1); put('InCh/PEQ/HighShelving/On', 16, 1, SWITCH, 1); // the same: the outer bands of an input start as shelves
     for (const [kind, n] of [['InCh', 16], ['Mix', mixes], ['Mtrx', matrices]]) {
       put(`${kind}/PEQ/On`, n, 1, SWITCH, 1);
       put(`${kind}/PEQ/Band/Freq`, n, 4, [200, 200000], 1250); put(`${kind}/PEQ/Band/Gain`, n, 4, [-1800, 1800], 0); put(`${kind}/PEQ/Band/Q`, n, 4, [100, 16000], 700);
@@ -253,6 +263,7 @@ export function parameters(model, unit = 1) {
   // A DM7's own list says whole dB. The document for firmware 2 says hundredths.
   const [low, high] = five ? [0, 64] : [-6, 66];
   put('InCh/Port/HA/Gain', inputs.InCh, 1, [low * unit, high * unit], 0); put('InCh/Phase', inputs.InCh, 1, SWITCH, 0);
+  put('InCh/DigitalGain', inputs.InCh, 1, [-9600, 2400], 0); put('InCh/PatchSelect', inputs.InCh, 1, SWITCH, 0); // Yamaha doesn't say which patch 0 is
   if (!small) put('St/DCA/Assign', 4, five ? 12 : 24, SWITCH, 0);
   for (const [kind, n, bands] of [['InCh', inputs.InCh, 4], ['Mix', mixes, 8], ['Mtrx', matrices, 8]]) {
     put(`${kind}/DCA/Assign`, n, five ? 12 : 24, SWITCH, 0);
@@ -283,7 +294,7 @@ export function fakeYamaha({ model = 'DM3', says = model, lacks = /^$/, name = '
     return out.filter((k) => k !== key && k in desk);
   };
   const me = {
-    desk, clients, scenes: {}, recalled: [], sets: [], gets: [], errors: [], clamped: [], connections: 0, silent: false, tellPartners: true, tellSender,
+    desk, clients, scenes: {}, names: {}, recalled: [], sets: [], gets: [], errors: [], clamped: [], connections: 0, silent: false, tellPartners: true, tellSender,
     get: (key) => desk[`MIXER:Current/${key}`]?.v,
     tell(line, not) { for (const c of clients) if (c !== not || me.tellSender) c.say(`NOTIFY ${line}\n`); },
     /** Someone at the desk changes something. */
@@ -309,6 +320,9 @@ export function fakeYamaha({ model = 'DM3', says = model, lacks = /^$/, name = '
       c.banks.set(`${bank[1]}/${bank[2]}`, Date.now() + 10000);
       return c.say(`OK ${line}\n`);
     }
+    // A DM3 tells the name of a scene, as one owner wrote it down. `names` is by list and number: { a20: 'GAME' }.
+    const info = /^DM3/.test(model) && line.match(/^ssinfo_ex scene_([ab]) (\d{1,2})$/);
+    if (info) return c.say(`OK ${line} "${info[1].toUpperCase()}${info[2].padStart(2, '0')}" "${me.names[info[1] + info[2]] ?? ''}" "" user\n`);
     const recall = line.match(clql ? /^ssrecall_ex MIXER:Lib\/(Scene) (\d+)$/ : whole ? /^ssrecall_ex scene_([ab]) (\d+)$/ : /^ssrecallt_ex scene_([ab]) "(\d+\.\d\d)"$/);
     if (recall) { // as with a recall at the desk, nobody is told what it changed
       const what = recall[1] + recall[2];
